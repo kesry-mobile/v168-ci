@@ -121,6 +121,14 @@ build-info `dual_mode: true, lk_membase: 0x4FF00000`。
    `g_boot_hdr`，而 `cmd_boot()` 用的是栈上 `hdr`，不设置 → 空指针；补上 `g_boot_hdr`
    和下载缓冲指针。
 
+**32 位路径是保留的**（不是只做 64 位）：判定函数对 ARM zImage 返回 0 →
+`g_is_64bit_kernel=0` → `load_image.c` 按原厂逻辑把内核装到 `boot_hdr->kernel_addr`，
+`boot_linux_fdt()` 走原厂 32 位分支（+0x2c 取 zImage 大小、dtb 紧随其后、
+`entry(0, machtype, tags)`）。默认构建也不带 `V168_FORCE_K64`，不会强开 64 位。
+实测产物核对（run `49837012815` 的 `lk_64.bin`）：含
+`[V168] kernel payload: %s, boot %s (kernel_size=0x%x)` 判定字符串，
+4 字节对齐扫描 `0x41E0xxxx` 指针 0 个、`0x4FF0xxxx` 指针 668 个 → 基址正确。
+
 刷同一个 `lk_64.bin` 后：
 - `fastboot flash boot android/boot.img`（原厂 32 位）→ 走原厂 32 位路径；
 - `fastboot flash boot boot.img`（arm64）→ 走 64 位路径（含 `kernel_addr` 非 512 KiB
