@@ -8,7 +8,7 @@
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
 | 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
-| 下一步 | ① **原机 LK 路线**：恢复原机 LK 后 `fastboot flash boot boot.img`（64 位布局/对齐已满足 bootopt 固定偏移解析）验证原机 LK 能否直接引导 arm64 ② 重建 LK 实机反复重启已放弃（深刷恢复），仅作备选 ③ `wmtctl` 日志/设备节点 ④ `WMT-PMIC(stub)` 对照原机 LDO ⑤ 外设驱动 |
+| 下一步 | ① **重建 LK 根因已定位**：原机 LK 链接基址 `0x4FF00000`（二进证据：`incomplete bootimage` 的 literal 指针 `0x4ff3bf10`），通用工程默认 `0x41E00000` → preloader 跳飞 → 反复重启；已加 `lk_membase` 重建，run `49837012815` 产物 sha256 `6df92bef…`（基址断言 668 个 0x4FF 指针） ② 实机刷该 LK：不重启=基址修复生效；logo 仍需 `lk_lcm` 换 NT35521 面板 ③ `fastboot boot boot.img` 验证 64 位 ④ `wmtctl`/PMIC/外设 |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
 ## 进度记录
