@@ -7,9 +7,9 @@
 | 项 | 内容 |
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
-| 刚完成 | ① boot.img 拆包分析 ② LK 结论修正（实机 64 位不可用，疑为对齐 trap 假阴性）③ kernel 7.3.9 源码基线 ④ 内核 dts + `v168_defconfig`（arm64）⑤ 两个 CI 工作流：kernel + lk_64 |
-| 下一步 | ① 修 LK 工作流并出 `lk_64.bin` ② 实机刷 `lk_64.bin` + `boot.img` 验证 64 位链路 ③ 外设驱动（显示/触控/存储） |
-| 阻塞项 | 等首次 CI 产物；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知 |
+| 刚完成 | ① 内核 CI 实跑成功（`v168-kernel`：Image.gz 13.65 MB / dtb 9.8 KB / initramfs 1.82 MB / boot.img 15.48 MB）② LK CI 实跑成功（`lk_64.bin` 327 KB）③ 内核 dts + `v168_defconfig` 编译通过 |
+| 下一步 | ① 实机刷 `lk_64.bin` + `boot.img` 验证 64 位链路（先备份、按 3 号文档步骤）② 外设驱动（显示/触控/存储/USB）③ 内核体积裁剪（boot.img 距 16 MiB 上限仅 1.2 MB） |
+| 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
 ## 进度记录
 
@@ -21,7 +21,7 @@
 | 4 | 2026-12-16 | 内核 CI 工作流 + rescue initfs：`.github/workflows/kernel.yml`、`initfs/` | **已完成，首次 Actions 运行成功**（run 49727866659） | ① CI：gh-proxy 克隆 `v168-7.3.9`、ccache（key 含分支 + commit + defconfig 哈希）、`make Image.gz dtbs`、构建 initramfs、`boot.img`（kernel 段 = `Image.gz`+dtb，`kernel_addr 0x40080000`、bootopt `64S3,32N2,64N2`）、artifact `v168-kernel`；② initfs：Alpine 静态 busybox + parted（musl 动态库闭包，sha256 钉死）、configfs CDC-ACM USB 串口、reboot/poweroff 包装，可复现 `initramfs.cpio.gz`（1.8 MB）。首次实跑产物：`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（< 16 MiB），artifact `v168-kernel`；已解包复核 boot.img 头（`0x40080000` / `64N2` / dtb 追加）与 initfs 内容。详见 [../initfs/README.md](../initfs/README.md) |
 
 | 5 | 2026-12-16 | kernel `v168-7.3.9` 新增 V168 主线设备树与 defconfig | **已完成，CI 编译通过** | `arch/arm64/boot/dts/mediatek/mt6735.dtsi`（529 行，社区基底 + 本树已有驱动）与 `v168.dts`（177 行，内存/reserved-memory/UART/MMC/USB）、`arch/arm64/configs/v168_defconfig`（2556 个 =y，源自 config-6.18.58）；kernel commit `5ccb99f`。CI 产出 dtb 9,800 B（反编译核对 model=`V168`/`mediatek,mt6735`/4×A53/psci）。详见 [3-64bit-chain.md](3-64bit-chain.md) |
-| 6 | 2026-12-16 | LK 64 位出包工作流 `.github/workflows/lk.yml` + 补丁集 | 首次运行失败（DrvGen 编码/old_dct 缺失）→ 修复中 | 基于 SoCXin/MT6737 LK（pin commit）打 3 个补丁（bootopt 解析、K64 对齐重定位、V168_FORCE_K64 开关），产出 `lk_64.bin`；见 `lk/README.md` |
+| 6 | 2026-12-16 | LK 64 位出包工作流 `.github/workflows/lk.yml` + 补丁集 | **已完成，第 4 次运行成功**（run 49732477873） | 5 个补丁（bootopt 解析、K64 对齐重定位、V168_FORCE_K64、`-fcommon`、`-fno-stack-protector`）；产出 `lk_64.bin` 327,344 B（sha256 `08534036…d995`），头部 magic `0x58881688`、含 `[LK]jump to K64`/`V168` 标记、不含 `64 bit kernel can't boot`；失败经历：DrvGen 老格式 dws（保留 old_dct 回退）、`-fno-common` 链接冲突、Ubuntu 交叉 gcc 默认 SSP。见 `lk/README.md` | 基于 SoCXin/MT6737 LK（pin commit）打 3 个补丁（bootopt 解析、K64 对齐重定位、V168_FORCE_K64 开关），产出 `lk_64.bin`；见 `lk/README.md` |
 
 > 状态口径：**证据级** = 本机镜像 + 同平台源码 + 同类设备实证齐全，但尚未在本机实机跑通；**已验证** = 本机实测结论。
 

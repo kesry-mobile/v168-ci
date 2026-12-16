@@ -1,7 +1,7 @@
 # 3 · 64 位启动链路（当前方案）
 
 - 日期：2026-12-16
-- 状态：**内核侧产物已由 CI 实跑验证**（run 49727866659：Image.gz 13.65 MB / v168.dtb 9,800 B / initramfs 1.82 MB / boot.img 15.48 MB），LK 侧产物待出；实机验证未开始
+- 状态：**内核侧与 LK 侧产物均已由 CI 实跑验证**（kernel run 49727866659、lk run 49732477873），实机验证未开始
 - 相关：[1-lk-boot-64bit.md](1-lk-boot-64bit.md)（LK 实测与机制）、[2-bootimg-analysis.md](2-bootimg-analysis.md)（原机 boot.img）、`lk/README.md`、`initfs/README.md`
 
 ## 1. 链路总览
@@ -23,11 +23,13 @@ preloader（stock，未动）
 | `Image.gz` | `.github/workflows/kernel.yml` | 7.3.9 arm64 + `v168_defconfig` + `v168.dts`（dtb 单独出，打包时追加） | — |
 | `initramfs.cpio.gz` | 同上 | Alpine 静态 busybox + parted（sha256 钉死）、USB CDC-ACM、reboot/poweroff | — |
 | `boot.img` | 同上 | `Image.gz-dtb` + initramfs；`kernel_addr=0x40080000`、`ramdisk=0x44000000`、`tags=0x4e000000`、page 2048、cmdline `bootopt=64S3,32N2,64N2` | `boot` |
-| `lk_64.bin` | `.github/workflows/lk.yml` | 基于 SoCXin/MT6737 LK（pin commit）打 3 个补丁后重建，MTK 512 B 头，预计 306–330 KiB | `lk` |
+| `lk_64.bin` | `.github/workflows/lk.yml` | 基于 SoCXin/MT6737 LK（pin commit）打 5 个补丁后重建，MTK 512 B 头，实测 **327,344 B**（sha256 `08534036…d995`） | `lk` |
 
 CI 产物名：`v168-kernel`（含 Image.gz / v168.dtb / initramfs.cpio.gz / boot.img / SHA256SUMS / build-info.txt）、`lk_64.bin`（含 sha256、build-info、build.log）。
 
-首次实跑结果（v168-ci run `49727866659`，commit `fcd77fa`）：构建成功，`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`Image.gz-dtb` 13,661,729 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（boot 分区 16 MiB 内，余量仅约 1.2 MB）。下载 artifact 复核：boot.img 头 `kernel_addr=0x40080000`、`bootopt=64S3,32N2,64N2`、追加 dtb 9,800 B；initramfs 167 条目含 `/init`、`busybox`、`parted`、musl 加载器。
+LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64.bin` 327,344 B，头部 magic `0x58881688`（与原机一致），二进制含 `[LK]jump to K64`、`[V168] bootopt kernel field` 标记，不再含 `64 bit kernel can't boot`；5 个补丁见 `lk/patches/`。
+
+内核首次实跑结果（v168-ci run `49727866659`，commit `fcd77fa`）：构建成功，`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`Image.gz-dtb` 13,661,729 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（boot 分区 16 MiB 内，余量仅约 1.2 MB）。下载 artifact 复核：boot.img 头 `kernel_addr=0x40080000`、`bootopt=64S3,32N2,64N2`、追加 dtb 9,800 B；initramfs 167 条目含 `/init`、`busybox`、`parted`、musl 加载器。
 
 ## 3. LK 补丁要解决的问题（为什么原先"64 位不可用"）
 
