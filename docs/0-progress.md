@@ -6,27 +6,29 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 阶段 | P0 收尾 → P1 准备 |
-| 刚完成 | LK 能否引导 64 位内核的探查（结论：可以，需 bootopt + ATF 配合） |
-| 下一步 | 决定 32/64 位内核路线 → 建 `kernel` 首个 `v168-<版本>` 分支 |
-| 阻塞项 | 无 |
+| 阶段 | P0 完成 → P1（内核 bring-up）准备 |
+| 刚完成 | ① boot.img 拆包分析（header / dtb / dts / 压缩方式 / ramdisk）② LK 引导能力结论修正为「不能引导 64 位（实机已验证）」 |
+| 下一步 | ① kernel 仓库初始化 `v168-7.3.9` ② 按社区 bootshim 方案处理 LK ③ 解决刷写/回滚通路 |
+| 阻塞项 | `fastboot boot` 不可用、原 Android 系统已崩坏 → 验证/回滚渠道待解决（见 1 号文档 §5、§6） |
 
 ## 进度记录
 
 | 编号 | 日期 | 条目 | 状态 | 结论 / 文档 |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-12-16 | 探查 LK 是否可以引导 64 位内核 | 已完成（证据级） | 可以：64 位 boot 镜像 + `bootopt=64S3,32N2,64N2`，由 ATF（AArch64 BL31）完成 AArch64 跳转；实机验证待做。详见 [1-lk-boot-64bit.md](1-lk-boot-64bit.md) |
+| 1 | 2026-12-16 | 探查 LK 是否可以引导 64 位内核 | **已实机验证：不能** | 本机 LK 属社区 “broken bootloader”，不响应 `bootopt` 第三段；直改 bootopt 路线放弃，转社区 bootshim。另：`fastboot boot` 不可用、原 Android 系统已崩坏。详见 [1-lk-boot-64bit.md](1-lk-boot-64bit.md) |
+| 2 | 2026-12-16 | 拆包 `android/boot.img`：Android 头、dtb 提取与反编译、内核压缩方式、ramdisk | 已完成 | boot image v0 / 页 2048 / 内核 32 位 zImage(gzip) 3.18.19 / 追加 dtb 69560 字节（model `MT6735`）/ ramdisk 含 fstab。产物在 `artifacts/boot/`，详见 [2-bootimg-analysis.md](2-bootimg-analysis.md) |
 
-> 状态口径：**证据级** = 本机镜像 + 同平台源码 + 同类设备实证齐全，但尚未在本机实机跑通；**已验证** = 本机实测通过。
+> 状态口径：**证据级** = 本机镜像 + 同平台源码 + 同类设备实证齐全，但尚未在本机实机跑通；**已验证** = 本机实测结论。
 
 ## 文档索引
 
 | 编号 | 文档 | 内容 |
 | --- | --- | --- |
 | 0 | 本文件 | 进度与索引 |
-| 1 | [1-lk-boot-64bit.md](1-lk-boot-64bit.md) | LK / ATF 引导 64 位内核的机制、本机镜像证据、社区证据、实施路径与风险 |
+| 1 | [1-lk-boot-64bit.md](1-lk-boot-64bit.md) | LK / ATF 引导 64 位内核的机制与证据、实机结论（不能）、bootshim 路线与刷写通路风险 |
+| 2 | [2-bootimg-analysis.md](2-bootimg-analysis.md) | 原机 boot.img 结构分析、内核与设备树提取、ramdisk/分区表、对移植的影响 |
 
-预留方向（按需新建，命名 `N-主题.md`）：2 号 32/64 位路线决策、3 号 首版内核 bring-up 记录、4 号 设备树与外设进度。
+预留方向（按需新建，命名 `N-主题.md`）：3 号 内核 7.3.9 初始化记录、4 号 bootshim 方案与内存布局、5 号 设备树适配。
 
 ## 维护规则
 

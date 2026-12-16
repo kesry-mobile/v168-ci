@@ -2,14 +2,15 @@
 
 V168 移植项目的主仓库：只负责「文档 + 流程 + 自动化」，不存放内核与 edk2 源码（分别在 [kernel](https://github.com/kesry-mobile/kernel)、[edk2](https://github.com/kesry-mobile/edk2) 仓库）。
 
-设备：V168（MediaTek MT6737T / Android 6 / 32 位 ARM / 2 GB + 16 GB）。
+设备：V168（MediaTek MT6737T / Android 6 / 32 位 ARM / 2 GB + 16 GB），原机内核 MTK 3.18.19（gcc 4.8，2017-09-11）。
 
 ## 职责
 
 | 范围 | 内容 |
 | --- | --- |
 | 移植文档 | 设备信息、分区备份说明、阶段计划、移植笔记（`docs/`） |
-| 脚本工具 | 经过验证的 boot 打包/解包、镜像与引导链判定脚本（`tools/`） |
+| 脚本工具 | 经过验证的 boot 打包/解包、dtb 反编译等脚本（`tools/`） |
+| 解包产物 | 从原机镜像提取/反编译的中间产物（`artifacts/`） |
 | 工作流 | 构建、打包、刷机、回滚的操作步骤（`workflows/`） |
 | CI/CD | GitHub Actions：内核与镜像构建、产物归档、Release |
 
@@ -17,7 +18,8 @@ V168 移植项目的主仓库：只负责「文档 + 流程 + 自动化」，不
 
 ```
 docs/            移植文档；0-progress.md 是进度与文档索引的入口
-tools/           经过验证、可复用的脚本（boot 解包/打包、lk 判定、bootopt 校验等）
+tools/           经过验证、可复用的脚本
+artifacts/       原机镜像的解包产物（boot.img → header/dtb/dts/ramdisk 清单）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流
 ```
@@ -33,6 +35,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 ## 工具约定
 
 - `tools/` 只收验证通过的脚本；试验脚本放工作区 `temp/`，验证后再迁入。
+- 现有脚本：`bootimg.py`（boot.img 解包/打包/信息，已用回环打包验证字节一致）、`dtb2dts.py`（dtb → dts 反编译）。用法见 `tools/README.md`。
 - 脚本带 `--help`、参数化输入输出、不硬编码路径与凭据；破坏性操作必须显式开关。
 
 ## 约定

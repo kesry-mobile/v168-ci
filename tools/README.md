@@ -14,11 +14,28 @@
 
 | 脚本 | 用途 | 状态 |
 | --- | --- | --- |
-| `boot-unpack.sh` | 解包 Android boot image（header + kernel + ramdisk + dtb/cmdline），输出到指定目录 | 待写（P1 打包首版内核时落地） |
-| `boot-pack.sh` | 按 V168 参数打包 boot image（支持 32/64 位布局切换） | 待写 |
-| `bootopt-get.sh` | 读取/校验 boot image cmdline 中的 `bootopt` 三段与 kernel_addr 对齐 | 待写 |
+| `bootimg.py` | boot.img `info` / `unpack` / `pack`（v0/v1/v2 头、page 对齐、bootopt 解析、追加 dtb 提取、压缩识别、`--decompress` 解压内核） | ✅ 已完成，回环打包与原镜像字节一致 |
+| `dtb2dts.py` | dtb → dts 反编译（纯 Python，无 dtc 依赖） | ✅ 已完成，已用于 `artifacts/boot/dtb/dtb0.dts` |
+| `bootopt-get.sh` | 读取/校验 boot image cmdline 中的 `bootopt` 三段与 kernel_addr 对齐 | 待写（`bootimg.py info` 已覆盖） |
 | `lk-info.sh` | 解析 `lk.img` 头部与关键字符串，判定平台与是否含 K64 分支 | 待写 |
 | `partition-check.sh` | 校验 `android/` 备份的完整性与分区大小 | 待写 |
+
+## 用法示例
+
+```bash
+# 查看 boot.img 头与 bootopt
+python3 tools/bootimg.py info android/boot.img
+
+# 解包（--decompress 会额外解压内核并提取版本字符串）
+python3 tools/bootimg.py unpack android/boot.img out/boot --decompress
+
+# 重新打包（可改 kernel_addr / bootopt，用于 64 位实验）
+python3 tools/bootimg.py pack out/boot out/boot.repack.img \
+        --kernel-addr 0x40080000 --bootopt 64S3,32N2,64N2
+
+# dtb 反编译
+python3 tools/dtb2dts.py out/boot/dtb/dtb0.dtb -o out/boot/dtb/dtb0.dts
+```
 
 ## 关联文档
 

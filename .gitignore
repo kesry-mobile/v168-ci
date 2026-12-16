@@ -24,3 +24,10 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# ==== Python 缓存 ====
+__pycache__/
+*.pyc
+
+# ==== artifacts 下的提取产物允许入库 ====
+!artifacts/**/*.bin

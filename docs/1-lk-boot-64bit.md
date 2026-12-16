@@ -2,8 +2,9 @@
 
 - 探查对象：V168（MediaTek MT6737T / Android 6 / 32 位）原机引导链
 - 探查日期：2026-12-16
-- 结论：**能**。条件是 boot 镜像按 64 位布局打包（内核加载地址 `0x40080000`）并在 cmdline 写 `bootopt=64S3,32N2,64N2`；32 位 LK 自己不能执行 AArch64 指令，真正的模式切换由 ATF（本机 `tee1.img`，AArch64 BL31）通过 SMC 完成。
-- 实机验证：**未做**（状态：证据级）。若实机的 LK 是社区所说“broken bootloader”，则退回 bootshim 方案（见第 5 节）。
+- **结论（实机已验证）：不能。** 只按源码/镜像/社区资料分析时曾判断“机制上可行”，但项目此前在实机上试过 64 位引导，**LK 没有成功引导 64 位内核**——本机 LK 属于社区所说的 “broken bootloader”（忽略 bootopt 第三段，内核始终 AArch32）。
+- 因此不再尝试直改 bootopt，改走**社区 bootshim 方案**（见第 5 节）。同时实机环境受限：**`fastboot boot` 不可用，原 Android 系统已崩坏**，验证/刷写/回滚方式受限（见第 6 节）。
+- 第 2、3 节的机制与证据予以保留，用于解释“为什么理论上可行、实机却不行”，以及 bootshim 依赖哪些前提。
 
 ## 1. 引导链与本机镜像证据
 
@@ -56,44 +57,46 @@ bootopt=64S3,32N2,64N2
 | 设备树 | 3.18 厂商 dtb | 主线 arm64 dts（需自建 mt6737 dtsi，见第 6 节风险） |
 | 其余 boot.img 字段 | base `0x40000000`、ramdisk `0x44000000`、tags `0x4e000000`、页 2048 | 保持不变 |
 
-## 5. 实施路径
+## 5. 实施路径（2026-12-16 按实测调整）
 
-**路径 A：直接改 boot.img 走 64 位（先试，成本最低）**
+**已排除：直改 bootopt 走 64 位。** 实测 LK 不响应第三段（社区对 MT6737T 的 Samsung Grand Prime+ 有同样记录），改 bootopt 与内核地址对齐都不足以让 LK 切到 AArch64。
 
-```bash
-mkbootimg --base 0x40000000 \
-          --kernel_offset 0x00080000 \
-          --ramdisk_offset 0x04000000 \
-          --tags_offset 0x0e000000 \
-          --pagesize 2048 \
-          --kernel Image.gz-dtb \
-          --ramdisk ramdisk.img \
-          --cmdline "bootopt=64S3,32N2,64N2 <原有 cmdline 其余部分>"
-```
+**路径 A（主路线）：bootshim + 社区 mainline 内核**
 
-验证方式：`fastboot boot boot64.img`（不刷写、失败可断电回滚）；有串口则直接看 LK 与内核日志。若 LK 的 fastboot 不支持 `boot` 命令，则退回“刷 boot 分区”的方式，保留 `android/boot.img` 作回滚镜像。若 LK 打印 `[LK]jump to K64 0x40080000` 即证明本机 LK 支持；若没有任何输出或直接重启，则怀疑是 broken LK。
+社区 bootshim 是一小段 AArch32 代码，放在 boot.img 的 kernel 位置：它自己发 `MTK_SIP_KERNEL_BOOT_AARCH32` SMC，让 CPU 切到 AArch64 后跳到附加在它后面的程序（arm64 内核或 U-Boot）。
 
-**路径 B：bootshim（路径 A 失败的兜底）**
+- 参考实现：[mt6735-mainline/bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)。`main.S` 只有一条 SMC；`SConstruct` 里 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000`，**需按 V168 的 boot.img 布局改写**（本机 kernel_addr = `0x40008000`，AArch64 目标地址要另选，避开 LK 期望区）。
+- 若镜像超过 boot 分区容量（分区 16 MiB，原镜像实际 7.5 MiB，有余量但 arm64 内核可能更大），则 shim 后接 U-Boot，由 U-Boot 从存储加载内核 —— 与 mt6735-mainline 相同。
 
-社区 bootshim 是一小段 AArch32 代码，放在 boot.img 的 kernel 位置，自己发 `MTK_SIP_KERNEL_BOOT_AARCH32` SMC，让 CPU 切到 AArch64 后跳到附加在后面的程序（arm64 kernel 或 U-Boot）。要点：
+**路径 B：32 位主线（保底）**
 
-- 参考实现 [bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)：`main.S` 发 SMC；`SConstruct` 里 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000`（**要按 V168 的 boot.img 布局改**，本机 kernel_addr 是 `0x40008000`）。
-- 触发条件：路径 A 证明 LK 忽略第三段（broken）时才用。
-- 后续若 kernel 镜像超过 boot 分区容量，再在 shim 后接 U-Boot（mt6735-mainline 的做法）。
+保持 `bootopt=...,32N2` 与 `kernel_addr=0x40008000`，编译 armv7 内核。代价：社区 mt6735-mainline 只做 arm64，armv7 侧几乎没有可复用的 dts/驱动。
 
-**路径 C：32 位主线（保底，不改 bootloader）**
+**刷写通路现状（决定能不能验证）**
 
-保持 `bootopt=...,32N2` 与 `kernel_addr=0x40008000`，编译 armv7 内核。代价：失去社区 MT6735/MT6737 的 arm64 设备树与驱动可直接复用性（主线 arm 侧只有 `clk-mt6735-*` 等零星支持），几乎所有驱动要从零适配。
-
-> 建议：P1 先用路径 A 探一次（成本是一次 mkbootimg + `fastboot boot`），LK 通过则全线走 arm64，与 `mt6735-mainline` 保持同路线；不通过再评估路径 B。
+| 方式 | 状态 |
+| --- | --- |
+| `fastboot boot`（临时启动、不写分区） | **不可用** |
+| `fastboot flash boot`（写 boot 分区，可回滚） | 未确认（`lk.img` 含 `=> FASTBOOT mode...`，说明 LK 有 fastboot 模式） |
+| MTK 下载模式 + SP Flash Tool | 需 preloader，`android/` 未备份 preloader，暂不采用 |
+| 走原 Android 系统刷写 | 原系统已崩坏，不可依赖 |
 
 ## 6. 风险与待验证
 
-- **本机 LK 是否真的响应第三段**：二进制含 K64 字符串，但是否为社区所说 broken 版本只能实机确认（`fastboot boot` 安全）。
-- **ATF 的 SMC 处理路径**：`tee1.img` 有 `bl31_plat_get_next_kernel64_ep_info` 与 AArch64 代码，但未反汇编确认 `0x82000200` 的完整处理；可在验证时用 LK 串口日志佐证。
-- **主线设备树**：主线（`torvalds/linux`）当前**没有** mt6737 / mt6735 的 dts（`arch/arm*/boot/dts/mediatek` 均无），需自建 dtsi 或基于 `mt6735-mainline` 的树移植；社区树已有 mt6735，mt6737 需补差异。
+- **本机 LK 响应第三段？** 已实机验证：不响应（broken bootloader），因此直改 bootopt 的路线被放弃。
+- **刷写与回滚通路**：`fastboot boot` 不可用、原 Android 系统已崩坏，是否能用 `fastboot flash boot` 未确认；preloader 未备份，禁用 MTK 全盘下载模式。**bootshim 方案落地前必须先解决“怎么把自制 boot.img 写进去并回滚”**。
+- **bootshim 参数**：社区实现的 `0x40004000`/`0x40008000` 是两个样例设备的布局，V168 的 `kernel_addr=0x40008000`，AArch64 目标地址与 shim 长度都要重新算；需要交叉验证内存布局（`0x43000000` 起是 ATF 保留区，不能踩）。
+- **主线设备树**：主线（`torvalds/linux`）当前**没有** mt6737 / mt6735 的 dts（`arch/arm*/boot/dts/mediatek` 均无），需自建 dtsi 或基于 `mt6735-mainline` 的树移植；社区树已有 mt6735，mt6737 需补差异（原机 dts 见 `artifacts/boot/dtb/dtb0.dts`，可作适配起点）。
 - **64 位下的固件生态**：本机 Android 6 是 32 位用户态，TEE/VPL/modem 固件在 64 位内核下是否正常未知；DRM/LCM/充电等驱动适配量不小。
-- **回滚**：只动 `boot` 分区、不动 `lk`/`tee`；`fastboot boot` 不写分区，刷入前保留 `android/boot.img`。
+- **回滚**：只动 `boot` 分区、不动 `lk`/`tee`；每次实验前保留 `android/boot.img`（原镜像），并确认可刷回。
+
+## 6.1 实机验证记录
+
+| 日期 | 试验 | 结果 |
+| --- | --- | --- |
+| 2026-12-16 之前（项目历史） | 尝试用 64 位内核 + `bootopt=64S3,32N2,64N2` 引导 | 失败，LK 未进入 64 位内核（本机 LK 为 broken bootloader） |
+| 2026-12-16 | 探查 `fastboot boot` 作为无风险验证方式 | 不可用（设备 fastboot 不支持该命令） |
+| 2026-12-16 | 原 Android 系统状态 | 已崩坏，无法作为刷写/调试环境 |
 
 ## 7. 参考链接
 
