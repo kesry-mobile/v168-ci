@@ -318,6 +318,15 @@ jobs:
           if [ -n "${LK_MEMBASE}" ]; then
             make_args+=("MEMBASE=${LK_MEMBASE}")
             echo "MEMBASE=${LK_MEMBASE}（覆盖 target rules.mk 里通用工程的 0x41E00000）"
+            # MEMBASE 是编译期 -D，改它必须重编所有 .o；drvgen 步骤可能已经
+            # 用默认 MEMBASE 构建过，直接 make 会 "Nothing to be done"，
+            # 看起来像是覆盖没生效（lk run 49832635128 就栽在这）。
+            # 只删对象/链接产物，保留 build-*/inc 下 drvgen 生成的头。
+            find "build-${LK_PROJECT}" -maxdepth 6 -type f \
+              \( -name '*.o' -o -name '*.a' -o -name '*.d' -o -name '*.elf' \
+                 -o -name 'lk.bin' -o -name '*.dwarf' \) -delete 2>/dev/null || true
+            rm -f "build-${LK_PROJECT}/lk.bin" "build-${LK_PROJECT}/lk.elf" 2>/dev/null || true
+            echo "已清理 build-${LK_PROJECT} 里的对象，强制用 MEMBASE=${LK_MEMBASE} 重编"
           fi
           if [ "${FORCE_K64}" = "true" ]; then
             make_args+=(V168_FORCE_K64=1)
