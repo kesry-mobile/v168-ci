@@ -247,12 +247,18 @@ EOF
     info "WMT 用户态：/system/bin/{wmt_loader,6620_launcher}（bionic，仅占位）"
 fi
 
-# 6) /init（PID 1）
+# 6) WMT 用户态 wmtctl（Go 静态二进制，由 CI 的 Go 构建步骤产出；未提供则跳过）
+if [ -n "${WMTCTL_BIN:-}" ] && [ -f "${WMTCTL_BIN}" ]; then
+    inst "$WMTCTL_BIN" "$ROOT/sbin/wmtctl" 0755
+    info "WMT 用户态：/sbin/wmtctl（Go arm64 静态，$(stat -c%s "$WMTCTL_BIN" 2>/dev/null || echo '?') 字节）"
+fi
+
+# 7) /init（PID 1）
 need "$HERE/init"
 cp "$HERE/init" "$ROOT/init"
 chmod 0755 "$ROOT/init"
 
-# 7) 静态校验：aarch64 ELF + 依赖齐全（不执行目标代码；/system/bin 是 bionic 占位，跳过）
+# 8) 静态校验：aarch64 ELF + 依赖齐全（不执行目标代码；/system/bin 是 bionic 占位，跳过）
 info "校验 ELF 架构与依赖"
 python3 "$HERE/elfcheck.py" --skip system/bin "$ROOT" || die "ELF 依赖校验失败（见上面的明细）"
 

@@ -211,6 +211,22 @@ wait_for_tty_gs() {
     console_shell ttyGS0 || true
 }
 
+setup_wmt() {
+    # WMT/WiFi/BT/GPS 用户态：Go 版 wmtctl（见 wmt/README.md 与 docs/5-wmt-port.md）。
+    # 原厂 wmt_loader/6620_launcher 是 bionic 程序，在 musl initramfs 里跑不了。
+    [ -x /sbin/wmtctl ] || return 0
+    if [ ! -e /dev/wmtdetect ]; then
+        warn "WMT：/dev/wmtdetect 不存在（WMT 驱动没 probe？），跳过 wmtctl"
+        return 0
+    fi
+    log "WMT：启动 wmtctl（loader + launcher）"
+    /sbin/wmtctl all >/tmp/wmt.log 2>&1 &
+    sleep 1
+    if [ -s /tmp/wmt.log ]; then
+        while IFS= read -r line; do log "WMT：$line"; done < /tmp/wmt.log
+    fi
+}
+
 # ---------------------------------------------------------------- PID 1 主流程
 
 on_term() {
@@ -239,6 +255,7 @@ main() {
     mount_pseudo configfs /sys/kernel/config none
     mount_pseudo tmpfs /tmp tmpfs
     mount_pseudo tmpfs /run tmpfs
+    setup_wmt
     mkdir -p /dev/shm && mount_pseudo tmpfs /dev/shm tmpfs
     mkdir -p /mnt /root /proc /sys
 

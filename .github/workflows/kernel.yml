@@ -208,6 +208,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: 安装 Go（构建 WMT 用户态）
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+
+      - name: 构建 WMT 用户态 wmtctl（Go，arm64 静态）
+        run: |
+          set -euo pipefail
+          go version
+          cd wmt
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/wmtctl" .
+          ls -l "$RUNNER_TEMP/wmtctl"
+          echo "WMTCTL_BIN=$RUNNER_TEMP/wmtctl" >> "$GITHUB_ENV"
+
       - name: 构建 rescue initramfs
         run: |
           set -euo pipefail
