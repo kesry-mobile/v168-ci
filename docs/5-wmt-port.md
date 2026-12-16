@@ -2,7 +2,7 @@
 
 - 日期：2026-12-16
 - 目标：把原厂 3.18 内核里的 WMT（Wireless Management Task）+ STP + WiFi（gen2）+ BT + GPS 驱动**整套**搬进主线 7.3.9（`kernel` 仓库 `v168-7.3.9` 分支），主线缺失的 API 按主线要求改，改不动的写兼容层；用户态（`wmt_loader` / `6620_launcher`）与固件从原机 `system.img` 提取并逆向。
-- 当前状态：**编译通过 + DTS 已合入 + 固件已进 initramfs**。最新 CI run `49769048087`（kernel `0c202129b`）产出 `boot.img=16,029,696 B`（含 `v168-wmt.dtsi` 与 WMT 固件，16 MiB 分区余量约 747 KB）；共 29 个内核提交（`296a25219..0c202129b`）。用户态逆向已完成（§5），原厂用户态为 bionic 程序、不能直接跑在 musl initramfs，替代方案见 §7/§8。
+- 当前状态：**编译通过 + DTS 已合入 + 固件已进 initramfs + 用户态已用 Go 重写（wmtctl）**。最新 CI run `49774989404`（kernel `a8ae39d66`）产出 `boot.img=16,259,072 B`（16 MiB 余量约 518 KB）：`Image.gz=13,249,418 B`、`v168.dtb=11,858 B`、`initramfs=2,992,842 B`（`/vendor/firmware` 14 个固件 + `/sbin/wmtctl` 1,573,016 B）。内核侧 30 个提交（`296a25219..a8ae39d66`）；用户态实现见 §7「Go 版 wmtctl」。
 - 相关产物：
   - 用户态/固件逆向：`artifacts/wmt/REPORT.md`、`artifacts/wmt/FILES.md`（提取 57 个文件 6.6 MB）
   - 硬件映射与 DTS 草案：`artifacts/wmt/dts/REPORT.md`、`artifacts/wmt/dts/v168-wmt.dtsi`、`v168.dts.patch`
@@ -105,6 +105,7 @@
 | 49765249030 | `0443c3daf` | fail | 1 个 undefined：`aee_kernel_warning_api` |
 | 49767313024 | `44fc09c19` | success | **DTS 合入**（`v168-wmt.dtsi` + `v168.dts` 末尾 include）：`v168.dtb` 9,837→11,858 B，boot.img 16,281,600 B |
 | **49769048087** | **`0c202129b`** | **success** | **固件进 initramfs + 给 boot.img 腾空间**：`CONFIG_EFI`/`CONFIG_KALLSYMS_ALL` 关掉（Image.gz 14,449,490→13,664,860 B）；initfs 加 14 个 WMT 固件到 `/vendor/firmware` + 原厂用户态占位；`initramfs=2,348,919 B`、`boot.img=16,029,696 B`（余量 747 KB）、`kernel_release=7.3.9-v168-g0c202129b5f1` |
+| **49774989404** | **`a8ae39d66`** | **success** | **Go 版 wmtctl 进 initramfs**：CI 加 `actions/setup-go` + `GOARCH=arm64 CGO_ENABLED=0` 构建（1,573,016 B）；`initfs` 打到 `/sbin/wmtctl`、`/init` 启动时自动跑 `wmtctl all`；defconfig 关 `MD/DM/RAID/KEXEC`（Image.gz 13,664,860→13,249,418 B）；`boot.img=16,259,072 B`、`kernel_release=7.3.9-v168-ga8ae39d66792` |
 | **49765937534** | **`403112d90`** | **success** | **内核编译 + initramfs + boot.img 打包全部通过**：build 2m48s（ccache 命中，hits 8551/12622），`kernel_release=7.3.9-v168-g403112d90171`，`boot.img=16,279,552 B`，cmdline=`bootopt=64S3,32N2,64N2 console=ttyS0,921600n8 earlycon`，artifact `v168-kernel`（46.7 MB zip） |
 
 > 经验：① 编译适配共 27 个提交，跨越 16 轮 CI（错误 18→15→11→4→4→2→24→47→19→17→4→4→8→0）；② 主线 7.3.9 相对 3.18 的 API 变化点：`timeval/do_gettimeofday`、`class_create`、`set_fs`、`dma_zalloc_coherent`、`strncpy`、`from_timer`、`del_timer*`、`show_stack`、`tty_ldisc_ops`、`proc_create`、`of_get_named_gpio`、`wakeup_source_init`、`sched_clock`、`IEEE80211_BAND_*`、`mmc_card_removed`；③ vendor Makefile 依赖的旧 kconfig 行为（auto.conf 带引号的字符串）在主线不存在，`filter "CONSYS_%"` 必须去引号；④ 每次改 defconfig 会换 ccache key（全量重编 ~8 分钟），只改源码时命中缓存（~1–2 分钟/轮）。

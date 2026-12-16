@@ -8,7 +8,7 @@
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
 | 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
-| 下一步 | ① 实机刷 `lk_64.bin` + 新 `boot.img`（含 WMT DTS/固件）看串口 probe ② `WMT-PMIC(stub)` 日志对照原机 LDO 序列，确认 bootloader 是否留开 vcn18/vcn33 ③ 内核侧 WMT fallback（无用户态自动 SOC chipid + 加载 ROMv2 patch）④ 外设驱动（显示/触控/存储/USB） |
+| 下一步 | ① 实机刷 `lk_64.bin` + 新 `boot.img`（含 WMT DTS/固件/wmtctl）看串口 `[wmtctl]` 日志与设备节点 ② `WMT-PMIC(stub)` 日志对照原机 LDO 序列，确认 bootloader 是否留开 vcn18/vcn33 ③ `wmtctl wifi on` → `wlan0`；BT/GPS 用户态 ④ 外设驱动（显示/触控/存储/USB） |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
 ## 进度记录

@@ -21,6 +21,7 @@ docs/            移植文档；0-progress.md 是进度与文档索引的入口
 tools/           经过验证、可复用的脚本
 artifacts/       原机镜像的解包产物（boot.img → header/dtb/dts/ramdisk 清单）
 initfs/          rescue initramfs 的源码与构建脚本（CI 里构建 initramfs.cpio.gz）
+wmt/             WMT/WiFi 用户态 wmtctl（Go，替代原厂 bionic wmt_loader/6620_launcher）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：kernel.yml（内核 + initramfs + boot.img）、lk.yml（LK_64）
 ```
@@ -31,7 +32,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
 - 每个专题文档写清：结论、证据（本机镜像 / 源码 / 社区链接 / 实测）、风险与待验证项。
-- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）。
+- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）。
 
 ## 工具约定
 
