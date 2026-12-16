@@ -47,9 +47,9 @@ on:
         type: boolean
         default: true
       cmdline_extra:
-        description: '追加到 boot.img cmdline 的额外参数（可留空，例如 console=ttyS0,115200n8）'
+        description: '追加到 boot.img cmdline 的额外参数（默认带串口控制台；要纯 bootopt 时留空）'
         required: false
-        default: ''
+        default: 'console=ttyS0,921600n8 earlycon'
       upload_release:
         description: '同时上传到 Release（tag = kernel-<sha7>，失败不阻塞）'
         type: boolean
