@@ -4,7 +4,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，4 个 |
+| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，5 个 |
 | `../.github/workflows/lk.yml` | GitHub Actions：拉源码 → 打补丁 → `make` → 产出 `lk_64.bin` + sha256 + build-info |
 | 本文 | 源码/commit 选择、构建方式、补丁说明、刷写与回滚、风险与待实机验证项 |
 
@@ -22,7 +22,13 @@
 >   链接阶段失败，原因是 GCC 13 默认 `-fno-common` 与 2017 年头文件里的变量定义冲突
 >   （69 行 `multiple definition of gpio_mutex / is_bdp / rx_bd_list …`）。
 >   → 已修：新增 `0004-project-add-fcommon-for-gcc10plus.patch`（project mk 里 `CFLAGS += -fcommon`）。
-> - 除上述两处外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
+> - CI #3（run 49731717786 / job 153199150890，commit 1c398fe）：`-fcommon` 生效、
+>   `multiple definition` 消失；链接只剩 `undefined reference to __stack_chk_fail / __stack_chk_guard`
+>   （138 / 147 处，全部来自我们自己的 `.o`）——Ubuntu 的 `gcc-arm-linux-gnueabi` 发行版默认开
+>   `-fstack-protector-strong`（`--enable-default-ssp`），而 LK 自带 libc、不链 libssp。
+>   → 已修：新增 `0005-project-disable-stack-protector.patch`（project mk 里 `CFLAGS += -fno-stack-protector`；
+>   链接是直接调 `ld.bfd`，gcc 专用选项不能塞 LDFLAGS）。
+> - 除上述三处外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
 >   也不跑 qemu，构建只在 CI 进行。产物要实机刷入验证；本文「风险」一节务必先读。
 
 ---
@@ -168,14 +174,17 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 4. 只构建 `lk.bin` 目标时**不需要 host gcc**（`appsboot.mbn` 才需要 `mkheader`）；
    若执行不带目标的 `make`，会额外用 host gcc 编 `mkheader` 并生成 `appsboot.mbn`。
 5. locale：DrvGen/old dct 对编码敏感，workflow 里统一 `LANG/LC_ALL=C.UTF-8`。
+6. 宿主 Ubuntu 的交叉 gcc 默认开栈保护（`-fstack-protector-strong` / `--enable-default-ssp`），
+   与 LK「自带 libc、无 libssp」不兼容；已由补丁 0005 在 project mk 里关掉
+   （`-fno-stack-protector`）。这是发行版 gcc 默认值问题，不是源码问题。
 
 ### 3.4 验证记录
 
 按项目规则（不在本地编译内核/LK，也不跑 qemu，构建一律走 CI）：
 
 - ✅ pin 住的 commit `89eaf42…` 能按 workflow 的 sparse/blobless 方式 fetch + checkout；
-- ✅ 四个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0004
-  顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +19；
+- ✅ 五个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0005
+  顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +35；
 - ✅ `.github/workflows/lk.yml` 可被 YAML 解析（本容器没有 python/pyyaml，用 Node 的
   `js-yaml` 解析）；所有 `run:` 步骤逐个过 `bash -n`；
 - ❌ **CI #1（run 49729658964, commit 202b568）**：DCT 头生成失败（old_dct 被 sparse 排除，
@@ -183,9 +192,14 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 - ❌→🛠 **CI #2（run 49730942830, commit 72afb62）**：drvgen 成功、**全部 `.o` 编译通过**
   （说明 GCC 13 能编译这份 2017 年代码，只有大量 warning，无 `-Werror`），最后链接
   报 69 行 `multiple definition` → 已加 0004（`-fcommon`）修复；
-- ⚠️ **仍未验证**：链接能否通过、`lk.bin` 真实大小与 mkimage 头部、实机引导。
+- ❌→🛠 **CI #3（run 49731717786, commit 1c398fe）**：`multiple definition` 消失；链接报
+  `undefined reference to __stack_chk_fail / __stack_chk_guard`（138 / 147 处，全部来自我们
+  自己的 `.o`；除这两个符号外**没有**其它 undefined/relocation/error）→ 已加 0005
+  （`-fno-stack-protector`）修复。日志里也确认没有 PIE/FORTIFY 相关错误，所以**没有**加
+  `-fno-pie`/`-U_FORTIFY_SOURCE` 这类“以防万一”的 flag；
+- ⚠️ **仍未验证**：链接能否最终通过、`lk.bin` 真实大小与 mkimage 头部、实机引导。
   下一次 CI 若仍失败，先看 artifact 里的 `drvgen.log` / `build.log`，常见方向：
-  链接阶段的 `undefined reference`（预编译安全库/符号问题）、`ld.bfd` 参数、镜像超 512 KiB。
+  链接阶段的其它 `undefined reference`（预编译安全库/符号问题）、`ld.bfd` 参数、镜像超 512 KiB。
 
 ### 3.5 备选：预生成 DCT 头（old_dct 不可执行时）
 
@@ -215,9 +229,10 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 | `0002-mt_boot-relocate-k64-kernel-address.patch` | `app/mt_boot/mt_boot.c` | 64 位分支里，`kernel_addr & 0x7FFFF` 时不再 `while(1)`，而是上移到下一个 512 KiB 边界（`0x40008000 → 0x40080000`）；`decompress_kernel()` 目标与 `entry`（即 SMC 的 x1）都用该地址；加范围提示（`+0x1C00000` 不得超过 LK 基址 `0x41E00000`）；打印 `[V168] K64 entry=0x%08x` |
 | `0003-project-add-V168_FORCE_K64-switch.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `make ... V168_FORCE_K64=1` → `DEFINES += V168_FORCE_K64`，配合 0001 的强制 K64 分支（boot.img cmdline 改不动时的 bring-up 手段） |
 | `0004-project-add-fcommon-for-gcc10plus.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `CFLAGS += -fcommon`：GCC 10+ 默认 `-fno-common`，而 2017 年的 MTK 头文件里直接写变量定义（`mt_gpio.h:12 mutex_t gpio_mutex;`、`mt_mu3d_hal_qmu_drv.h:158-179` 的 `is_bdp`/`rx_bd_list` 等 tentative definition），GCC 13 链接时报 69 行 `multiple definition of ...`。project mk 在 makefile 的 `CFLAGS :=`（第 51 行）之后被 include（第 113 行），其后没有 `CFLAGS :=` 覆盖，所以这里 `+=` 生效 |
+| `0005-project-disable-stack-protector.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `CFLAGS += -fno-stack-protector`：Ubuntu/Debian 的 `gcc-arm-linux-gnueabi` 打包时开了 `--enable-default-ssp`（等价 `-fstack-protector-strong`），而 LK 自带 libc、不链 libssp，链接期报 `undefined reference to __stack_chk_fail / __stack_chk_guard`（CI #3：138 / 147 处，全部来自本工程 `.o`）。LK 自己的 `makefile` 原本只在宿主是 ARM 时才加这个 flag（`ifneq ($(shell uname -m \| grep "arm.*"),)`），x86-64 宿主不生效，故按 target 显式补。该 flag 是代码生成选项，只能放 `CFLAGS`；链接是直接 `$(TOOLCHAIN_PREFIX)ld.bfd $(LDFLAGS)`，塞 LDFLAGS 会 unrecognized option |
 
 补丁用 `git diff` 生成（`-p1`，路径相对 `linux/bootloader/lk`），在 pin 的 commit 上按文件名顺序
-0001→0004 验证可干净应用（CI 每次重新拉源码后按这个顺序 `git apply`）。
+0001→0005 验证可干净应用（CI 每次重新拉源码后按这个顺序 `git apply`）。
 修改预览：`git apply --stat lk/patches/*.patch`。
 
 `V168_FORCE_K64=1` 的代价：镜像会**无视 bootopt 第三段**，只适合引导 arm64 内核；

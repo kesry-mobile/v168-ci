@@ -1,0 +1,48 @@
+diff --git a/project/bd6737t_35_b_m0.mk b/project/bd6737t_35_b_m0.mk
+index b2df052..5939584 100755
+--- a/project/bd6737t_35_b_m0.mk
++++ b/project/bd6737t_35_b_m0.mk
+@@ -50,3 +50,19 @@ endif
+ # 生效性：makefile:51 的 CFLAGS := ... 在 makefile:113 include project/*.mk 之前，
+ # 其后所有 CFLAGS 都是 +=（arch/arm/rules.mk、platform/*/rules.mk 等），不会覆盖。
+ CFLAGS += -fcommon
++
++# [V168] 关掉栈保护：Ubuntu/Debian 的 gcc-arm-linux-gnueabi 发行版默认开 SSP
++# （gcc 打包参数 --enable-default-ssp，等价于 -fstack-protector-strong），
++# 而 LK 是自带 libc、不链 libssp 的，于是链接期全是
++#   undefined reference to `__stack_chk_fail' / `__stack_chk_guard'
++# （CI #3, run 49731717786：分别 138 / 147 处，全部来自我们自己的 .o）。
++# -fno-stack-protector 是代码生成选项，必须放在 CFLAGS（给 $(CC) 用）；
++# 链接是直接用 $(TOOLCHAIN_PREFIX)ld.bfd $(LDFLAGS) 跑的，把 gcc 专用选项
++# 塞进 LDFLAGS 会让 ld 报 unrecognized option，所以不能放 LDFLAGS。
++# makefile 里本来就有同样意图，但只在宿主是 ARM 时生效：
++#   # When the host arch is ARM, ensure stack protection code is not emitted ...
++#   ifneq ($(shell uname -m | grep "arm.*"),)
++#     CFLAGS += -fno-stack-protector
++#   endif
++# CI 宿主是 x86-64（这个分支不生效），所以这里按 target 显式补上。
++CFLAGS += -fno-stack-protector
+diff --git a/project/bd6737t_65_b_m0.mk b/project/bd6737t_65_b_m0.mk
+index e8f3ba9..bd64368 100755
+--- a/project/bd6737t_65_b_m0.mk
++++ b/project/bd6737t_65_b_m0.mk
+@@ -47,3 +47,19 @@ endif
+ # 生效性：makefile:51 的 CFLAGS := ... 在 makefile:113 include project/*.mk 之前，
+ # 其后所有 CFLAGS 都是 +=（arch/arm/rules.mk、platform/*/rules.mk 等），不会覆盖。
+ CFLAGS += -fcommon
++
++# [V168] 关掉栈保护：Ubuntu/Debian 的 gcc-arm-linux-gnueabi 发行版默认开 SSP
++# （gcc 打包参数 --enable-default-ssp，等价于 -fstack-protector-strong），
++# 而 LK 是自带 libc、不链 libssp 的，于是链接期全是
++#   undefined reference to `__stack_chk_fail' / `__stack_chk_guard'
++# （CI #3, run 49731717786：分别 138 / 147 处，全部来自我们自己的 .o）。
++# -fno-stack-protector 是代码生成选项，必须放在 CFLAGS（给 $(CC) 用）；
++# 链接是直接用 $(TOOLCHAIN_PREFIX)ld.bfd $(LDFLAGS) 跑的，把 gcc 专用选项
++# 塞进 LDFLAGS 会让 ld 报 unrecognized option，所以不能放 LDFLAGS。
++# makefile 里本来就有同样意图，但只在宿主是 ARM 时生效：
++#   # When the host arch is ARM, ensure stack protection code is not emitted ...
++#   ifneq ($(shell uname -m | grep "arm.*"),)
++#     CFLAGS += -fno-stack-protector
++#   endif
++# CI 宿主是 x86-64（这个分支不生效），所以这里按 target 显式补上。
++CFLAGS += -fno-stack-protector
