@@ -47,7 +47,7 @@ on:
         type: boolean
         default: true
       cmdline_extra:
-        description: '追加到 boot.img cmdline 的额外参数（默认带串口控制台；要纯 bootopt 时留空）'
+        description: '追加到 boot.img cmdline 的额外参数；填 - 表示只要 bootopt（不带串口控制台）'
         required: false
         default: 'console=ttyS0,921600n8 earlycon'
       upload_release:
@@ -76,6 +76,10 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write   # Release 上传用（可选步骤）
+    env:
+      # push 触发时 inputs.* 为空，这里统一兜底成默认值；dispatch 时以输入为准。
+      # 值 "-" 是哨兵：表示只要 bootopt、不追加 console（见打包步骤）。
+      CMDLINE_EXTRA: ${{ inputs.cmdline_extra || 'console=ttyS0,921600n8 earlycon' }}
 
     steps:
       - name: 检出 v168-ci
@@ -264,8 +268,6 @@ jobs:
 
       - name: 打包 boot.img（Image.gz-dtb + initramfs，bootopt 64S3,32N2,64N2）
         if: steps.collect.outputs.has_dtb == 'true'
-        env:
-          CMDLINE_EXTRA: ${{ inputs.cmdline_extra }}
         run: |
           set -euo pipefail
           mkdir -p out/bootdir
@@ -277,7 +279,7 @@ jobs:
           # 3) ramdisk 段：rescue initramfs（gzip 压缩的 cpio newc）
           cp out/initramfs.cpio.gz out/bootdir/ramdisk.bin
           # 4) 可选追加 cmdline（例如 console=ttyS0,115200n8）；bootopt 由 pack 统一写
-          if [ -n "${CMDLINE_EXTRA:-}" ]; then
+          if [ -n "${CMDLINE_EXTRA:-}" ] && [ "${CMDLINE_EXTRA}" != "-" ]; then
             python3 -c 'import json,sys; p="out/bootdir/header.json"; h=json.load(open(p)); h["cmdline"]=(h["cmdline"]+" "+sys.argv[1]).strip(); json.dump(h,open(p,"w"),indent=2)' "$CMDLINE_EXTRA"
           fi
           # 5) 打包（64 位：kernel_addr 512 KiB 对齐 = 0x40080000）
@@ -294,8 +296,6 @@ jobs:
           fi
 
       - name: 生成 build-info.txt 与 SHA256SUMS
-        env:
-          CMDLINE_EXTRA: ${{ inputs.cmdline_extra }}
         run: |
           set -euo pipefail
           KBUILD="$GITHUB_WORKSPACE/kbuild"
