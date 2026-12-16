@@ -2,7 +2,7 @@
 
 - 日期：2026-12-16
 - 目标：把原厂 3.18 内核里的 WMT（Wireless Management Task）+ STP + WiFi（gen2）+ BT + GPS 驱动**整套**搬进主线 7.3.9（`kernel` 仓库 `v168-7.3.9` 分支），主线缺失的 API 按主线要求改，改不动的写兼容层；用户态（`wmt_loader` / `6620_launcher`）与固件从原机 `system.img` 提取并逆向。
-- 当前状态：**源码已全套搬入并接入构建；CI 编译已通过**（run `49765937534`，kernel `403112d90`，`Image.gz`+`v168.dtb`+initramfs+boot.img 全部产出，boot.img 16,279,552 B）；共 27 个适配提交（`296a25219..403112d90`）。DTS 草案与用户态逆向已完成（§5、§6）。
+- 当前状态：**编译通过 + DTS 已合入 + 固件已进 initramfs**。最新 CI run `49769048087`（kernel `0c202129b`）产出 `boot.img=16,029,696 B`（含 `v168-wmt.dtsi` 与 WMT 固件，16 MiB 分区余量约 747 KB）；共 29 个内核提交（`296a25219..0c202129b`）。用户态逆向已完成（§5），原厂用户态为 bionic 程序、不能直接跑在 musl initramfs，替代方案见 §7/§8。
 - 相关产物：
   - 用户态/固件逆向：`artifacts/wmt/REPORT.md`、`artifacts/wmt/FILES.md`（提取 57 个文件 6.6 MB）
   - 硬件映射与 DTS 草案：`artifacts/wmt/dts/REPORT.md`、`artifacts/wmt/dts/v168-wmt.dtsi`、`v168.dts.patch`
@@ -103,6 +103,8 @@
 | 49763942009 | `e3b2dd131` | fail | **编译通过**，链接失败：`aee_kernel_dal_api`/`aed_combo_exception_api`/`aee_kernel_warning_api`/`hps_set_cpu_num_base`/`pmic_set_register_value`/`emi_mpu_set_region_protection` undefined → `compat/wmt_compat_stubs.c` 提供 stub |
 | 49764905593 | `5f4942d70` | fail | compat stub 缺 `mt-plat` include 路径 |
 | 49765249030 | `0443c3daf` | fail | 1 个 undefined：`aee_kernel_warning_api` |
+| 49767313024 | `44fc09c19` | success | **DTS 合入**（`v168-wmt.dtsi` + `v168.dts` 末尾 include）：`v168.dtb` 9,837→11,858 B，boot.img 16,281,600 B |
+| **49769048087** | **`0c202129b`** | **success** | **固件进 initramfs + 给 boot.img 腾空间**：`CONFIG_EFI`/`CONFIG_KALLSYMS_ALL` 关掉（Image.gz 14,449,490→13,664,860 B）；initfs 加 14 个 WMT 固件到 `/vendor/firmware` + 原厂用户态占位；`initramfs=2,348,919 B`、`boot.img=16,029,696 B`（余量 747 KB）、`kernel_release=7.3.9-v168-g0c202129b5f1` |
 | **49765937534** | **`403112d90`** | **success** | **内核编译 + initramfs + boot.img 打包全部通过**：build 2m48s（ccache 命中，hits 8551/12622），`kernel_release=7.3.9-v168-g403112d90171`，`boot.img=16,279,552 B`，cmdline=`bootopt=64S3,32N2,64N2 console=ttyS0,921600n8 earlycon`，artifact `v168-kernel`（46.7 MB zip） |
 
 > 经验：① 编译适配共 27 个提交，跨越 16 轮 CI（错误 18→15→11→4→4→2→24→47→19→17→4→4→8→0）；② 主线 7.3.9 相对 3.18 的 API 变化点：`timeval/do_gettimeofday`、`class_create`、`set_fs`、`dma_zalloc_coherent`、`strncpy`、`from_timer`、`del_timer*`、`show_stack`、`tty_ldisc_ops`、`proc_create`、`of_get_named_gpio`、`wakeup_source_init`、`sched_clock`、`IEEE80211_BAND_*`、`mmc_card_removed`；③ vendor Makefile 依赖的旧 kconfig 行为（auto.conf 带引号的字符串）在主线不存在，`filter "CONSYS_%"` 必须去引号；④ 每次改 defconfig 会换 ccache key（全量重编 ~8 分钟），只改源码时命中缓存（~1–2 分钟/轮）。
@@ -116,7 +118,14 @@
 - **BT**：`Bluetooth.apk → libbluetooth_jni → bluetooth.default.so → libbt-vendor.so → libbluetooth_mtk(_pure).so → /dev/stpbt`（192,0，ioctl `0xc004b000/1/2/3`）；原镜像**没有** `/system/bin/bluetoothd`（init rc 有定义，待真机确认）。
 - **GPS**：`mnld` 用 `/dev/stpgps`（191,0，ioctl 6..12）；`/dev/gps` 是 `mt3326-gps` 平台驱动；HAL `gps.mt6737t.so` 走 socket；`wifi2agps` 送 WiFi 扫描。
 
-## 6. DTS 草案（`artifacts/wmt/dts/`）
+## 6. DTS（已合入内核，`artifacts/wmt/dts/` 为原始草案）
+
+合入提交：kernel `44fc09c19`：
+- `arch/arm64/boot/dts/mediatek/v168-wmt.dtsi`：PMIC LDO 占位（`regulator-fixed` vcn18/vcn28/vcn33_bt/vcn33_wifi）、`conn_clk` dummy、`&consys`（reg 4 段 / 227+225 中断 / `power-domains = <&spm MT6735_POWER_DOMAIN_CONN>`）、`&wifi`（AHB `0x180f0000`、IRQ 226、`wifi-dma`）、`&btif`（`0x1100c000`、IRQ 90、TX/RX DMA、`CLK_PERI_BTIF`）、`&gps`（STP over BTIF、LNA GPIO61、可选 pinctrl）、`&{/reserved-memory/consys-reserve-memory}` 补 `compatible`。
+- `v168.dts` 末尾 `#include "v168-wmt.dtsi"`。
+- CI `dtbs` 通过：`v168.dtb` 11,858 B。
+
+原始草案与逐条依据仍在 `artifacts/wmt/dts/`（`v168-wmt.dtsi`、`v168.dts.patch`、`REPORT.md`）。
 
 - 集成方式：`v168.dts` **末尾** `#include "v168-wmt.dtsi"`（因为要用 `&{/reserved-memory/consys-reserve-memory}` 给 `v168.dts` 里已有的预留内存节点补 `compatible = "mediatek,consys-reserve-memory"`——原机 DTB 有、主线 `v168.dts` 漏了；没有它 `gConEmiPhyBase=0`，WMT 拒绝上电）。
 - 节点：`consys@18070000`（reg 4 项顺序必须是 MCU/AP_RGU/infracfg_ao/SPM，驱动 `of_iomap(0..3)` 直接赋值；IRQ 227/225；`conn`+`bus` 时钟；4 个 supply；pinctrl gps_lna 状态）、`wifi@180f0000`（IRQ 226、`wifi-dma`=PERI_APDMA）、`btif@1100c000`+`btif_tx`/`btif_rx`、`gps`（`mediatek,mt3326-gps` 与 `mediatek,gps` 双 compatible）、`conn_clk` dummy fixed-clock、`vcn18/vcn28/vcn33_bt/vcn33_wifi` fixed-regulator 占位。
@@ -125,11 +134,19 @@
 ## 7. 主线缺口（按优先级，来自 `artifacts/wmt/dts/REPORT.md`）
 
 **P0**
-1. **PMIC**：主线无 MT6735 pwrap、无 MT6328 regulator；`mtk_wcn_consys_hw.c` 无条件调 `pmic_set_register_value()/hwPowerOn()/hwPowerDown()`（当前只有声明没有实现）→ 需要 PMIC API stub 或真正的 pwrap+MT6328；fixed-regulator 占位不会真的开 LDO，若 bootloader 没留开 vcn18/vcn33_* 就上不了电。
+1. **PMIC（P0，实机能否上电的关键）**：主线无 MT6735 pwrap、无 MT6328 regulator；`mtk_wcn_consys_hw.c` 无条件调 `pmic_set_register_value()/hwPowerOn()/hwPowerDown()`。
+   - 现状：`drivers/misc/mediatek/compat/wmt_compat_stubs.c` 提供 stub；`pmic_set_register_value()` 会打印前 32 次「原厂驱动想写的寄存器/值」（`WMT-PMIC(stub)`），实机串口可据此对照原机 LDO 上电序列，但不真正写 PMIC。
+   - DTS 用 `regulator-fixed` + `regulator-always-on` 满足 `regulator_get("vcn18"/"vcn28"/"vcn33_bt"/"vcn33_wifi")`，**并不真的开关 LDO**。
+   - 因此：若 bootloader/preloader 没留开这些 LDO，WiFi/BT/GPS 仍上不了电。下一步二选一：① 确认 bootloader 留开（看 consys 上电日志 / 量电压）；② 补 pwrap + MT6328 regulator 驱动（工作量大，P2）。
+   - 另外 `hwPowerOn()/hwPowerDown()` 仍可能被其它未移植模块引用（目前链接通过，说明这批代码没用到）。
 2. **驱动适配点**：`conn` 时钟（主线无 SCP_SYS_CONN → 草案用 dummy clock + `power-domains`，后续改驱动用 `devm_clk_get_optional`）；pinctrl（无 `pinctrl-mt6735` → `devm_pinctrl_get()` 失败/`-EPROBE_DEFER`，需先把驱动改成 pinctrl 可选 + `IS_ERR()` 判断，或补 pinctrl-mt6735）；`wmt_loader` 缺失时 `g_chip_type=INVALID` 且 `gpio_ctrl_info` 零初始化（userspace 调 PWR_ON/DETECT 会操作 GPIO0）；固件路径 `/vendor/firmware/` vs 原机 `/etc/firmware/`（改驱动或按原路径放 initramfs）。
 3. `CONFIG_MTK_GPS_EMI` 已先关（原机无 gps_emi、预留 1 MiB 冲突）。
 
-**P1**：`pinctrl-mt6735` + pinfunc（GPS LNA、UART1/2、MSDC3）；`mtk-sd` 的 MT6735 SoC 数据（只影响 MMC）；MT6328 regulator；固件与用户态（`wmt_loader`、`6620_launcher`、`WMT_SOC.cfg`、`WIFI_RAM_CODE_6735`、BT/GPS 用户态）进 initramfs。
+**P1**：`pinctrl-mt6735` + pinfunc（GPS LNA、UART1/2、MSDC3）；`mtk-sd` 的 MT6735 SoC 数据（只影响 MMC）；MT6328 regulator。
+
+**用户态替代方案（重要）**：原厂 `wmt_loader`/`6620_launcher` 是 Android bionic 程序（`PT_INTERP=/system/bin/linker`），在 musl initramfs 里不能执行；initramfs 里只放了固件（`/vendor/firmware`，内核 WMT/WLAN gen2 都按这个前缀读）和这两个程序作占位（`/system/bin`，elfcheck 跳过）。要让 WMT 真正跑起来，两条路：
+  1. **内核侧 fallback（推荐先做）**：让 `wmt_detect` 在无用户态时把 chip type 定为 SOC（MT6735）、chipid 读硬件；WMT core 直接按 `/vendor/firmware/ROMv2_lm_patch_1_0_hdr.bin`、`_1_1_hdr.bin` 加载 patch（原 `wmt_loader` 只是把这些名字通过 ioctl 传进来）。
+  2. 把 bionic 用户态搬进 initramfs（需要 `/system/bin/linker` + bionic libc 等一整套，几 MB，会挤爆 boot.img 16 MiB），不现实；或者把 `wmt_loader`/`6620_launcher` 用 musl 重写（工作量中等）。
 
 **P2**：WLAN cfg80211/nl80211 实机验证、BT SCO（btcvsd）/FM 音频、EMI MPU、WDT coredump。
 
