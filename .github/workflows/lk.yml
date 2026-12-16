@@ -1,0 +1,291 @@
+name: lk
+
+# 为 V168（MT6737T / Android 6 / 32 位）构建能引导 AArch64 内核的 LK（lk_64.bin）。
+#
+# 为什么要重新构建 LK（详见 docs/1-lk-boot-64bit.md）：
+#   社区 LK 源码里本来就有 K64 分支：bootopt 第三段为 64 时
+#   lk_jump64() → jumparch64_smc()（SMC func 0x82000200 =
+#   MTK_SIP_KERNEL_BOOT_AARCH32），由 ATF 把 CPU 切到 AArch64。
+#   但这份代码有两个会让“64 位引导”看起来完全不可用的坑：
+#     1) platform_parse_bootopt() 用固定偏移 0x12 找第三段（只在两段都是
+#        4 字节时成立），写死解析路径、没有日志；
+#     2) boot_linux_fdt() 在 kernel_addr 非 512 KiB 对齐时打印
+#        "64 bit kernel can't boot" 然后 while(1) 死循环——而原机 boot.img 的
+#        kernel_addr 是 0x40008000（32 位布局），于是“改 bootopt 第三段”
+#        必然失败，看起来就像 LK 不支持 64 位。
+#   lk/patches/ 下的补丁把这两点改成可用，并留一个可选的 V168_FORCE_K64
+#   开关（boot.img 的 cmdline 暂时改不动时用）。
+#
+# 源码：SoCXin/MT6737 的 linux/bootloader/lk/，pin 到下面 LK_COMMIT。
+#   - 这是 MT6737/MT6735 同一套 ALPS LK（platform/mt6735），含
+#     target/bd6737t_65_b_m0 等 6737T 配置，和原机 LK 的平台代码路径一致；
+#   - 该 commit 是仓库 master 上 lk 目录最后一次改动（2019-11-16 “fix”），
+#     之后没有更新，pin 住可以保证补丁上下文稳定、构建可复现；
+#   - 需要 32 位 ARM 交叉工具链（LK 自己是 AArch32，靠 ATF SMC 跳 AArch64）。
+#
+# 产物：lk_64.bin（含 MTK 512 B 镜像头，可直接 fastboot flash lk）、
+#       lk_64.bin.sha256、build-info.txt、build.log（失败时也有）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      lk_commit:
+        description: "LK 源码 commit（留空用 LK_COMMIT 里 pin 住的 commit）"
+        required: false
+        default: ""
+      lk_project:
+        description: "LK project（V168 = MT6737T；65/35 为基带/配置变体，默认 65）"
+        type: choice
+        options:
+          - bd6737t_65_b_m0
+          - bd6737t_35_b_m0
+        default: bd6737t_65_b_m0
+      force_k64:
+        description: "强制走 AArch64 内核路径（即使 boot.img cmdline 还是 32N2）"
+        type: boolean
+        default: false
+      release_tag:
+        description: "可选：填 tag 名则把产物发到这个 GitHub Release（空=不发）"
+        required: false
+        default: ""
+  push:
+    paths:
+      - "lk/**"
+      - ".github/workflows/lk.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LK_REPO: SoCXin/MT6737
+  LK_COMMIT: 89eaf42ad72e6fcde9b1179c7be30e05968fe63c
+  LK_SUBDIR: linux/bootloader/lk
+  TOOLCHAIN_PREFIX: arm-linux-gnueabi-
+
+jobs:
+  build-lk:
+    name: LK / ${{ inputs.lk_project || 'bd6737t_65_b_m0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      LK_PROJECT: ${{ inputs.lk_project || 'bd6737t_65_b_m0' }}
+      FORCE_K64: ${{ inputs.force_k64 == true }}
+
+    steps:
+      - name: 签出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 准备输出目录
+        run: mkdir -p out
+
+      - name: 安装 32 位 ARM 交叉工具链
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi make file patch
+          echo "--- toolchain ---"
+          arm-linux-gnueabi-gcc --version | head -1
+          arm-linux-gnueabi-ld.bfd --version | head -1
+          ${TOOLCHAIN_PREFIX}gcc -print-libgcc-file-name
+
+      - name: 拉取 LK 源码（pin 到固定 commit）
+        env:
+          LK_COMMIT_INPUT: ${{ inputs.lk_commit }}
+        run: |
+          set -euo pipefail
+          commit="${LK_COMMIT_INPUT:-$LK_COMMIT}"
+          src="$RUNNER_TEMP/lk-src"
+
+          # 只检出 linux/bootloader/lk（仓库里还有 260 MB 的内核/Android 树），
+          # 再排掉 scripts/dct 里的 Windows 工具、old_dct 和 Qt 平台插件。
+          # 注意：构建需要 scripts/dct/DrvGen（x86-64 预编译的 DCT 生成器，
+          # ubuntu runner 是 x86-64 所以能跑，见 README“构建前提”），
+          # 所以 DrvGen 本体和它依赖的 scripts/dct/lib/*.so 都要保留。
+          fetch_lk() {
+            local url="$1"
+            rm -rf "$src"
+            git init -q "$src"
+            git -C "$src" remote add origin "$url"
+            git -C "$src" sparse-checkout init --no-cone
+            git -C "$src" sparse-checkout set \
+              "/$LK_SUBDIR/**" \
+              "!/$LK_SUBDIR/scripts/dct/old_dct/**" \
+              "!/$LK_SUBDIR/scripts/dct/*.dll" \
+              "!/$LK_SUBDIR/scripts/dct/platforms/**"
+            git -C "$src" -c http.version=HTTP/1.1 \
+              fetch --depth 1 --filter=blob:none origin "$commit"
+            git -C "$src" checkout -q FETCH_HEAD
+          }
+
+          if ! fetch_lk "https://github.com/$LK_REPO"; then
+            echo "::warning::直连 github.com 失败，改用 gh-proxy 镜像重试"
+            fetch_lk "https://gh-proxy.com/https://github.com/$LK_REPO"
+          fi
+
+          echo "LK_SRC=$src" >> "$GITHUB_ENV"
+          echo "LK_COMMIT_FULL=$(git -C "$src" rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "LK_COMMIT_TIME=$(git -C "$src" show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
+          echo "--- pinned commit ---"
+          git -C "$src" log --oneline -1
+          test -f "$src/$LK_SUBDIR/project/$LK_PROJECT.mk" || {
+            echo "::error::源码里没有 project/$LK_PROJECT.mk，LK_PROJECT 选错了？"; exit 1; }
+          test -x "$src/$LK_SUBDIR/scripts/dct/DrvGen" || {
+            echo "::warning::scripts/dct/DrvGen 缺失或不可执行，drvgen 阶段大概率失败"; }
+
+      - name: 应用 V168 补丁
+        run: |
+          set -euo pipefail
+          cd "$LK_SRC"
+          shopt -s nullglob
+          patches=("$GITHUB_WORKSPACE"/lk/patches/*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "::error::lk/patches/*.patch 为空，没有补丁就没有做 64 位修复的 LK"
+            exit 1
+          fi
+          for p in "${patches[@]}"; do
+            echo ">>> $(basename "$p")"
+            # git apply 在 sparse checkout 下会跳过“不在 sparse 集里”的路径，
+            # 从仓库根加 --directory 让路径落在 sparse 集内
+            # （在 pin 的源码上做过 git apply --check 静态校验）。
+            if ! git apply -p1 --directory="$LK_SUBDIR" --verbose "$p"; then
+              echo "::error::补丁 $(basename "$p") 应用失败（源码 commit 变了？）"
+              exit 1
+            fi
+          done
+          echo "--- 应用后的改动 ---"
+          git diff --stat
+          echo "--- 关键改动确认 ---"
+          grep -n "V168_FORCE_K64" "$LK_SUBDIR/project/$LK_PROJECT.mk"
+          grep -n "k64_load_addr" "$LK_SUBDIR/app/mt_boot/mt_boot.c" | head -5
+
+      - name: 构建 lk.bin
+        run: |
+          set -euo pipefail
+          cd "$LK_SRC/$LK_SUBDIR"
+          make_args=(TOOLCHAIN_PREFIX="$TOOLCHAIN_PREFIX" -j"$(nproc)")
+          if [ "${FORCE_K64}" = "true" ]; then
+            make_args+=(V168_FORCE_K64=1)
+            echo "V168_FORCE_K64=1（不依赖 boot.img 的 bootopt 第三段）"
+          fi
+          echo "make ${LK_PROJECT} ${make_args[*]} build-${LK_PROJECT}/lk.bin"
+          set -o pipefail
+          make "$LK_PROJECT" "${make_args[@]}" "build-${LK_PROJECT}/lk.bin" 2>&1 \
+            | tee "$GITHUB_WORKSPACE/out/build.log"
+
+      - name: 整理产物 + 校验
+        run: |
+          set -euo pipefail
+          cd "$LK_SRC/$LK_SUBDIR"
+          bin="build-${LK_PROJECT}/lk.bin"
+          test -s "$bin" || { echo "::error::$bin 不存在"; exit 1; }
+
+          cp "$bin" "$GITHUB_WORKSPACE/out/lk_64.bin"
+          out="$GITHUB_WORKSPACE/out/lk_64.bin"
+          size=$(stat -c%s "$out")
+          echo "lk_64.bin size: $size bytes"
+
+          # lk 分区 512 KiB（原机 android/lk.img 就是 512 KiB 分区镜像）
+          if [ "$size" -gt $((512 * 1024)) ]; then
+            echo "::error::lk_64.bin(${size}B) 超过 512 KiB 的 lk 分区，不能 fastboot flash lk"
+            exit 1
+          fi
+
+          # lk.bin 由 scripts/mkimage 加 512 B MTK 头（magic 0x58881688），
+          # fastboot flash lk 要的就是这种带头的镜像（原机 lk.img 同样带）。
+          magic=$(head -c4 "$out" | od -An -tx1 | tr -d ' \n')
+          if [ "$magic" != "88168858" ]; then
+            echo "::error::lk_64.bin 头部 magic=0x${magic}，期望 0x58881688（mkimage 没跑？）"
+            exit 1
+          fi
+
+          # 断言补丁真的编进去了：有 [V168] 日志、旧的死循环字符串消失
+          grep -a -q "V168" "$out" || {
+            echo "::error::镜像里没有 [V168] 标记，补丁没生效"; exit 1; }
+          if grep -a -q "64 bit kernel can't boot" "$out"; then
+            echo "::error::镜像里还有旧的对齐死循环 '64 bit kernel can't boot'，补丁没生效"
+            exit 1
+          fi
+          grep -a -q "jump to K64" "$out" || {
+            echo "::warning::镜像里没找到 '[LK]jump to K64' 字符串（K64 分支可能被裁掉）"; }
+
+          ( cd "$GITHUB_WORKSPACE/out" && sha256sum lk_64.bin | tee lk_64.bin.sha256 )
+
+          {
+            echo "V168 lk_64.bin build info"
+            echo "==============================================="
+            echo "lk_source_repo      : $LK_REPO"
+            echo "lk_source_commit    : ${LK_COMMIT_FULL}"
+            echo "lk_source_date      : ${LK_COMMIT_TIME}"
+            echo "lk_subdir           : $LK_SUBDIR"
+            echo "lk_project          : $LK_PROJECT"
+            echo "force_k64           : ${FORCE_K64}"
+            echo "toolchain           : $(arm-linux-gnueabi-gcc --version | head -1)"
+            echo "binutils            : $(arm-linux-gnueabi-ld.bfd --version | head -1)"
+            echo "host                : $(uname -srm) / ${ImageOS:-unknown} ${ImageVersion:-}"
+            echo "v168_ci_commit      : $GITHUB_SHA"
+            echo "built_at_utc        : $(date -u +%FT%TZ)"
+            echo ""
+            echo "patches:"
+            for p in "$GITHUB_WORKSPACE"/lk/patches/*.patch; do
+              echo "  - $(basename "$p")  sha256=$(sha256sum "$p" | cut -d' ' -f1)"
+            done
+            echo ""
+            echo "lk_bin_size_bytes   : $size"
+            echo "lk_bin_sha256       : $(sha256sum "$out" | cut -d' ' -f1)"
+          } > "$GITHUB_WORKSPACE/out/build-info.txt"
+          echo "--- build-info.txt ---"
+          cat "$GITHUB_WORKSPACE/out/build-info.txt"
+
+      - name: 失败提示
+        if: failure()
+        run: |
+          {
+            echo "LK 构建失败。排查顺序："
+            echo "1) artifact 里的 build.log（本步骤之后仍会上传）；"
+            echo "2) 是否卡在 scripts/dct/DrvGen（x86-64 预编译工具，只能在 x86-64 runner 上跑）；"
+            echo "3) 是否卡在 tools 链（arm-linux-gnueabi-gcc / ld.bfd 是否装好）；"
+            echo "4) 源码 commit 变了导致补丁上下文不匹配（看“应用 V168 补丁”步骤）。"
+            echo "详见 lk/README.md。"
+          } | tee "$GITHUB_WORKSPACE/out/FAILURE-HINT.txt"
+          echo "::error title=LK 构建失败::见 artifact 中的 build.log 与 FAILURE-HINT.txt"
+
+      - name: 上传构建产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk_64-${{ github.run_number }}-${{ github.sha }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 发布到 Release（可选）
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: ${{ inputs.release_tag }}
+          files: |
+            out/lk_64.bin
+            out/lk_64.bin.sha256
+            out/build-info.txt
+          body: |
+            V168（MT6737T）LK 64 位引导镜像 `lk_64.bin`。
+
+            - LK 源码：${{ env.LK_REPO }}（默认 pin 在 `${{ env.LK_COMMIT }}`，
+              实际构建 commit / 补丁 sha256 / 工具链版本见 `build-info.txt`）
+            - LK project：`${{ env.LK_PROJECT }}`
+            - 强制 K64：`${{ env.FORCE_K64 }}`
+
+            刷写（高风险，先备份 `lk` 分区）：
+
+                fastboot flash lk lk_64.bin
+
+            刷写与回滚步骤、风险与依赖见仓库 `lk/README.md` 与
+            `docs/1-lk-boot-64bit.md`。

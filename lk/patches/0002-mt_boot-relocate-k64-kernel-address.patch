@@ -1,0 +1,73 @@
+diff --git a/app/mt_boot/mt_boot.c b/app/mt_boot/mt_boot.c
+index 3fe5f3d..76cc033 100755
+--- a/app/mt_boot/mt_boot.c
++++ b/app/mt_boot/mt_boot.c
+@@ -523,6 +523,7 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
+ 	if (g_is_64bit_kernel) {
+ 		unsigned char *magic;
+ 		unsigned int addr;
++		unsigned int k64_load_addr;
+ 		unsigned int zimage_addr = (unsigned int)target_get_scratch_address();
+ 		/* to boot k64*/
+ 		dprintf(INFO,"64 bits kernel\n");
+@@ -531,11 +532,34 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
+ 		dprintf(INFO,"g_boot_hdr->kernel_size=0x%08x\n", g_boot_hdr->kernel_size);
+ 		zimage_size = (g_boot_hdr->kernel_size);
+ 
+-		if (g_boot_hdr->kernel_addr & 0x7FFFF) {
+-			dprintf(CRITICAL,"64 bit kernel can't boot at g_boot_hdr->kernel_addr=0x%08x\n",g_boot_hdr->kernel_addr);
+-			dprintf(CRITICAL,"Please check your bootimg setting\n");
+-			while (1)
+-				;
++		/*
++		 * [V168] An arm64 Image must be entered at a 512 KiB aligned
++		 * address: it is placed at <2 MiB aligned base> + text_offset
++		 * (0x80000 for 4.x), i.e. 0x40080000 on this SoC.  A boot.img
++		 * packed for the stock 32-bit kernel uses kernel_offset 0x8000
++		 * (kernel_addr=0x40008000); the stock code only printed
++		 * "64 bit kernel can't boot" and spun forever, which makes a
++		 * boot.img that was never repacked look exactly like "this
++		 * bootloader cannot boot 64-bit kernels at all".
++		 * Relocate the decompression target to the next 512 KiB
++		 * boundary and continue: the decompressed Image is position
++		 * dependent on its aligned base anyway, so this is also the
++		 * correct load address for it.
++		 */
++		k64_load_addr = g_boot_hdr->kernel_addr;
++		if (k64_load_addr & 0x7FFFF) {
++			k64_load_addr = (k64_load_addr + 0x7FFFF) & ~0x7FFFF;
++			dprintf(CRITICAL,"[V168] kernel_addr=0x%08x is not 512KiB aligned, load K64 at 0x%08x\n",
++			        g_boot_hdr->kernel_addr, k64_load_addr);
++		}
++		/*
++		 * mt6735/mt6737 LK is linked at MEMBASE=0x41E00000 and the
++		 * decompressed arm64 Image is capped at 0x1C00000 (28 MiB),
++		 * same budget as the decompress_kernel() call below.
++		 */
++		if ((k64_load_addr < 0x40000000) || ((k64_load_addr + 0x1C00000) > 0x41E00000)) {
++			dprintf(CRITICAL,"[V168] WARNING: K64 load address 0x%08x + 28MiB does not fit below LK base 0x41E00000\n",
++			        k64_load_addr);
+ 		}
+ 
+ 		addr = (unsigned int)(zimage_addr + zimage_size);
+@@ -581,11 +605,19 @@ int boot_linux_fdt(void *kernel, unsigned *tags,
+ 		 * LK start: 0x41E00000, Kernel Start: 0x40080000
+ 		 * Max is 0x41E00000 - 0x40080000 = 0x1D80000.
+ 		 * using 0x1C00000=28MB for decompressed kernel image size */
+-		if (decompress_kernel((unsigned char *)zimage_addr, (void *)g_boot_hdr->kernel_addr, (int)zimage_size, (int)0x1C00000)) {
++		if (decompress_kernel((unsigned char *)zimage_addr, (void *)k64_load_addr, (int)zimage_size, (int)0x1C00000)) {
+ 			dprintf(CRITICAL,"decompress kernel image fail!!!\n");
+ 			while (1)
+ 				;
+ 		}
++		/*
++		 * [V168] Use the (possibly relocated) load address as the kernel
++		 * entry: lk_jump64() below passes it as x1 to
++		 * MTK_SIP_KERNEL_BOOT_AARCH32 and ATF starts AArch64 there.
++		 * g_boot_hdr->kernel_addr is left untouched.
++		 */
++		entry = (void (*)(unsigned,unsigned,unsigned *))k64_load_addr;
++		dprintf(CRITICAL,"[V168] K64 entry=0x%08x\n", k64_load_addr);
+ 	} else {
+ 		dprintf(INFO,"32 bits kernel\n");
+ 		zimage_size = *(unsigned int *)((unsigned int)kernel+0x2c) - *(unsigned int *)((unsigned int)kernel+0x28);

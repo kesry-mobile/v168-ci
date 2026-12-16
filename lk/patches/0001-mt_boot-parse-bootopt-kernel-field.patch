@@ -1,0 +1,81 @@
+diff --git a/app/mt_boot/mt_boot.c b/app/mt_boot/mt_boot.c
+index 2bd83a3..3fe5f3d 100755
+--- a/app/mt_boot/mt_boot.c
++++ b/app/mt_boot/mt_boot.c
+@@ -247,25 +247,67 @@ static void platform_parse_bootopt(u8* bootopt_str)
+ {
+ 	int i = 0;
+ 	int find = 0;
++	u8 *p;
++	u8 *end = bootopt_str + BOOT_ARGS_SIZE;
++	u8 *kernel_field;
+ 	/* search "bootopt" string */
+ 	for (; i < (BOOT_ARGS_SIZE-0x16); i++) {
+ 		if ( 0 == strncmp(&bootopt_str[i], "bootopt=", sizeof("bootopt=")-1)) {
+-			/* skip SMC, LK option */
+-			//Kernel option offset 0x12
+-			if ( 0 == strncmp(&bootopt_str[i+0x12], "64", sizeof("64")-1)) {
+-				g_is_64bit_kernel = 1;
+-				find = 1;
+-				break;
++			/*
++			 * [V168] bootopt is "bootopt=<smc>,<lk>,<kernel>", for
++			 * example "bootopt=64S3,32N2,64N2".  The original code
++			 * assumed the kernel field always starts at the fixed
++			 * offset 0x12, which only holds while both the SMC and
++			 * the LK field use the 4-byte "64S3"/"32N2" form.  If
++			 * one of them ever differs in length the kernel field
++			 * shifts, the "64" test silently stops matching and the
++			 * kernel is booted as AArch32.  Walk the comma separated
++			 * fields instead.
++			 */
++			p = &bootopt_str[i + sizeof("bootopt=") - 1];
++
++			/* field 1: secure monitor */
++			while (p < end && *p != '\0' && *p != ',')
++				p++;
++			/* field 2: LK itself */
++			if (p < end && *p == ',') {
++				p++;
++				while (p < end && *p != '\0' && *p != ',')
++					p++;
+ 			}
+-			if ( 0 == strncmp(&bootopt_str[i+0x12], "32", sizeof("32")-1)) {
+-				find = 1;
+-				break;
++			/* field 3: kernel */
++			if (p < end && *p == ',') {
++				kernel_field = p + 1;
++				if ( 0 == strncmp(kernel_field, "64", sizeof("64")-1)) {
++					g_is_64bit_kernel = 1;
++					find = 1;
++					break;
++				}
++				if ( 0 == strncmp(kernel_field, "32", sizeof("32")-1)) {
++					g_is_64bit_kernel = 0;
++					find = 1;
++					break;
++				}
+ 			}
+ 		}
+ 	}
++#ifdef V168_FORCE_K64
++	/*
++	 * [V168] Build-time override: boot an AArch64 kernel even when the
++	 * boot.img command line still says 32N2 (or carries no bootopt at
++	 * all).  Only meant for bring-up images: the resulting LK can no
++	 * longer boot the stock 32-bit Android kernel.
++	 */
++	g_is_64bit_kernel = 1;
++	find = 1;
++	dprintf(CRITICAL, "[V168] V168_FORCE_K64: entering the AArch64 kernel path regardless of bootopt\n");
++#endif
+ 	if (!find) {
+ 		dprintf(CRITICAL, "Warning! No bootopt info!\n");
+ 		//No endless loop here because it will stuck when boot partition data lost
++	} else {
++		dprintf(CRITICAL, "[V168] bootopt kernel field: %s\n",
++		        g_is_64bit_kernel ? "AArch64" : "AArch32");
+ 	}
+ 
+ }

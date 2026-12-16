@@ -1,0 +1,32 @@
+diff --git a/project/bd6737t_35_b_m0.mk b/project/bd6737t_35_b_m0.mk
+index fbb24e9..27be497 100755
+--- a/project/bd6737t_35_b_m0.mk
++++ b/project/bd6737t_35_b_m0.mk
+@@ -31,3 +31,11 @@ DEFINES += WITH_DEBUG_UART=1
+ #DEFINES += MACH_FPGA=y
+ #DEFINES += SB_LK_BRINGUP=y
+ DEFINES += MTK_GPT_SCHEME_SUPPORT
++
++# [V168] Optional bring-up switch:
++#   make bd6737t_35_b_m0 V168_FORCE_K64=1
++# forces the AArch64 kernel path in app/mt_boot/mt_boot.c even when the
++# boot.img command line still says 32N2 (or has no bootopt at all).
++ifeq ($(V168_FORCE_K64),1)
++DEFINES += V168_FORCE_K64
++endif
+diff --git a/project/bd6737t_65_b_m0.mk b/project/bd6737t_65_b_m0.mk
+index ebccb66..9bc89de 100755
+--- a/project/bd6737t_65_b_m0.mk
++++ b/project/bd6737t_65_b_m0.mk
+@@ -28,3 +28,11 @@ DEFINES += WITH_DEBUG_UART=1
+ #DEFINES += MACH_FPGA=y
+ #DEFINES += SB_LK_BRINGUP=y
+ DEFINES += MTK_GPT_SCHEME_SUPPORT
++
++# [V168] Optional bring-up switch:
++#   make bd6737t_65_b_m0 V168_FORCE_K64=1
++# forces the AArch64 kernel path in app/mt_boot/mt_boot.c even when the
++# boot.img command line still says 32N2 (or has no bootopt at all).
++ifeq ($(V168_FORCE_K64),1)
++DEFINES += V168_FORCE_K64
++endif

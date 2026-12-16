@@ -1,0 +1,246 @@
+# lk · V168 的 64 位引导 LK（lk_64.bin）
+
+本目录负责「重新构建 V168（MT6737T / Android 6 / 32 位）能引导 AArch64 内核的 LK」：
+
+| 路径 | 内容 |
+| --- | --- |
+| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，3 个 |
+| `../.github/workflows/lk.yml` | GitHub Actions：拉源码 → 打补丁 → `make` → 产出 `lk_64.bin` + sha256 + build-info |
+| 本文 | 源码/commit 选择、构建方式、补丁说明、刷写与回滚、风险与待实机验证项 |
+
+背景与实机结论见 [docs/1-lk-boot-64bit.md](../docs/1-lk-boot-64bit.md)：原机 LK **实测不能**引导 64 位内核，本目录是「换掉 LK 里的 64 位判断/加载缺陷，单独出一个 `lk_64.bin`」这条路线的实现。
+
+> 状态（2026-12-16，首次落地）：**构建流程与补丁已就绪，只做了静态验证（补丁可干净应用、
+> workflow 的 YAML/shell 语法检查通过）；按项目规则本地不做任何编译，`lk_64.bin` 还没在
+> 任何环境里真正构建出来，首次 GitHub Actions 运行才是第一次编译。** 产物要实机刷入验证；
+> 本文「风险」一节务必先读。
+
+---
+
+## 1. 为什么原机 LK 引导不了 64 位（代码级原因）
+
+机制（详见 docs 第 2 节）：
+
+```
+bootopt=64S3,32N2,64N2
+         │    │    └── 内核：AArch64 / Normal / EL2
+         │    └─────── LK：AArch32
+         └──────────── ATF：AArch64 / EL3
+```
+
+- LK 读第三段（`platform_parse_bootopt()`），为 `64` 时置 `g_is_64bit_kernel=1`；
+- 64 位路径：`boot_linux_fdt()` 里用 `decompress_kernel()` 把 `Image.gz` 解到 `kernel_addr`，
+  然后 `lk_jump64()` → `jumparch64_smc()`，SMC 功能号 `0x82000200`
+  （`MTK_SIP_KERNEL_BOOT_AARCH32`），r1=内核入口地址，r4=`KERNEL_64BITS`；
+- 之后 LK 就地死等（`Do nothing now! wait for SMC done`），由 ATF 完成 EL3 → EL2 的 AArch64 跳转。
+
+社区源码（`SoCXin/MT6737` 的 `app/mt_boot/mt_boot.c`）里这条路径是**齐全的**，原机 `lk.img`
+里也能找到对应字符串（`bootopt=`、`[LK]jump to K64 0x%x`、`64 bit kernel can't boot ...`、
+`Do nothing now! wait for SMC done`），说明原机 LK 和这套源码同源。真正卡人的是两个实现缺陷：
+
+1. **第三段用固定偏移解析**：`strncmp(&bootopt_str[i+0x12], "64", 2)`。
+   `i+0x12`（= `bootopt=` 8 字节 + `64S3,32N2,` 10 字节）只有在 SMC 段和 LK 段都是
+   4 字节形式时才成立；任一段长度变化，第三段就“移位”，`64` 永远匹配不上，内核被静默按 AArch32 启动。
+2. **`kernel_addr` 非 512 KiB 对齐 → 死循环**（致命）：
+   ```c
+   if (g_boot_hdr->kernel_addr & 0x7FFFF) {
+       dprintf(CRITICAL,"64 bit kernel can't boot at ...");
+       while (1) ;        /* ← 停在这里 */
+   }
+   ```
+   原机 `boot.img` 是 32 位布局：`kernel_addr = 0x40008000`（`kernel_offset 0x8000`），
+   不是 512 KiB 对齐。也就是说**只改 bootopt 第三段，必然走到这个 while(1)**，
+   表现出来就是“LK 不响应 64 位 bootopt / 不支持 64 位内核”。
+
+   这一点和 docs 里“实验参数未留档、可能把参数错误误判成 LK 不支持”的记录吻合：
+   历史上那次失败很可能就是卡在 `0x40008000` 的对齐检查，而不是 ATF 不支持。
+
+我们的补丁把这个死循环改成**自动把解压目标上移到下一个 512 KiB 边界**（`0x40008000 → 0x40080000`），
+这样即使 `boot.img` 没有重新打包（仍是 32 位 kernel_offset），`lk_64.bin` 也能把 arm64 内核放到正确地址。
+同时把 bootopt 解析改成按逗号分段，并加一个可选强制开关。
+
+## 2. 源码与 commit
+
+| 项 | 值 |
+| --- | --- |
+| 仓库 | <https://github.com/SoCXin/MT6737> |
+| 子目录 | `linux/bootloader/lk`（`platform/mt6735`，同一套 ALPS LK） |
+| commit | `89eaf42ad72e6fcde9b1179c7be30e05968fe63c`（2019-11-16，`fix`） |
+| 备选仓库 | <https://github.com/lanlanpy/mt6735_bootloader>（同代码，路径在 `bootable/bootloader/lk`，把 `LK_SUBDIR` 换掉即可） |
+
+选择理由：
+
+- 平台是 `platform/mt6735`，和原机 LK 平台代码路径一致；`target/` 下有
+  `bd6737t_65_b_m0`、`bd6737t_35_b_m0` 等 MT6737T 配置，`project/*.mk` 与 target 配置齐全；
+- 该 commit 是仓库 master 上 `linux/bootloader/lk` 的最后一次改动（2019-03-14 加 bootloader，
+  2019-11-16 一次 fix），之后没有更新；**pin 住可以保证补丁上下文稳定、构建可复现**；
+- 仓库自带 LK 需要的预编译安全库（`platform/mt6735/lib/libsec.a`、`libauth.a`、`libsplat.a`、
+  `libdevinfo.a`，ARM EABI）和 DCT 生成工具（`scripts/dct/DrvGen`），不依赖完整 Android 源码树。
+
+**LK 自身按 AArch32 构建**（`arch/arm`，`ARM_CPU := cortex-a7`），工具链是 32 位
+`arm-linux-gnueabi-`；不需要 `aarch64-linux-gnu-`，也不需要动 ATF/TEE（`tee1/tee2.img`）。
+
+## 3. 构建
+
+### 3.1 CI（推荐路径）
+
+`.github/workflows/lk.yml`，`workflow_dispatch` 参数：
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `lk_commit` | 空（用 YAML 里 pin 的 commit） | 只在要复测其它 commit 时填 |
+| `lk_project` | `bd6737t_65_b_m0` | V168 是 MT6737T；`65`/`35` 是基带/LCM 配置变体，见「风险」 |
+| `force_k64` | `false` | 勾上则编译时加 `V168_FORCE_K64=1`，不依赖 boot.img 的 bootopt 第三段 |
+| `release_tag` | 空 | 填了就把产物发到同名 GitHub Release |
+
+流程：装 `gcc-arm-linux-gnueabi` → sparse/blobless 拉 pin 住的 commit（直连失败自动走
+`gh-proxy.com`）→ `git apply` 打补丁 → `make` → 校验镜像头/大小/补丁标记 → 上传 artifact
+（`lk_64.bin`、`lk_64.bin.sha256`、`build-info.txt`、`build.log`，失败也会上传日志与
+`FAILURE-HINT.txt`）。
+
+### 3.2 流水线里做的事（仅说明 CI 行为，**本地禁止执行**）
+
+> 项目硬规则（见仓库根 `README.md`）：内核、LK、initfs 等构建只在 CI/远端进行，
+> 本地只做文档/脚本/刷写，**也不在本地跑 qemu**。下面命令只是把 CI 的步骤写清楚，
+> 供排查 workflow 时对照，**不要在本机跑**。
+
+```bash
+# 1) 取源码（只检出 LK 子目录，排除 Windows/old DCT 以省体积）
+git init lk-src && cd lk-src
+git remote add origin https://github.com/SoCXin/MT6737
+git sparse-checkout init --no-cone
+git sparse-checkout set '/linux/bootloader/lk/**' \
+  '!/linux/bootloader/lk/scripts/dct/old_dct/**' \
+  '!/linux/bootloader/lk/scripts/dct/*.dll' \
+  '!/linux/bootloader/lk/scripts/dct/platforms/**'
+git fetch --depth 1 --filter=blob:none origin 89eaf42ad72e6fcde9b1179c7be30e05968fe63c
+git checkout FETCH_HEAD
+
+# 2) 打补丁（和 CI 完全相同的命令；sparse checkout 下必须从仓库根加 --directory）
+for p in /path/to/v168-ci/lk/patches/*.patch; do
+  git apply -p1 --directory=linux/bootloader/lk --verbose "$p"
+done
+
+# 3) 构建（只构建 lk.bin，跳过 appsboot.mbn，因此不需要 host gcc）
+sudo apt-get install -y gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi make
+cd linux/bootloader/lk
+make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
+     build-bd6737t_65_b_m0/lk.bin
+# 需要强制 K64 时再加：V168_FORCE_K64=1
+```
+
+产物：
+
+- `build-bd6737t_65_b_m0/lk.bin` ← **要刷的镜像**（`scripts/mkimage` 已加 512 B MTK 头，magic `0x58881688`、NAME=`lk`）
+- `build-bd6737t_65_b_m0/lk-no-mtk-header.bin`（raw，仅供分析）
+- `lk` / `lk.lst` / `lk.sym` / `lk.size`（ELF 与符号表，供核对入口）
+
+### 3.3 构建前提（CI 必须满足）
+
+1. **x86-64 的 runner**：`project/*.mk` 里 `target/<T>/inc` 没有预生成的 DCT 头文件，
+   `scripts/drvgen/drvgen.mk` 会调用 `scripts/dct/DrvGen` 生成 `inc/cust_kpd.h`、`cust_eint.h`、
+   `cust_gpio_boot.h`、`cust_gpio_usage.h`、`cust_adc.h`、`pmic_drv.[ch]`、以及 mt6735 的
+   dtsi/pinfunc 等一共 20 多个头文件。`DrvGen` 是 **x86-64 ELF + 仓库自带的 Qt5 动态库**
+   （`scripts/dct/lib/*.so`），只能跑在 x86-64 上（或 x86-64 qemu-user 里）。
+   `ubuntu-24.04` runner 满足。
+2. `arm-linux-gnueabi-gcc` / `binutils-arm-linux-gnueabi`（Ubuntu 24.04 = GCC 13；
+   Debian 12 的 GCC 12.2 交叉包也能跑通到 drvgen 阶段）。
+3. 仓库自带的预编译安全库（`platform/mt6735/lib/*.a`）——不重编、也不需要 Android 源码树。
+4. 只构建 `lk.bin` 目标时**不需要 host gcc**（`appsboot.mbn` 才需要 `mkheader`）；
+   若执行不带目标的 `make`，会额外用 host gcc 编 `mkheader` 并生成 `appsboot.mbn`。
+
+### 3.4 验证记录（静态，不编译）
+
+按项目规则（不在本地编译内核/LK，构建一律走 CI），本目录的验证只做静态检查：
+
+- ✅ pin 住的 commit `89eaf42…` 能按 workflow 的 sparse/blobless 方式 fetch + checkout；
+- ✅ 三个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0002→0003
+  顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +8；
+- ✅ `.github/workflows/lk.yml` 可被 YAML 解析（本容器没有 python/pyyaml，用 Node 的
+  `js-yaml` 解析）；其中 7 个 `run:` 步骤逐个过 `bash -n`；
+- ⚠️ **未验证**：整包编译能否通过、GCC 13 兼容性、链接结果、真实镜像大小（预估见 §7）。
+  以第一次 CI 运行结果为准；若失败，先看 artifact 里的 `build.log`，常见方向：
+  `scripts/dct/DrvGen`（x86-64 预编译工具，见 §3.3）、GCC 10+ `-fno-common` 造成旧 LK
+  重复符号（可在 `project/*.mk` 追加 `CFLAGS += -fcommon` 作为新补丁）、`ld.bfd` 参数差异。
+
+## 4. 补丁集（`patches/`）
+
+| 补丁 | 文件 | 内容 |
+| --- | --- | --- |
+| `0001-mt_boot-parse-bootopt-kernel-field.patch` | `app/mt_boot/mt_boot.c` | 把固定偏移 `i+0x12` 的解析改成「按逗号走完 SMC、LK 两段后取第三段」，`64*` → `g_is_64bit_kernel=1`、`32*` → 0；增加 `[V168] bootopt kernel field: AArch64/AArch32` 日志；新增 `V168_FORCE_K64` 编译期强制分支（默认关闭） |
+| `0002-mt_boot-relocate-k64-kernel-address.patch` | `app/mt_boot/mt_boot.c` | 64 位分支里，`kernel_addr & 0x7FFFF` 时不再 `while(1)`，而是上移到下一个 512 KiB 边界（`0x40008000 → 0x40080000`）；`decompress_kernel()` 目标与 `entry`（即 SMC 的 x1）都用该地址；加范围提示（`+0x1C00000` 不得超过 LK 基址 `0x41E00000`）；打印 `[V168] K64 entry=0x%08x` |
+| `0003-project-add-V168_FORCE_K64-switch.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `make ... V168_FORCE_K64=1` → `DEFINES += V168_FORCE_K64`，配合 0001 的强制 K64 分支（boot.img cmdline 改不动时的 bring-up 手段） |
+
+补丁用 `git diff` 生成（`-p1`，路径相对 `linux/bootloader/lk`），在 pin 的 commit 上验证可干净应用。
+修改预览：`git apply --stat lk/patches/*.patch`。
+
+`V168_FORCE_K64=1` 的代价：镜像会**无视 bootopt 第三段**，只适合引导 arm64 内核；
+拿去引导原机 32 位 Android 内核会失败（要恢复就刷回原机 `lk.img`）。
+
+## 5. 刷写与回滚
+
+> **高风险、且 `fastboot flash lk` 本身还没在本机实测过**：docs/1-lk-boot-64bit.md 已确认
+> `fastboot flash boot` 可用（所以 bootshim 路线可回滚），但刷 `lk` 分区是另一回事——刷坏后
+> 可能连 fastboot 都进不去。开始前确认 `android/lk.img` 原机备份可用（工作区 `android/` 下已有，
+> 512 KiB，sha256 自己先算一份），并保证电量充足。
+
+```bash
+# 0) 备份与校验（本机已有 android/lk.img；再确认一次）
+sha256sum android/lk.img | tee lk-stock.sha256
+
+# 1) 进 fastboot（关机后 Vol- + Power，或 adb reboot bootloader）
+fastboot devices
+
+# 2) 刷入（lk 分区 512 KiB，镜像必须小于它）
+correct=$(cut -d' ' -f1 lk_64.bin.sha256); actual=$(sha256sum lk_64.bin | cut -d' ' -f1)
+[ "$correct" = "$actual" ] || { echo "sha256 不符，停止"; }
+
+fastboot flash lk lk_64.bin
+fastboot reboot
+```
+
+- 刷完首次开机的判断：
+  - 有 UART：应能看到 `[V168] K64 entry=0x40080000`、`[LK]jump to K64 ...`、
+    `Do nothing now! wait for SMC done`，随后是内核日志；
+  - 没 UART：看屏幕/`fastboot devices` 是否还能进 LK 的 fastboot（LK 能起来才有）。
+- **回滚**（LK 还能进 fastboot 时）：
+  ```bash
+  fastboot flash lk android/lk.img
+  fastboot reboot
+  ```
+- **回滚不了时**：只能走 MTK 下载模式（SP Flash Tool），需要 preloader 和 DA 文件；
+  `android/` 里**没有备份 preloader**，当前不具备这条路 → 这是本方案最大的实操风险。
+
+## 6. 风险与待实机验证
+
+| 风险 | 说明 |
+| --- | --- |
+| 刷 LK 本身 | 刷坏后可能没有 fastboot；preloader 未备份，MTK 全盘下载模式暂时不可用 |
+| **LK 签名 / secure boot** | 原机 `lk.img` 大概率是 MTK 签名/加密过的；我们只能产出**未签名** LK。若 preloader 开了 secure boot 并且强制验签 LK，刷入后会被拒绝启动（表现为刷完重启没反应）。这条路能不能通，第一次实机刷入才知道——**建议先确认本机 secure boot 状态/能否刷回** |
+| ATF 是否认这个 SMC | `MTK_SIP_KERNEL_BOOT_AARCH32 (0x82000200)` 由 `tee1/tee2` 的 BL31 实现；若 ATF 版本不支持/参数不符，LK 会停在 `Do nothing now! wait for SMC done`。这层不支持的话，改 LK 也没用，只能走 bootshim（见 §8） |
+| project 目标 `65` / `35` | `bd6737t_65_b_m0` / `bd6737t_35_b_m0` 是基带/LCM 配置变体（65 变体多了 `MTK_LCM_DEVICE_TREE_SUPPORT`，35 变体 `MTK_LCM_PHYSICAL_ROTATION=0` 等）。V168 具体对应哪个没有原始工程配置可查，默认 65；若开机黑屏/显示异常，换 35 试（不影响 64 位跳转逻辑） |
+| LK 内 LCD/电池/msdc 配置 | 沿用上游 target 配置，可能和 V168 实际 LCM/PMIC 有出入；最坏是黑屏/充电图标异常，不一定影响内核启动 |
+| 内核侧参数 | 64 位链路还要求：`bootopt=64S3,32N2,64N2`、arm64 `Image.gz`(+dtb)、`kernel_addr=0x40080000`（512 KiB 对齐；不重打包时靠本 LK 自动上移）、`ramdisk_addr=0x44000000`、`tags_addr=0x4e000000`、page 2048；`0x43000000` 起是 ATF 保留区，不要踩 |
+| 32 位回退 | `force_k64` 构建的 LK 不能引导 32 位内核；正常构建仍按 bootopt 第三段决定，32N2 时走原 32 位路径（补丁不改变该分支） |
+
+## 7. 产物与预期大小
+
+- `lk_64.bin`：**未验证**。按原机 `lk.img` 的载荷（MTK 头里 size 字段 `0x4c4a0` ≈ 312,992 B）+
+  512 B 头 ≈ 306 KiB，再加补丁新增的日志/代码（<1 KiB），预期 **≈ 306–330 KiB（约 313–338 KB）**；
+  `lk` 分区 512 KiB，
+  有约 180 KiB 余量。CI 会强制校验 `≤ 512 KiB` 且头部 magic 为 `0x58881688`。
+- `lk_64.bin.sha256`、`build-info.txt`（源码 commit、补丁列表+sha256、工具链版本、host、
+  构建时间、镜像大小与 sha256）、`build.log`。
+- 镜像内自检：CI 断言二进制里存在 `V168` 标记、且**不存在**旧的
+  `64 bit kernel can't boot` 字符串（证明 0002 生效）。
+
+## 8. 如果 LK 这条路走不通（替代方案）
+
+- **bootshim**：社区 `mt6735-mainline/bootshim`（<https://github.com/external-mirrors/mt6735-mainline-bootshim>）
+  把一段 AArch32 代码放在 `boot.img` 的 kernel 位置，自己发 `0x82000200` SMC 切 AArch64 后
+  跳到后接的 arm64 内核/U-Boot，**完全绕过 LK 的 bootopt 逻辑**（只要求 LK 能正常加载并跳到
+  `kernel_addr`，也就是原机 32 位 boot 路径）。若本方案卡在「ATF 不支持/验签」或刷 LK 风险太大，
+  就回到 docs 第 5 节的 bootshim + 主线内核路线。
+- 保留原机 LK 只改 `boot.img`：风险更低（`fastboot flash boot` 已确认可用、可回滚原
+  `android/boot.img`），但需要处理 V168 的
+  AArch64 目标地址/shim 长度/boot 分区容量，且内核侧工作量不变。
