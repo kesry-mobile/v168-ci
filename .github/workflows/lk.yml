@@ -402,17 +402,17 @@ jobs:
           img = open(sys.argv[1], "rb").read()
           body = img[512:]
           want = int(sys.argv[2], 16)
-          # 用 "incomplete bootimage" 字符串（已确认在 stock LK 里是 literal 引用）在镜像内的偏移 + 期望基址，反查 literal
-          s = b"incomplete bootimage\x00"
-          off = body.find(s)
-          if off < 0:
-              print("::warning::找不到用于校验基址的字符串，跳过"); sys.exit(0)
-          target = want + off
-          lit = struct.pack("<I", target)
-          found = lit in body
-          print(f"link-base check: string@{off:#x} expect ptr {target:#x} literal_found={found}")
-          if not found:
-              print(f"::error::镜像里没有指向 {target:#x} 的指针：MEMBASE 覆盖没生效？")
+          n_want = n_other = 0
+          for i in range(0, len(body) - 4, 4):
+              v = struct.unpack_from("<I", body, i)[0]
+              if want <= v < want + 0x900000:
+                  n_want += 1
+              elif 0x41e00000 <= v < 0x41e00000 + 0x900000:
+                  n_other += 1
+          print(f"link-base check: ptrs in {want:#x}..{(want+0x900000):#x}: {n_want}, "
+                f"ptrs in 0x41e00000..: {n_other}")
+          if n_want < 50:
+              print(f"::error::镜像里 {want:#x} 区间的绝对指针只有 {n_want} 个，MEMBASE 覆盖没生效？")
               sys.exit(1)
           PY
 
