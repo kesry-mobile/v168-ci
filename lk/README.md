@@ -4,20 +4,25 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，3 个 |
+| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，4 个 |
 | `../.github/workflows/lk.yml` | GitHub Actions：拉源码 → 打补丁 → `make` → 产出 `lk_64.bin` + sha256 + build-info |
 | 本文 | 源码/commit 选择、构建方式、补丁说明、刷写与回滚、风险与待实机验证项 |
 
 背景与实机结论见 [docs/1-lk-boot-64bit.md](../docs/1-lk-boot-64bit.md)：原机 LK **实测不能**引导 64 位内核，本目录是「换掉 LK 里的 64 位判断/加载缺陷，单独出一个 `lk_64.bin`」这条路线的实现。
 
 > 状态（2026-12-16）：
-> - 首次 CI（run 49729658964 / job 153192491844，commit 202b568）**失败**：DCT 头生成阶段
+> - CI #1（run 49729658964 / job 153192491844，commit 202b568）**失败**：DCT 头生成阶段
 >   `DrvGen` 解析 `codegen.dws` 失败（该文件是**老的二进制 MDRV 格式**），内部回退
 >   `scripts/dct/old_dct/DrvGen` 时因 sparse-checkout 把 `old_dct/**` 排掉而报
 >   `error no: 2`(ENOENT)，于是 `cust_kpd.h` 等生成头缺失。
 >   → 已修：sparse 保留 `old_dct/**`、统一 UTF-8 locale、增加「预生成 DCT 头 + 回退诊断」
 >   步骤和 `DRVGEN_TOOL` 包装脚本（新版失败直接调 old_dct），详见 §3.3。
-> - 除上面这次 CI 报错外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
+> - CI #2（run 49730942830 / job 153196667428，commit 72afb62）：**drvgen 步骤成功**
+>   （old DCT 回退生效，`build-…/inc/cust_kpd.h` 生成），全部 `.o` **编译通过**；只在最后
+>   链接阶段失败，原因是 GCC 13 默认 `-fno-common` 与 2017 年头文件里的变量定义冲突
+>   （69 行 `multiple definition of gpio_mutex / is_bdp / rx_bd_list …`）。
+>   → 已修：新增 `0004-project-add-fcommon-for-gcc10plus.patch`（project mk 里 `CFLAGS += -fcommon`）。
+> - 除上述两处外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
 >   也不跑 qemu，构建只在 CI 进行。产物要实机刷入验证；本文「风险」一节务必先读。
 
 ---
@@ -169,16 +174,18 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 按项目规则（不在本地编译内核/LK，也不跑 qemu，构建一律走 CI）：
 
 - ✅ pin 住的 commit `89eaf42…` 能按 workflow 的 sparse/blobless 方式 fetch + checkout；
-- ✅ 三个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0002→0003
-  顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +8；
+- ✅ 四个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0004
+  顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +19；
 - ✅ `.github/workflows/lk.yml` 可被 YAML 解析（本容器没有 python/pyyaml，用 Node 的
   `js-yaml` 解析）；所有 `run:` 步骤逐个过 `bash -n`；
 - ❌ **CI #1（run 49729658964, commit 202b568）**：DCT 头生成失败（old_dct 被 sparse 排除，
   `error no: 2`）→ 已按 §3.3 修复；
-- ⚠️ **仍未验证**：整包编译、GCC 13 兼容性、链接结果、真实镜像大小（预估见 §7）。
-  若下一次 CI 仍失败，先看 artifact 里的 `drvgen.log` / `build.log`，常见方向：
-  老 `DrvGen`（i386）能否 exec、GCC 10+ `-fno-common` 造成旧 LK 重复符号
-  （可在 `project/*.mk` 追加 `CFLAGS += -fcommon` 作为新补丁）、`ld.bfd` 参数差异。
+- ❌→🛠 **CI #2（run 49730942830, commit 72afb62）**：drvgen 成功、**全部 `.o` 编译通过**
+  （说明 GCC 13 能编译这份 2017 年代码，只有大量 warning，无 `-Werror`），最后链接
+  报 69 行 `multiple definition` → 已加 0004（`-fcommon`）修复；
+- ⚠️ **仍未验证**：链接能否通过、`lk.bin` 真实大小与 mkimage 头部、实机引导。
+  下一次 CI 若仍失败，先看 artifact 里的 `drvgen.log` / `build.log`，常见方向：
+  链接阶段的 `undefined reference`（预编译安全库/符号问题）、`ld.bfd` 参数、镜像超 512 KiB。
 
 ### 3.5 备选：预生成 DCT 头（old_dct 不可执行时）
 
@@ -207,8 +214,10 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 | `0001-mt_boot-parse-bootopt-kernel-field.patch` | `app/mt_boot/mt_boot.c` | 把固定偏移 `i+0x12` 的解析改成「按逗号走完 SMC、LK 两段后取第三段」，`64*` → `g_is_64bit_kernel=1`、`32*` → 0；增加 `[V168] bootopt kernel field: AArch64/AArch32` 日志；新增 `V168_FORCE_K64` 编译期强制分支（默认关闭） |
 | `0002-mt_boot-relocate-k64-kernel-address.patch` | `app/mt_boot/mt_boot.c` | 64 位分支里，`kernel_addr & 0x7FFFF` 时不再 `while(1)`，而是上移到下一个 512 KiB 边界（`0x40008000 → 0x40080000`）；`decompress_kernel()` 目标与 `entry`（即 SMC 的 x1）都用该地址；加范围提示（`+0x1C00000` 不得超过 LK 基址 `0x41E00000`）；打印 `[V168] K64 entry=0x%08x` |
 | `0003-project-add-V168_FORCE_K64-switch.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `make ... V168_FORCE_K64=1` → `DEFINES += V168_FORCE_K64`，配合 0001 的强制 K64 分支（boot.img cmdline 改不动时的 bring-up 手段） |
+| `0004-project-add-fcommon-for-gcc10plus.patch` | `project/bd6737t_65_b_m0.mk`、`project/bd6737t_35_b_m0.mk` | `CFLAGS += -fcommon`：GCC 10+ 默认 `-fno-common`，而 2017 年的 MTK 头文件里直接写变量定义（`mt_gpio.h:12 mutex_t gpio_mutex;`、`mt_mu3d_hal_qmu_drv.h:158-179` 的 `is_bdp`/`rx_bd_list` 等 tentative definition），GCC 13 链接时报 69 行 `multiple definition of ...`。project mk 在 makefile 的 `CFLAGS :=`（第 51 行）之后被 include（第 113 行），其后没有 `CFLAGS :=` 覆盖，所以这里 `+=` 生效 |
 
-补丁用 `git diff` 生成（`-p1`，路径相对 `linux/bootloader/lk`），在 pin 的 commit 上验证可干净应用。
+补丁用 `git diff` 生成（`-p1`，路径相对 `linux/bootloader/lk`），在 pin 的 commit 上按文件名顺序
+0001→0004 验证可干净应用（CI 每次重新拉源码后按这个顺序 `git apply`）。
 修改预览：`git apply --stat lk/patches/*.patch`。
 
 `V168_FORCE_K64=1` 的代价：镜像会**无视 bootopt 第三段**，只适合引导 arm64 内核；

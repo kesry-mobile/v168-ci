@@ -1,0 +1,38 @@
+diff --git a/project/bd6737t_35_b_m0.mk b/project/bd6737t_35_b_m0.mk
+index 27be497..b2df052 100755
+--- a/project/bd6737t_35_b_m0.mk
++++ b/project/bd6737t_35_b_m0.mk
+@@ -39,3 +39,14 @@ DEFINES += MTK_GPT_SCHEME_SUPPORT
+ ifeq ($(V168_FORCE_K64),1)
+ DEFINES += V168_FORCE_K64
+ endif
++
++# [V168] GCC 10+ 默认改为 -fno-common，而这份 2017 年的 MTK 代码在头文件里直接
++# 写变量定义（tentative definition），典型如
++#   platform/mt6735/include/platform/mt_gpio.h:12        mutex_t gpio_mutex;
++#   platform/mt6735/include/platform/mt_mu3d_hal_qmu_drv.h:158-179
++#       u8 is_bdp; ... struct gpd_range rx_bd_list[15] __attribute__((aligned(64)));
++# 这些头被多个 .c 包含，GCC 13 链接时就是一堆 "multiple definition of ..."。
++# 这里显式加回 -fcommon 让它们按老 GCC 的 common symbol 语义合并。
++# 生效性：makefile:51 的 CFLAGS := ... 在 makefile:113 include project/*.mk 之前，
++# 其后所有 CFLAGS 都是 +=（arch/arm/rules.mk、platform/*/rules.mk 等），不会覆盖。
++CFLAGS += -fcommon
+diff --git a/project/bd6737t_65_b_m0.mk b/project/bd6737t_65_b_m0.mk
+index 9bc89de..e8f3ba9 100755
+--- a/project/bd6737t_65_b_m0.mk
++++ b/project/bd6737t_65_b_m0.mk
+@@ -36,3 +36,14 @@ DEFINES += MTK_GPT_SCHEME_SUPPORT
+ ifeq ($(V168_FORCE_K64),1)
+ DEFINES += V168_FORCE_K64
+ endif
++
++# [V168] GCC 10+ 默认改为 -fno-common，而这份 2017 年的 MTK 代码在头文件里直接
++# 写变量定义（tentative definition），典型如
++#   platform/mt6735/include/platform/mt_gpio.h:12        mutex_t gpio_mutex;
++#   platform/mt6735/include/platform/mt_mu3d_hal_qmu_drv.h:158-179
++#       u8 is_bdp; ... struct gpd_range rx_bd_list[15] __attribute__((aligned(64)));
++# 这些头被多个 .c 包含，GCC 13 链接时就是一堆 "multiple definition of ..."。
++# 这里显式加回 -fcommon 让它们按老 GCC 的 common symbol 语义合并。
++# 生效性：makefile:51 的 CFLAGS := ... 在 makefile:113 include project/*.mk 之前，
++# 其后所有 CFLAGS 都是 +=（arch/arm/rules.mk、platform/*/rules.mk 等），不会覆盖。
++CFLAGS += -fcommon

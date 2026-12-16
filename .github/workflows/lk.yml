@@ -181,6 +181,7 @@ jobs:
           git diff --stat
           echo "--- 关键改动确认 ---"
           grep -n "V168_FORCE_K64" "$LK_SUBDIR/project/$LK_PROJECT.mk"
+          grep -n "CFLAGS += -fcommon" "$LK_SUBDIR/project/$LK_PROJECT.mk"
           grep -n "k64_load_addr" "$LK_SUBDIR/app/mt_boot/mt_boot.c" | head -5
 
       - name: 预生成 DCT 头（drvgen，含老 DCT 回退诊断）
