@@ -74,14 +74,22 @@
 
 ## 4. 编译状态（CI `kernel.yml`，`workflow_dispatch`）
 
-| run | kernel commit | 结果 | 说明 |
+| run | kernel commit | 结果 | 暴露的问题 → 处理 |
 | --- | --- | --- | --- |
-| 49743704057 | `296a25219` | fail | Kconfig `---help---` 语法错误（已修） |
-| 49744219952 | `ce852ae92` | fail | btif 18 个错：`timeval`/`do_gettimeofday`/`class_create`/`remove` 返回类型/`DRIVER_ATTR`/`dma_zalloc_coherent`（已修） |
-| 49745741563 | `6fca867e1` | fail | 只剩 `mtk_btif_exp.c` 隐式 `strncpy`（GCC 14 当错误）→ 兼容层补 `string.h`（已修） |
-| 49747677222 | `51c36fdea` | 进行中/见下 | 加了 `ARCH_MT6735`、关 `GPS_EMI`；btif 应过，开始编 connectivity（结果见 `docs/0-progress.md` 第 9 条） |
+| 49743704057 | `296a25219` | fail | Kconfig `---help---` → 改 `help` |
+| 49744219952 | `ce852ae92` | fail | btif 18 错：`timeval`/`do_gettimeofday`/`class_create`/`remove` 返回类型/`DRIVER_ATTR`/`dma_zalloc_coherent` → 兼容层 + 按主线改 |
+| 49745741563 | `6fca867e1` | fail | `mtk_btif_exp.c` 隐式 `strncpy`（GCC 14 当错误）→ 发现主线 `linux/string.h` 已无 `strncpy` → compat 自实现 + `strnicmp` 别名 |
+| 49747677222 | `51c36fdea` | fail | 同上（`string.h` 已补但 `strncpy` 不在其中）；同时加 `ARCH_MT6735`、关 `GPS_EMI` |
+| 49749551936 | `42100aebe` | fail | 5 错：`mt-plat/...` include 缺上级 `-I`；`linux/of_gpio.h`、`linux/wakelock.h` 缺 → compat 头；`gps.c`/`ahb.c`/`wmt_detect.c`/`consys` 的 `remove` 改 `void` |
+| 49750187771 | `bcdbdd228` | fail | 10 错：`wmt_plat_get_soc_chipid` 未声明 → **根因：主线 kconfig 的 auto.conf 字符串不带引号**，vendor Makefile 的 `$(filter "CONSYS_%",...)` 全部不匹配 → 去掉 filter 引号；`osal.c` `show_stack` 3 参数、`from_timer`/`del_timer*`/`timer->data`；`stp_chrdev_gps` 的 `wakeup_source_init` → 改 compat `wake_lock` |
+| 49750904752 | `905b2b17f` | fail | 11 错：`pinctrl_lookup_state` 缺 include；`mt_vcore_dvfs.h`/`mt_clkbuf_ctl.h` 缺 → compat 占位头；`osal.c` timer API 改名（7.3.9：`from_timer`→`timer_container_of`、`del_timer*`→`timer_delete*`）→ compat 宏 |
+| 49752051246 | `f994b8a62` | fail | 15 错：`stp_uart.c` 旧 TTY ldisc API → 按主线改（`tty_ldisc_ops.num`、`receive_buf`/`ioctl`/`read` 新签名、`tty_register_ldisc(&ops)`、`n_tty_ioctl_helper` 3 参数）；gen2 `ACPI_STATE_D0..D3` 与内核 ACPI 宏冲突 → 改名 `WLAN_ACPI_STATE_*`；`linux/ftrace_event.h` 缺 → 关 MET profiling + 空 compat 头 |
+| 49752875928 | `eefed31ca` | fail | 2 错：`stp_uart_ldisc` 局部 static 不可见 → 提到文件作用域；`<stddef.h>` → compat |
+| 49753515519 | `8a917e03a` | fail | 4 错：`mmc_card_removed` 主线只在 mmc core 内部 → compat 展开；gen2 用 `IEEE80211_BAND_*`，主线已改 `NL80211_BAND_*` → compat 别名 |
+| 49754234195 | `b58f6f70c` | fail | 4 错：`stp_sdio.c` 的 `file_operations` 不能传给 `proc_create` → 改 `proc_ops`；`sched_clock` 缺 `linux/sched/clock.h` → compat include |
+| 最新 | `29bc24b6f` | 见 `docs/0-progress.md` 第 9 条 | 继续迭代；错误数已从 18 → 15 → 11 → 4 → 4 → 2，接近连通 |
 
-注意：每次改 defconfig 会让 ccache 的 key（含 defconfig sha）变化 → 全量重编约 8 分钟；纯源码改动后续应命中缓存。
+> 经验：① 主线 7.3.9 相对 3.18 的 API 变化点：`timeval/do_gettimeofday`、`class_create`、`set_fs`、`dma_zalloc_coherent`、`strncpy`、`from_timer`、`del_timer*`、`show_stack`、`tty_ldisc_ops`、`proc_create`、`of_get_named_gpio`、`wakeup_source_init`、`sched_clock`、`IEEE80211_BAND_*`、`mmc_card_removed`；② vendor Makefile 依赖的旧 kconfig 行为（auto.conf 带引号的字符串）在主线不存在，`filter "CONSYS_%"` 必须去引号；③ 每次改 defconfig 会换 ccache key（全量重编 ~8 分钟），只改源码时命中缓存（~1–2 分钟/轮）。
 
 ## 5. 用户态与固件（`artifacts/wmt/REPORT.md`）
 
