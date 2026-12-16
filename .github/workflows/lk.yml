@@ -44,6 +44,14 @@ on:
         description: "强制走 AArch64 内核路径（即使 boot.img cmdline 还是 32N2）"
         type: boolean
         default: false
+      dual_mode:
+        description: "双启动：按内核镜像真实类型自动选 32/64 位（推荐开）"
+        type: boolean
+        default: true
+      lk_lcm:
+        description: "可选：覆盖 LK 的 CUSTOM_LK_LCM（V168 原厂面板是 NT35521，留空=用工程自带 r63417）"
+        required: false
+        default: ""
       release_tag:
         description: "可选：填 tag 名则把产物发到这个 GitHub Release（空=不发）"
         required: false
@@ -74,6 +82,8 @@ jobs:
     env:
       LK_PROJECT: ${{ inputs.lk_project || 'bd6737t_65_b_m0' }}
       FORCE_K64: ${{ inputs.force_k64 == true }}
+      DUAL_MODE: ${{ inputs.dual_mode == true }}
+      LK_LCM: ${{ inputs.lk_lcm }}
       # DrvGen/old dct 对 locale 敏感（首次 CI 报过 “incorrectly encoded content”），
       # 统一成 UTF-8，避免 runner 默认 C locale 影响工具解析/输出。
       LANG: C.UTF-8
@@ -184,6 +194,36 @@ jobs:
           grep -n "CFLAGS += -fcommon" "$LK_SUBDIR/project/$LK_PROJECT.mk"
           grep -n "CFLAGS += -fno-stack-protector" "$LK_SUBDIR/project/$LK_PROJECT.mk"
           grep -n "k64_load_addr" "$LK_SUBDIR/app/mt_boot/mt_boot.c" | head -5
+
+      - name: 应用 V168 双启动补丁（32/64 位自适应）
+        run: |
+          set -euo pipefail
+          cd "$LK_SRC/$LK_SUBDIR"
+          if [ "${DUAL_MODE}" = "true" ]; then
+            python3 "$GITHUB_WORKSPACE/lk/dual-mode.py" .
+            echo "--- 双启动补丁确认 ---"
+            grep -n "V168_DUAL_MODE_HELPER" app/mt_boot/mt_boot.c | head -2
+            grep -n "V168_DUAL_MODE_ABOOT" app/aboot/aboot.c | head -2
+          else
+            echo "dual_mode=false：保持旧行为（只按 bootopt 判断）"
+          fi
+
+      - name: 覆盖 LK LCM（可选，用于匹配 V168 的 NT35521 面板）
+        run: |
+          set -euo pipefail
+          cd "$LK_SRC/$LK_SUBDIR"
+          if [ -n "${LK_LCM}" ]; then
+            sed -i "s|^CUSTOM_LK_LCM=.*|CUSTOM_LK_LCM=\"${LK_LCM}\"|" "project/${LK_PROJECT}.mk"
+            echo "CUSTOM_LK_LCM 覆盖为："
+            grep -n "^CUSTOM_LK_LCM=" "project/${LK_PROJECT}.mk"
+            test -d "dev/lcm/${LK_LCM}" || {
+              echo "::error::dev/lcm/${LK_LCM} 不存在，LCM 名字写错了？"
+              ls dev/lcm | grep -i "^nt35521" | head -20
+              exit 1; }
+          else
+            echo "lk_lcm 留空：沿用工程自带 CUSTOM_LK_LCM"
+            grep -n "^CUSTOM_LK_LCM=" "project/${LK_PROJECT}.mk" || true
+          fi
 
       - name: 预生成 DCT 头（drvgen，含老 DCT 回退诊断）
         run: |
@@ -326,6 +366,8 @@ jobs:
             echo "lk_subdir           : $LK_SUBDIR"
             echo "lk_project          : $LK_PROJECT"
             echo "force_k64           : ${FORCE_K64}"
+            echo "dual_mode           : ${DUAL_MODE}"
+            echo "lk_lcm              : ${LK_LCM:-<project default>}"
             echo "toolchain           : $(arm-linux-gnueabi-gcc --version | head -1)"
             echo "binutils            : $(arm-linux-gnueabi-ld.bfd --version | head -1)"
             echo "dct_new_tool        : $(file -b scripts/dct/DrvGen 2>/dev/null | cut -c1-80)"

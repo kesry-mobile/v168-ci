@@ -41,7 +41,14 @@ LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64
 
 > 这三点说明：此前"LK 不响应第三段"的实机结论很可能是上述对齐 trap 造成的假阴性——`lk_64.bin` 正好验证这个假设。
 
-## 4. 刷写与回滚（`fastboot flash boot` 已确认可用）
+## 4. 刷写与回滚（`fastboot flash boot` 与 `fastboot boot` 都已确认可用）
+
+> 2026-12-17 修正：`fastboot boot <boot.img>` **可用**（此前记录的「不可用」作废）。
+> 因此 64 位内核可以先 `fastboot boot boot.img` 在内存里试跑，不必刷 boot 分区；
+> 刷 LK 仍然只能 `fastboot flash lk`。LK 已改为**双启动自适应**（按内核镜像类型选 32/64 位，
+> 见 `lk/README.md` §0），同一份 `lk_64.bin` 既能起原厂 32 位 boot.img，也能起 arm64 的。
+> 注意：重建 LK 用的是通用工程，LCM 与 V168 的 NT35521 面板不匹配，**刷入后没有 logo**
+> 但 fastboot 可用；用 workflow 的 `lk_lcm` 输入可以换 LCM 重建（逐个试）。
 
 ```bash
 # 0) 备份当前 lk/boot（已有 android/lk.img、android/boot.img）
@@ -52,6 +59,12 @@ fastboot flash lk   lk_64.bin
 # 2) 再刷 boot
 fastboot flash boot boot.img
 fastboot reboot
+```
+
+验证 64 位（不刷 boot 分区）：
+
+```bash
+fastboot boot boot.img     # 内存里启动 arm64 内核（需已刷双启动 LK）
 ```
 
 回滚：

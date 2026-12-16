@@ -4,7 +4,8 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，5 个 |
+| `patches/*.patch` | 对 LK 源码（`linux/bootloader/lk`）的补丁集，5 个（bootopt 解析、K64 重定位、FORCE 开关、gcc10 `-fcommon`、关 SSP） |
+| `dual-mode.py` | 双启动补丁脚本（在 patches 之后运行）：按内核镜像真实类型自动选 32/64 位，并让 `fastboot boot` 的 64 位路径可用 |
 | `../.github/workflows/lk.yml` | GitHub Actions：拉源码 → 打补丁 → `make` → 产出 `lk_64.bin` + sha256 + build-info |
 | 本文 | 源码/commit 选择、构建方式、补丁说明、刷写与回滚、风险与待实机验证项 |
 
@@ -28,8 +29,52 @@
 >   `-fstack-protector-strong`（`--enable-default-ssp`），而 LK 自带 libc、不链 libssp。
 >   → 已修：新增 `0005-project-disable-stack-protector.patch`（project mk 里 `CFLAGS += -fno-stack-protector`；
 >   链接是直接调 `ld.bfd`，gcc 专用选项不能塞 LDFLAGS）。
-> - 除上述三处外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
->   也不跑 qemu，构建只在 CI 进行。产物要实机刷入验证；本文「风险」一节务必先读。
+> - CI #4（run 49732477873，commit 71506ca）：**构建成功**，产物 `lk_64.bin` 327,344 B
+>   （sha256 `08534036…d995`），含 `[LK]jump to K64` / `[V168]` 标记，不再含
+>   `64 bit kernel can't boot`；实机刷入后**没有 logo**，但 fastboot 仍可用（见 §6）。
+> - 2026-12-17 新增双启动支持（`dual-mode.py`，workflow 输入 `dual_mode` 默认开）：
+>   LK 按内核镜像前几个字节判断 32/64 位（gzip/arm64 Image → 64 位；ARM zImage → 32 位），
+>   同一份 LK 既能启动原厂 32 位 `boot.img`，也能启动/`fastboot boot` 我们的 arm64 `boot.img`。
+>   另加 `lk_lcm` 输入，可覆盖 `CUSTOM_LK_LCM`（V168 原厂是 NT35521，见 §6）。
+
+---
+
+## 0. 双启动（32/64 自适应，2026-12-17）
+
+原厂 LK 只看 `bootopt` 第三段（`64S3,32N2,64N2` 的 `64N2`）决定 32/64 位；V168 原厂
+32 位 `boot.img` 与我们的 arm64 `boot.img` 只有第三段不同，因此同一份 LK 想同时兼容
+两种镜像，必须**按内核镜像本身类型**判断。`dual-mode.py`（在 `patches/` 之后由 workflow
+调用）做三件事：
+
+1. 在 `app/mt_boot/mt_boot.c` 加 `v168_kernel_is_arm64()`：
+   `1f 8b`（gzip，即 `Image.gz`）→ 64 位；偏移 `0x38` 为 `ARM\x64`（裸 arm64 Image）→ 64 位；
+   其它（ARM zImage）→ 32 位。
+2. `bldr_load_dtb()`（平台初始化时把 `boot.img` 读到 scratch 后）与 `boot_linux_fdt()`
+   （真正跳内核前，`fastboot boot` 也走这里）各调一次判定，覆盖 `bootopt` 的结论；
+   `V168_FORCE_K64=1` 构建时仍强制 64 位（bring-up 用）。
+3. 修 `app/aboot/aboot.c` 的 `cmd_boot()`（`fastboot boot`）：原代码 64 位分支依赖全局
+   `g_boot_hdr`，而 `cmd_boot()` 用的是栈上 `hdr`，不设置 → 空指针；补上 `g_boot_hdr`
+   和下载缓冲指针。
+
+刷同一个 `lk_64.bin` 后：
+- `fastboot flash boot android/boot.img`（原厂 32 位）→ 走原厂 32 位路径；
+- `fastboot flash boot boot.img`（arm64）→ 走 64 位路径（含 `kernel_addr` 非 512 KiB
+  对齐时的重定位）；
+- `fastboot boot <任意 boot.img>` 同样按镜像类型选路径。
+
+## 0.1 无 logo 的原因（2026-12-17 实机反馈）
+
+实机刷入本目录的 `lk_64.bin` 后**没有 logo**，但 fastboot 仍可用 —— 说明 LK 本身在跑，
+屏没亮是**显示初始化**的问题：本仓库用通用工程 `bd6737t_65_b_m0` 构建，其
+`CUSTOM_LK_LCM="r63417_fhd_dsi_cmd_truly_nt50358"`（FHD 屏），而 V168 原厂 LK 里的面板是
+**NT35521**（原厂 LK 字符串：`NT35521 LK id=%d,id2=%d`、`nt35521_dsi_6735_H`，
+`[LCM] interface: DSI0`）。LCM 不匹配 → DSI 初始化/背光不成功 → 黑屏。
+
+修复方式：workflow_dispatch 时填 `lk_lcm`（例如 `nt35521_hd720_dsi_vdo_cmi`、
+`nt35521_hd720_dsi_vdo_boe`、`nt35521_hd720_dsi_vdo_cmi_tps65132`、`nt35521_hd720_dsi_video_tm`、
+`nt35521_hd720_dsi_video_xld`、`nt35521s_hd720_dsi_vdo` 之一），CI 会把
+`project/$LK_PROJECT.mk` 的 `CUSTOM_LK_LCM` 改成该值后重建。面板具体是哪个 vendor 变体
+未确认，需要逐个试（刷 LK 有风险；优先用 `fastboot boot` 验证内核，LCM 测试再单独刷）。
 
 ---
 
