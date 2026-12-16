@@ -29,6 +29,8 @@ CI 产物名：`v168-kernel`（含 Image.gz / v168.dtb / initramfs.cpio.gz / boo
 
 LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64.bin` 327,344 B，头部 magic `0x58881688`（与原机一致），二进制含 `[LK]jump to K64`、`[V168] bootopt kernel field` 标记，不再含 `64 bit kernel can't boot`；5 个补丁见 `lk/patches/`。
 
+首版内核构建（v168-ci run `49737570085`，commit `74f8764`，ccache 精确命中、构建 45 s）：`boot.img` cmdline = `bootopt=64S3,32N2,64N2 console=ttyS0,921600n8 earlycon`，`Image.gz` 13,652,049 B、`v168.dtb` 9,800 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B。
+
 内核首次实跑结果（v168-ci run `49727866659`，commit `fcd77fa`）：构建成功，`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`Image.gz-dtb` 13,661,729 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（boot 分区 16 MiB 内，余量仅约 1.2 MB）。下载 artifact 复核：boot.img 头 `kernel_addr=0x40080000`、`bootopt=64S3,32N2,64N2`、追加 dtb 9,800 B；initramfs 167 条目含 `/init`、`busybox`、`parted`、musl 加载器。
 
 ## 3. LK 补丁要解决的问题（为什么原先"64 位不可用"）

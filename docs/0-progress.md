@@ -7,8 +7,8 @@
 | 项 | 内容 |
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
-| 刚完成 | ① 内核 CI 实跑成功（`v168-kernel`：Image.gz 13.65 MB / dtb 9.8 KB / initramfs 1.82 MB / boot.img 15.48 MB）② LK CI 实跑成功（`lk_64.bin` 327 KB）③ 内核 dts + `v168_defconfig` 编译通过 |
-| 下一步 | ① 实机刷 `lk_64.bin` + `boot.img` 验证 64 位链路（先备份、按 3 号文档步骤）② 外设驱动（显示/触控/存储/USB）③ 内核体积裁剪（boot.img 距 16 MiB 上限仅 1.2 MB） |
+| 刚完成 | ① 内核 CI 实跑成功（`v168-kernel`：Image.gz 13.65 MB / dtb 9.8 KB / initramfs 1.82 MB / boot.img 15.48 MB）② LK CI 实跑成功（`lk_64.bin` 327 KB）③ 内核 CI 对齐 kesry/edk2-mt6771 的 ccache 策略并实测命中（增量 45 s）④ 首版 boot.img 带串口 cmdline（`bootopt=64S3,32N2,64N2 console=ttyS0,921600n8 earlycon`） |
+| 下一步 | ① 实机刷 `lk_64.bin` + 首版 `boot.img` 验证 64 位链路（先备份、按 3 号文档步骤）② 外设驱动（显示/触控/存储/USB）③ 内核体积裁剪（boot.img 距 16 MiB 上限仅 1.2 MB） |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
 ## 进度记录
@@ -22,6 +22,8 @@
 
 | 5 | 2026-12-16 | kernel `v168-7.3.9` 新增 V168 主线设备树与 defconfig | **已完成，CI 编译通过** | `arch/arm64/boot/dts/mediatek/mt6735.dtsi`（529 行，社区基底 + 本树已有驱动）与 `v168.dts`（177 行，内存/reserved-memory/UART/MMC/USB）、`arch/arm64/configs/v168_defconfig`（2556 个 =y，源自 config-6.18.58）；kernel commit `5ccb99f`。CI 产出 dtb 9,800 B（反编译核对 model=`V168`/`mediatek,mt6735`/4×A53/psci）。详见 [3-64bit-chain.md](3-64bit-chain.md) |
 | 6 | 2026-12-16 | LK 64 位出包工作流 `.github/workflows/lk.yml` + 补丁集 | **已完成，第 4 次运行成功**（run 49732477873） | 5 个补丁（bootopt 解析、K64 对齐重定位、V168_FORCE_K64、`-fcommon`、`-fno-stack-protector`）；产出 `lk_64.bin` 327,344 B（sha256 `08534036…d995`），头部 magic `0x58881688`、含 `[LK]jump to K64`/`V168` 标记、不含 `64 bit kernel can't boot`；失败经历：DrvGen 老格式 dws（保留 old_dct 回退）、`-fno-common` 链接冲突、Ubuntu 交叉 gcc 默认 SSP。见 `lk/README.md` | 基于 SoCXin/MT6737 LK（pin commit）打 3 个补丁（bootopt 解析、K64 对齐重定位、V168_FORCE_K64 开关），产出 `lk_64.bin`；见 `lk/README.md` |
+
+| 7 | 2026-12-16 | 第一版内核 CI 就绪：ccache 对齐 `kesry/edk2-mt6771` + 串口 cmdline | **已完成，CI 实跑验证** | ① ccache：目录 `$GITHUB_WORKSPACE/.ccache`、`CCACHE_COMPRESS=1`、key = 分支+defconfig 哈希（不含 commit，内容寻址可跨提交复用）、restore-keys 分支前缀回退、失败也保存、全量构建日志 artifact、apt 换官方源+重试；② 实测：run 49733393158 冷 14.5 min → run 49735820657 半命中 5 min → run 49737169229 精确命中 **1 min** → run 49737570085 精确命中 **45 s**；③ boot.img cmdline 默认 `bootopt=64S3,32N2,64N2 console=ttyS0,921600n8 earlycon`（bootopt 在前，与 stock 顺序一致），`v168_defconfig` 加 `CONFIG_CMDLINE` 兜底；④ 产物 `v168-kernel`（Image.gz 13.65 MB / v168.dtb 9.8 KB / initramfs 1.82 MB / boot.img 15.48 MB）。见 `.github/workflows/kernel.yml`、`initfs/README.md` |
 
 > 状态口径：**证据级** = 本机镜像 + 同平台源码 + 同类设备实证齐全，但尚未在本机实机跑通；**已验证** = 本机实测结论。
 
