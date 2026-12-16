@@ -1,0 +1,83 @@
+# 原机内核（3.18.19, Image 14,215,912 B）看门狗相关字符串与常量扫描
+# 来源：v168-ci/artifacts/boot/kernel.zImage 解压后的 arm32 Image（gzip 偏移 16943）
+# 扫描脚本：见 docs/4-watchdog.md 复现步骤
+
+== WDT 驱动字符串区（Image 偏移 12272500..12274800）==
+12272500  3arch_reset, get wd api error %d
+12272535  1ARCH_RESET happen!!!
+12272559  1ARCH_RESET end!!!!
+12272580  wd_api
+12272587  /mnt/share/Q5C62Q_NJX_09111725/kernel-3.18/drivers/watchdog/mediatek/wdk/wd_api.c
+12272670  3****[mtk_wdt_driver] Unable to register driver (%d)
+12272725  1mtk_wdt_init ok
+12272743  [name:mtk_wdt&]******** MTK wdt driver remove!! ********
+12272802  3fwq mtk_wdt_isr
+12272820  [name:mtk_wdt&]Qwdt: -- watchdog time out
+12272863  [name:mtk_wdt&]PID: %d, name: %s
+12272896   backtrace:
+12272909  [name:mtk_wdt&]
+12272926  [name:mtk_wdt&]backtrace of current task:
+12272970  3RGU iomap failed
+12272989  [name:mtk_wdt&]RGU base: 0x%p
+12273020  [name:mtk_wdt&] mtk_wdt_mode_config  mode value=%x, tmp:%x,pid=%d
+12273087  [name:mtk_wdt&]mtk_wdt_enable value=%x,pid=%d
+12273134  [name:mtk_wdt&]RGU iomap failed
+12273167  [name:mtk_wdt&]WDT:[mtk_wdt_restart] type=%d error pid =%d
+12273227  [name:mtk_wdt&]******** MTK WDT driver shutdown!! ********
+12273287  [name:mtk_wdt&]******** MTK WDT driver shutdown done ********
+12273351  3******** MTK WDT driver probe!! ********
+12273395  3RGU get IRQ ID failed
+12273419  [name:mtk_wdt&]RGU base: 0x%p  RGU irq: %d
+12273463  [name:mtk_wdt&]******** MTK WDT register irq ********
+12273518  mt_wdt
+12273526  3mtk_wdt_probe : failed to request irq (%d)
+12273571  [name:mtk_wdt&]mtk_wdt_probe : Success to request irq
+12273626  [name:mtk_wdt&]mtk_wdt_probe : Initialize to dual mode
+12273682  [name:mtk_wdt&]WDT NONRST=0x%x
+12273714  [name:mtk_wdt&]mtk_wdt_probe : done WDT_MODE(%x),MTK_WDT_NONRST_REG(%x)
+12273787  [name:mtk_wdt&]mtk_wdt_probe : done MTK_WDT_REQ_MODE(%x)
+12273845  [name:mtk_wdt&]mtk_wdt_probe : done MTK_WDT_REQ_IRQ_EN(%x)
+12273906  1****************dump wdt reg start*************
+12273957  1MTK_WDT_MODE:0x%x
+12273978  1MTK_WDT_LENGTH:0x%x
+12274001  1MTK_WDT_RESTART:0x%x
+12274025  1MTK_WDT_STATUS:0x%x
+12274048  1MTK_WDT_INTERVAL:0x%x
+12274073  1MTK_WDT_SWRST:0x%x
+12274095  1MTK_WDT_NONRST_REG:0x%x
+12274122  1MTK_WDT_NONRST_REG2:0x%x
+12274150  1MTK_WDT_REQ_MODE:0x%x
+12274175  1MTK_WDT_REQ_IRQ_EN:0x%x
+12274202  1MTK_WDT_DRAMC_CTL:0x%x
+12274228  1****************dump wdt reg end*************
+12274276  [name:mtk_wdt&]wdt_arch_reset called@Kernel mode =%c
+12274330  [name:mtk_wdt&]wdt_arch_reset called MTK_WDT_MODE =%x
+12274385  [name:mtk_wdt&]wdt_arch_reset called end MTK_WDT_MODE =%x
+12274444  [name:mtk_wdt&]wdt_arch_reset: SW_reset happen
+12274493  3wdt_arch_reset error
+12274516  [name:mtk_wdt&]mtk_rgu_dram_reserved:MTK_WDT_MODE(0x%x)
+12274573  [name:mtk_wdt&]fwq2 before set wdt_sys_val =%x
+12274621  [name:mtk_wdt&]after set wdt_sys_val =%x,wdt_sys_val=%x
+12274679  3mtk_wdt_set_c2k_sysrst RGU iomap failed
+12274721  [name:mtk_wdt&]mtk_wdt_set_c2k_sysrst RGU base: 0x%p  RGU irq: %d
+12274788  [name:mtk_wd
+
+== 关键字符串存在性 ==
+  FOUND   ******** MTK WDT driver probe!! ********
+  FOUND   Initialize to dual mode
+  ABSENT  Initialize to disable wdt
+  FOUND   MTK WDT register irq
+  FOUND   mtk_wdt_mode_config
+  FOUND   mtk_wdt_enable
+  ABSENT  wdt disable spm timer
+  ABSENT  wdt enable spm timer
+  FOUND   MTK_WDT_MODE
+  FOUND   MTK_WDT_NONRST_REG
+  FOUND   wdt_arch_reset
+
+== 常量扫描（little-endian）==
+  MTK_WDT_MODE_KEY 0x22000000        hits=12 at [9310205, 9311981, 9313405, 9321405, 9323097, 9333529, 9347589, 9357077, 9360317, 9366297, 9385897, 9552413]
+  MTK_WDT_RESTART_KEY 0x1971         hits=0 at []
+  MTK_WDT_SWRST_KEY 0x1209           hits=7 at [1941230, 1945842, 3616294, 8185370, 8712718, 8783174, 9114970]
+  MTK_WDT_MODE_* 组合 0x22000014       hits=0 at []
+  0x2200005d (dual+en 组合)            hits=0 at []
