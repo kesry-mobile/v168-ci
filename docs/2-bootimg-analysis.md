@@ -73,7 +73,7 @@ python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.
 
 ## 6. 对移植的影响
 
-1. **目标仍是 32 位 zImage 布局**：bootopt 第三段 `32N2`，`kernel_addr=0x40008000`。要走 64 位需走 bootshim（直改 bootopt 已被实机排除，见 `docs/1-lk-boot-64bit.md`）。
+1. **原机是 32 位 zImage 布局**：bootopt 第三段 `32N2`，`kernel_addr=0x40008000`（原厂 Android/内核都是 32 位）。但 SoC 是 64 位（A53），主线目标改为 **arm64 + 64 位 boot.img 布局**（`0x40080000`、`64N2`），由 `lk_64.bin` 引导；见 `docs/3-64bit-chain.md`。
 2. **整机定制 dts，不是 EVB**：主线没有 mt6735/mt6737 的 dtsi；本机 dts 的 reserved-memory、显示、存储节点是适配起点，但 compatible 全为 MTK 私有，需按主线 binding 重写。
 3. **内存布局可参考**：DDR 基址 `0x40000000`，ATF 保留区 `0x43000000`+192 KiB 等——做主线 dts 的 `reserved-memory` 时可对齐。
 4. **8 MiB 镜像留有余量**：原 boot 有效段 7688192 字节（约 7.3 MiB；分区 16 MiB），arm64 `Image.gz-dtb` 有机会塞入；后续做 64 位实验时可先量尺寸。

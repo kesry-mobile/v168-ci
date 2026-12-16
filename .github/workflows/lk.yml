@@ -1,6 +1,6 @@
 name: lk
 
-# 为 V168（MT6737T / Android 6 / 32 位）构建能引导 AArch64 内核的 LK（lk_64.bin）。
+# 为 V168（MT6737T，64 位 SoC；原厂 Android 6 为 32 位）构建能引导 AArch64 内核的 LK（lk_64.bin）。
 #
 # 为什么要重新构建 LK（详见 docs/1-lk-boot-64bit.md）：
 #   社区 LK 源码里本来就有 K64 分支：bootopt 第三段为 64 时

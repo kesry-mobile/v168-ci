@@ -1,6 +1,6 @@
 # 1 · LK 能否引导 64 位内核
 
-- 探查对象：V168（MediaTek MT6737T / Android 6 / 32 位）原机引导链
+- 探查对象：V168（MediaTek MT6737T，**64 位 SoC**；原厂 Android 6 为 32 位用户态/32 位内核）原机引导链
 - 探查日期：2026-12-16
 - **结论（实机已验证）：不能。** 只按源码/镜像/社区资料分析时曾判断“机制上可行”，但项目此前在实机上试过 64 位引导，**LK 没有成功引导 64 位内核**——本机 LK 属于社区所说的 “broken bootloader”（忽略 bootopt 第三段，内核始终 AArch32）。当时实验参数未留档：复测需同时满足「bootopt 第三段 `64N2`、`kernel_addr=0x40080000`（512 KiB 对齐）、arm64 镜像」三个条件，否则可能把参数错误误判为 LK 不支持。
 - 因此不再尝试直改 bootopt，改走**社区 bootshim 方案**（见第 5 节）。同时实机环境受限：**`fastboot boot` 不可用，原 Android 系统已崩坏**，验证/刷写/回滚方式受限（见第 6 节）。
@@ -16,7 +16,7 @@
 | `lk.img` | 含字符串 `bootopt=`、`Warning! No bootopt info!`、`64 bit kernel can't boot at g_boot_hdr->kernel_addr=0x%08x`、`[LK]jump to K64 0x%x`、`Do nothing now! wait for SMC done`（另：`smc jump` 只在源码里，未编入本机镜像）；平台代码路径 `platform/mt6735/platform.c` | LK 编入了 K64 分支，且平台是 mt6735 系（MT6737T 同族） |
 | `tee1/tee2.img` | ATF `v1.0(debug)`，`Built : 18:58:10, Sep 11 2017`；符号 `bl31_plat_get_next_kernel64_ep_info`、`el3_exit`、`MTK_SIP_KERNEL_WDT`；代码路径 `lib/aarch64/xlat_tables.c`、`lib/cpus/aarch64/cpu_helpers.S` | ATF 是 **AArch64** 构建，具备“下一个 64 位内核入口”的处理能力 |
 
-三者合起来说明：本机引导链 = 32 位 preloader/LK → SMC → AArch64 BL31（EL3）→ 按 bootopt 决定以 AArch32 或 AArch64 进入内核。
+三者合起来说明：本机引导链 = 32 位（AArch32）preloader/LK → SMC → AArch64 BL31（EL3）→ 按 bootopt 决定以 AArch32 或 AArch64 进入内核。注意 SoC（MT6737T = 4×Cortex-A53，ARMv8-A）本身是 64 位，32 位只是原厂软件的选择。
 
 ## 2. 机制
 

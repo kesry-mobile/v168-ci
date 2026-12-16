@@ -2,7 +2,7 @@
 
 V168 移植项目的主仓库：只负责「文档 + 流程 + 自动化」，不存放内核与 edk2 源码（分别在 [kernel](https://github.com/kesry-mobile/kernel)、[edk2](https://github.com/kesry-mobile/edk2) 仓库）。
 
-设备：V168（MediaTek MT6737T / Android 6 / 32 位 ARM / 2 GB + 16 GB），原机内核 MTK 3.18.19（gcc 4.8，2017-09-11）。
+设备：V168（MediaTek MT6737T，4×Cortex-A53，**64 位 SoC**；原厂 Android 6 为 32 位用户态 / 32 位内核 / 2 GB + 16 GB），原机内核 MTK 3.18.19（gcc 4.8，2017-09-11）；本项目主线内核按 **arm64** 构建。
 
 ## 职责
 
