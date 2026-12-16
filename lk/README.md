@@ -42,44 +42,12 @@
 
 ---
 
-## 0.2.2 MEMBASE 修复版构建成功（2026-12-17）
+## 0.2.3 MEMBASE=0x4FF00000 产物（错误方向，勿刷）
 
-workflow 增加 `lk_membase`（默认 `0x4FF00000`）/ `lk_lcm` / `lk_membase` 后重建成功：
-**lk run `49837012815`**（commit `6084f0c`），`lk_64.bin` **327,664 B**，
-sha256 `6df92bef685c872562a4c7d695316a8d3cacd1301c657316029e6b8295fbf926`，
-build-info `dual_mode: true, lk_membase: 0x4FF00000`。
-
-产物内基址断言：`0x4FF00000..0x50800000` 区间绝对指针 **668 个**（修复前是 0 个），
-说明链接基址已改对；另有 168 个 `0x41E00000` 区间的值，是工程里写死的常量/非指针数据，
-不代表链接基址（断言阈值只要求目标区间 >50 个）。
-
-刷入前请确认：
-- 深刷恢复用的 `android/lk.img` 可用（回滚）；
-- 刷完先看**是否还反复重启**——不重启 =
-  基址修复生效，即使没 logo（LCM 仍是工程默认 r63417，V168 面板是 NT35521）；
-- 之后用 `fastboot boot boot.img`（双启动版支持 64 位）或 `fastboot flash boot boot.img` 验证内核。
-
-## 0.2.1 根因（2026-12-17 新证据）：链接基址不对
-
-用 `android/lk.img`（原机 LK）做二进制分析，拿到**决定性证据**：
-
-- 原机 LK 的镜像体（去掉 512 B MTK 头）里，字符串 `incomplete bootimage`
-  在 body 偏移 `0x3bf10`；镜像里 4 处 literal 指针值是 **`0x4ff3bf10`** →
-  原机 LK 的**链接基址是 `0x4FF00000`**（不是通用工程的 `0x41E00000`）。
-  即 `V168 的 preloader 把 LK 加载到 0x4FF00000 并跳过去`。
-- 我们重建的 LK 用 `target/bd6737t_65_b_m0/rules.mk` 的 `MEMBASE := 0x41E00000`
-  链接。preloader 仍跳到 `0x4FF00000`，那里不是我们的代码 → 启动即飞掉/复位，
-  与实机「反复重启、无 logo」完全一致。
-- 重建 LK 里 `SCRATCH_ADDR=0x45000000`、`MEMSIZE=0x900000` 在 2 GB DRAM 内，
-  与基址改到 0x4FF00000 不冲突。
-
-修复：workflow 新增 `lk_membase` 输入（默认 `0x4FF00000`），以
-`make MEMBASE=...` 覆盖；因为 `MEMBASE` 是编译期 `-D`，drvgen 步骤可能已用
-默认值编过，脚本会先清掉 `build-*/` 里的对象强制重编；产物里还会断言
-`incomplete bootimage` 的 literal 指针等于 `MEMBASE+off`，防止覆盖没生效。
-
-（历史）重建 LK 第一次实机刷入反复重启，已用 SP Flash Tool 深刷
-`android/lk.img` 恢复。
+lk run `49837012815` 的 `lk_64.bin`（327,664 B，sha256 `6df92bef…`）确实按
+`0x4FF00000` 链接成功、基址断言通过，但**原机 LK 的真实基址是 0x41E00000**
+（见 §0.2.1 校准），所以这个产物**不要刷入**。`lk_membase` 输入保留仅作实验用途，
+默认已改回空（= 工程默认 0x41E00000）。
 
 ## 0.2 实机结果：重建 LK 会反复重启（2026-12-17，重要）
 

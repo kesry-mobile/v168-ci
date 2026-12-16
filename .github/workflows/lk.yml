@@ -53,9 +53,9 @@ on:
         required: false
         default: ""
       lk_membase:
-        description: "LK 链接基址（实机证据：V168 原机 LK 链接在 0x4FF00000，通用工程默认 0x41E00000 会被 preloader 跳飞）"
+        description: "LK 链接基址（默认空=工程默认 0x41E00000；校准证据表明原机 LK 也是 0x41E00000，不要乱改）"
         required: false
-        default: "0x4FF00000"
+        default: ""
       release_tag:
         description: "可选：填 tag 名则把产物发到这个 GitHub Release（空=不发）"
         required: false
@@ -88,7 +88,7 @@ jobs:
       FORCE_K64: ${{ inputs.force_k64 == true }}
       DUAL_MODE: ${{ inputs.dual_mode == true }}
       LK_LCM: ${{ inputs.lk_lcm }}
-      LK_MEMBASE: ${{ inputs.lk_membase || '0x4FF00000' }}
+      LK_MEMBASE: ${{ inputs.lk_membase }}
       # DrvGen/old dct 对 locale 敏感（首次 CI 报过 “incorrectly encoded content”），
       # 统一成 UTF-8，避免 runner 默认 C locale 影响工具解析/输出。
       LANG: C.UTF-8
