@@ -1,0 +1,9 @@
+--- a/arch/arm64/boot/dts/mediatek/v168.dts
++++ b/arch/arm64/boot/dts/mediatek/v168.dts
+@@ -184,3 +184,6 @@
+  *  - WiFi/BT (MSDC3 / MT6625L combo): not supported by mainline, mmc3 stays
+  *    disabled.
+  */
++
++/* WMT/STP/BTIF/WiFi/GPS 草案；必须放在文件末尾（见 v168-wmt.dtsi 头部说明） */
++#include "v168-wmt.dtsi"

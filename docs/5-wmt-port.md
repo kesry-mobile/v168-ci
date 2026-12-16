@@ -1,0 +1,118 @@
+# 5 · WMT / WiFi / BT / GPS 三合一驱动移植
+
+- 日期：2026-12-16
+- 目标：把原厂 3.18 内核里的 WMT（Wireless Management Task）+ STP + WiFi（gen2）+ BT + GPS 驱动**整套**搬进主线 7.3.9（`kernel` 仓库 `v168-7.3.9` 分支），主线缺失的 API 按主线要求改，改不动的写兼容层；用户态（`wmt_loader` / `6620_launcher`）与固件从原机 `system.img` 提取并逆向。
+- 当前状态：**源码已全套搬入并接入构建；编译适配进行中**（见 §4 的 CI 记录）；DTS 草案与用户态逆向已完成（§5、§6）。
+- 相关产物：
+  - 用户态/固件逆向：`artifacts/wmt/REPORT.md`、`artifacts/wmt/FILES.md`（提取 57 个文件 6.6 MB）
+  - 硬件映射与 DTS 草案：`artifacts/wmt/dts/REPORT.md`、`artifacts/wmt/dts/v168-wmt.dtsi`、`v168.dts.patch`
+  - 内核改动：`kernel` `v168-7.3.9` 的 `296a25219`、`ce852ae92`、`6fca867e1`、`51c36fdea`（及后续）
+
+## 1. 结论速览（先纠正三个前提）
+
+1. **不是外挂 MT6627 combo，而是 SoC 内建 CONSYS**。原机 DTB 有 `consys@18070000`（`mediatek,mt6735-consys`）、`btif@1100c000`、`wifi@180f0000`、`gps`（`mediatek,mt3326-gps`）；`/etc/firmware` 是 `WMT_SOC.cfg` + `ROMv2_lm_patch_*` + `WIFI_RAM_CODE_6735`，**没有** `WMT.cfg`。`mt6627/` 固件是 FM 专用；MT6627 是外挂 RF/FM die。`wmt_loader` 的 combo 表只有 6620/6628/6630，本机走 **SOC flow**。
+2. **全部 built-in，没有 `.ko`**。`system.img` 没有 `/system/lib/modules/`，整个 ext4 无 `.ko`；正常启动的 `init.project.rc` 里 insmod 全注释；原机 Image 含 `wmt_detect_*`、`do_connectivity_driver_init`、`WLAN-GEN2`、`gl_cfg80211` 等 → WMT/STP/GPS/BT/FM/WLAN gen2 + detect 全是 built-in。
+3. **WLAN 用 gen2，不是 gen3**。原机 Image 有 `WLAN-GEN2`/`wlan_gen2`/`gl_cfg80211`，无 `gen3`；`connectivity/Kconfig` 里 `CONSYS_6735` → `wlan/Makefile` 选 `gen2/`。README 里引用的 `wlan/gen3` 是别的平台，本次只启用 gen2（gen3 目录随全套搬入但 `CONFIG_MTK_COMBO_CHIP_CONSYS_6735` 下不编译）。
+
+硬件通路（详见 `artifacts/wmt/dts/REPORT.md`）：
+
+| 功能 | 总线/接口 | 关键资源 |
+| --- | --- | --- |
+| WiFi | **AHB HIF**（不是 SDIO） | HIF `0x180f0000`、APDMA `0x11000080`、IRQ 226；`wifi-dma`=PERI_APDMA |
+| BT | **STP over BTIF（DMA）** | BTIF `0x1100c000` IRQ 90、TX/RX DMA `0x11000880/0x11000900` IRQ 113/114 |
+| GPS | **STP over BTIF** | `gps` 节点无 reg/irq；GPS LNA = GPIO61（pinctrl 状态） |
+| CONSYS | SoC 内部 | `0x18070000`(MCU) / `0x10212000`(AP_RGU) / `0x10000000`(infracfg_ao) / `0x10006000`(SPM)；IRQ 227(BGF)/225(WDT)；时钟 `conn`+`bus`；电源 vcn18/vcn28/vcn33_bt/vcn33_wifi |
+| UART1/2、MSDC3 | 原机 DTB 里 okay，但**不参与 WMT** | uart0 才是调试口；MSDC3 是 SDIO 但 WiFi 不走它 |
+
+## 2. 搬入的源码（kernel `296a25219`）
+
+| 目录 | 内容 | 规模 |
+| --- | --- | --- |
+| `drivers/misc/mediatek/connectivity/common` | WMT 核心（`wmt_core/ctrl/exp/func/lib`、`wmt_ic_66xx`、`stp_core/exp`、`btm_core`、`psm_core`）、`linux/`（`wmt_dev`、`stp_uart/sdio/btif`、`stp_chrdev_bt`、`hif_sdio`、`stp_dbg`、`wmt_idc`）、`common_detect/`、`mt6735/`（`mtk_wcn_consys_hw.c`、`wmt_plat_alps.c`） | 95 文件 1.9 MB |
+| `drivers/misc/mediatek/connectivity/gps` | `gps.c`（/dev/gps 平台驱动）、`gps_emi.c`、`stp_chrdev_gps.c`（/dev/stpgps） | 5 文件 |
+| `drivers/misc/mediatek/connectivity/wlan/gen2` | WLAN gen2 全套：`common/`、`include/`、`mgmt/`、`nic/`、`os/linux/`（`gl_*.c`、`hif/ahb`、`plat/mt6735`） | 167 文件 |
+| `drivers/misc/mediatek/connectivity/wlan/wmt_chrdev_wifi.c` | `/dev/wmtWifi`（major 153） | 1 文件 |
+| `drivers/misc/mediatek/connectivity/ant`、`fmradio`、`wlan/gen3` | 全套一并搬入（本机不启用：`CONFIG_MTK_COMBO_ANT`/`MTK_FMRADIO` 未开；gen3 不编译） | 44+文件 |
+| `drivers/misc/mediatek/btif` | BTIF（`mtk_btif.c`、`mtk_btif_exp.c`、`btif_plat.c`、`btif_dma_plat.c`） | 14 文件 |
+| `drivers/misc/mediatek/include/mt-plat` | 原厂 `mt-plat`/`mach` 头文件（`mt_gpio.h`、`mt_pm_ldo.h`、`mt_clkmgr.h`、`aee.h`、`mt_gpt.h`、`emi_mpu.h`…） | 111 文件 1.5 MB |
+
+总计 **517 个 connectivity 文件 + 14 个 btif 文件 + 111 个头文件，约 39 万行**（`wc -l` 392,668 行，含 gen3/fmradio/ant）。
+
+构建接入：
+
+- 新增 `drivers/misc/mediatek/Kconfig`（`MTK_PLATFORM`、`ARCH_MT6735` 兼容符号 + source `btif/Kconfig`、`connectivity/Kconfig`）与 `Makefile`（`MTK_PLATFORM := mt6735`、`obj-$(CONFIG_MTK_BTIF) += btif/`、`obj-$(CONFIG_MTK_COMBO) += connectivity/`）。
+- 挂到 `drivers/misc/Kconfig` / `drivers/misc/Makefile`。
+- `arch/arm64/configs/v168_defconfig` 新增：`MTK_PLATFORM="mt6735"`、`MTK_BTIF=y`、`MTK_COMBO=y`、`MTK_COMBO_CHIP_CONSYS_6735=y`、`MTK_COMBO_COMM=y`、`MTK_COMBO_COMM_UART=y`、`MTK_COMBO_COMM_SDIO=y`、`MTK_COMBO_BT=y`、`MTK_COMBO_GPS=y`、`MTK_COMBO_WIFI=y`、`MTK_GPS_SUPPORT=y`、`MTK_GPS=y`、`MTK_WAPI_SUPPORT=y`、`MTK_WIFI_MCC_SUPPORT=y`；`CONFIG_CFG80211` 从 `m` 改 `y`（WLAN gen2 是 built-in）；`CONFIG_MTK_GPS_EMI` 暂关（原机无 gps_emi，consys 预留仅 1 MiB）。
+
+## 3. 主线适配与兼容层
+
+### 3.1 兼容层（`drivers/misc/mediatek/compat/wmt_compat.h`）
+
+由 `connectivity/Makefile` 与 `btif/Makefile` 用 `-include` 强制包含（原厂代码依赖隐式包含）。内容：
+
+| 兼容项 | 主线现状 | 兼容做法 |
+| --- | --- | --- |
+| `struct timeval` / `do_gettimeofday()` | 内核态已移除 | 定义 `struct timeval` + 用 `ktime_get_real_ts64()` 实现 `do_gettimeofday()`（原厂 9 处调用不改） |
+| `class_create(THIS_MODULE, name)` | 只接受 `name` | 宏转成单参数（10 处调用不改） |
+| `set_fs()` / `get_fs()` / `mm_segment_t` / `KERNEL_DS` / `get_ds()` | 5.10 已移除 | 空操作宏（`kernel_read/write` 现在直接吃内核指针） |
+| `dma_zalloc_coherent()` | 已并入 `dma_alloc_coherent`（清零） | 宏别名 |
+| 隐式 `strncpy/memcpy/...` | GCC 14 默认 `-Werror=implicit-function-declaration` | 强制包含 `linux/string.h`、`slab.h`、`delay.h`、`io.h`、`errno.h`、`jiffies.h` |
+
+### 3.2 按主线要求改的源码点（能改的都改，不塞兼容层）
+
+| 位置 | 改动 |
+| --- | --- |
+| `connectivity/Kconfig`、`btif/Kconfig` | `---help---` → `help`；`tristate"..."` 补空格 |
+| `connectivity/common/Makefile` | 去掉 `-Werror`（主线新编译器警告更多） |
+| `connectivity/Makefile` | 补 `mt-plat`/`mach`/`compat` include 路径与 `-include wmt_compat.h` |
+| `btif/common/mtk_btif.c` | `platform_driver.remove` 改 `void`；`DRIVER_ATTR` → `DRIVER_ATTR_RW` + `flag_show/flag_store` |
+| `common_main/linux/osal.c` | `init_timer`+直接赋 `function` → `timer_setup()` + trampoline（保留原厂 `VOID(*)(ULONG)` 回调类型，3 个回调不改） |
+| `wlan/gen2/os/linux/gl_kal.c` | `kalOsTimerInitialize` 改 `timer_setup()` + trampoline → `kalTimeoutHandler(ULONG)` |
+| `drivers/misc/mediatek/Kconfig` | 新增 `ARCH_MT6735` 兼容符号（vendor Makefile/源码大量 `#if defined(CONFIG_ARCH_MT6735)`，如 SRAM size、consys 寄存器偏移、PDMA、gps_chrdev） |
+
+> `CONF_HIF_LOOPBACK_AUTO=0`，`wlan/gen2/os/linux/hif/ahb/ahb.c` 的 `init_timer` 不编译；`fmradio`/`gen3` 不编译，其 `init_timer`/`timeval` 暂未改。
+
+## 4. 编译状态（CI `kernel.yml`，`workflow_dispatch`）
+
+| run | kernel commit | 结果 | 说明 |
+| --- | --- | --- | --- |
+| 49743704057 | `296a25219` | fail | Kconfig `---help---` 语法错误（已修） |
+| 49744219952 | `ce852ae92` | fail | btif 18 个错：`timeval`/`do_gettimeofday`/`class_create`/`remove` 返回类型/`DRIVER_ATTR`/`dma_zalloc_coherent`（已修） |
+| 49745741563 | `6fca867e1` | fail | 只剩 `mtk_btif_exp.c` 隐式 `strncpy`（GCC 14 当错误）→ 兼容层补 `string.h`（已修） |
+| 49747677222 | `51c36fdea` | 进行中/见下 | 加了 `ARCH_MT6735`、关 `GPS_EMI`；btif 应过，开始编 connectivity（结果见 `docs/0-progress.md` 第 9 条） |
+
+注意：每次改 defconfig 会让 ccache 的 key（含 defconfig sha）变化 → 全量重编约 8 分钟；纯源码改动后续应命中缓存。
+
+## 5. 用户态与固件（`artifacts/wmt/REPORT.md`）
+
+- **提取**：`firmware/`（`WMT_SOC.cfg`、`WIFI_RAM_CODE_6735`、`ROMv2_lm_patch_1_0/1_1_hdr.bin`、`mt6627/` FM 固件）、`bin/`（`wmt_loader`、`6620_launcher`、`stp_dump3`、`mtk_agpsd`、`wifi2agps`、`wpa_supplicant`、`wpa_cli`、`autobt`、`6620_wmt_lpbk`、`6620_wmt_concurrency`）、`lib/`（`libbt-vendor.so`、`bluetooth.default.so`、`libhardware_legacy.so`、`gps.mt6737t.so`、`libwifitest.so` 等）、`etc/`（`/etc/wifi/*`、init rc、`mt6627_fm_cust.cfg`、`agps_profiles_conf2.xml`）。
+- **`wmt_loader`**（17,968 B，ARM PIE/Thumb-2）：**不写固件、不 insmod**；流程 = open `/dev/wmtdetect` → 读 `persist.mtk.wcn.combo.chipid` → 无效则 `PWR_ON`/`EXT_CHIP_DETECT` → `GET_CHIP_ID` 或 `GET_SOC_CHIP_ID`（MT6735=0x0321）→ 写回 property → `DO_SDIO_AUDOK` → `PWR_OFF` → `SET_CHIP_ID` → `unlink /dev/wmtWifi` → 归一化 chipid（0x321/0x335/0x337→0x6735）→ `MODULE_CLEANUP`+`DO_MODULE_INIT`（内建时为空操作）→ `setprop service.wcn.driver.ready yes`。ioctl：`0x80047700 GET_CHIP_ID`、`0x40047701 SET_CHIP_ID`、`0x80047702 EXT_CHIP_DETECT`、`0x80047703 GET_SOC_CHIP_ID`、`0x80047704 DO_MODULE_INIT`、`0x80047705 MODULE_CLEANUP`、`0x80047706 EXT_CHIP_PWR_ON`、`0x80047707 EXT_CHIP_PWR_OFF`、`0x80047708 DO_SDIO_AUDOK`。
+- **`6620_launcher`**（31,256 B）：内核 WMT 驱动的用户态代理。等 `service.wcn.driver.ready` → open `/dev/stpwmt` → SOC flow：`SET_PATCH_NAME`、`SET_STP_MODE(0x23=BTIF+FM_COMM)`、coredump 配置 → `SET_LAUNCHER_KILL(0)`、`ioctl(0x8004a01c)`（非 0 起上电线程）→ `poll` 循环。内核 `WMT_read()` 下命令串（`open_stp/close_stp/rst_stp/srh_patch/baud_...`），launcher 执行后 `write "ok"`。**SOC/BTIF 下实际只有 `srh_patch`**：扫 `/system/etc/firmware/ROMv2_lm_patch*`，按大端版本号比对，`SET_PATCH_NUM/SET_PATCH_INFO` 把路径交给内核，内核 `wmt_ctrl_get_patch()` 用 `filp_open` 读文件经 STP 下发。
+- **`/dev/wmtWifi`**：写 `'1'`→`wmt_func_on(WIFI)`、`'0'`→off、`'S'/'P'`→STA/P2P、`'A'`→AP；由 `libhardware_legacy.so`（`wifi_change_driver_state`）与 `libwifitest.so` 写；**`wpa_supplicant` 不碰它**，用 `-Dnl80211` 操作 `wlan0`（控制口 `/data/misc/wifi/sockets`）。
+- **BT**：`Bluetooth.apk → libbluetooth_jni → bluetooth.default.so → libbt-vendor.so → libbluetooth_mtk(_pure).so → /dev/stpbt`（192,0，ioctl `0xc004b000/1/2/3`）；原镜像**没有** `/system/bin/bluetoothd`（init rc 有定义，待真机确认）。
+- **GPS**：`mnld` 用 `/dev/stpgps`（191,0，ioctl 6..12）；`/dev/gps` 是 `mt3326-gps` 平台驱动；HAL `gps.mt6737t.so` 走 socket；`wifi2agps` 送 WiFi 扫描。
+
+## 6. DTS 草案（`artifacts/wmt/dts/`）
+
+- 集成方式：`v168.dts` **末尾** `#include "v168-wmt.dtsi"`（因为要用 `&{/reserved-memory/consys-reserve-memory}` 给 `v168.dts` 里已有的预留内存节点补 `compatible = "mediatek,consys-reserve-memory"`——原机 DTB 有、主线 `v168.dts` 漏了；没有它 `gConEmiPhyBase=0`，WMT 拒绝上电）。
+- 节点：`consys@18070000`（reg 4 项顺序必须是 MCU/AP_RGU/infracfg_ao/SPM，驱动 `of_iomap(0..3)` 直接赋值；IRQ 227/225；`conn`+`bus` 时钟；4 个 supply；pinctrl gps_lna 状态）、`wifi@180f0000`（IRQ 226、`wifi-dma`=PERI_APDMA）、`btif@1100c000`+`btif_tx`/`btif_rx`、`gps`（`mediatek,mt3326-gps` 与 `mediatek,gps` 双 compatible）、`conn_clk` dummy fixed-clock、`vcn18/vcn28/vcn33_bt/vcn33_wifi` fixed-regulator 占位。
+- 明确**不加** `mediatek,connectivity-combo`（原机没有；加了会走外部 combo 的 GPIO 上电/复位路径）。
+
+## 7. 主线缺口（按优先级，来自 `artifacts/wmt/dts/REPORT.md`）
+
+**P0**
+1. **PMIC**：主线无 MT6735 pwrap、无 MT6328 regulator；`mtk_wcn_consys_hw.c` 无条件调 `pmic_set_register_value()/hwPowerOn()/hwPowerDown()`（当前只有声明没有实现）→ 需要 PMIC API stub 或真正的 pwrap+MT6328；fixed-regulator 占位不会真的开 LDO，若 bootloader 没留开 vcn18/vcn33_* 就上不了电。
+2. **驱动适配点**：`conn` 时钟（主线无 SCP_SYS_CONN → 草案用 dummy clock + `power-domains`，后续改驱动用 `devm_clk_get_optional`）；pinctrl（无 `pinctrl-mt6735` → `devm_pinctrl_get()` 失败/`-EPROBE_DEFER`，需先把驱动改成 pinctrl 可选 + `IS_ERR()` 判断，或补 pinctrl-mt6735）；`wmt_loader` 缺失时 `g_chip_type=INVALID` 且 `gpio_ctrl_info` 零初始化（userspace 调 PWR_ON/DETECT 会操作 GPIO0）；固件路径 `/vendor/firmware/` vs 原机 `/etc/firmware/`（改驱动或按原路径放 initramfs）。
+3. `CONFIG_MTK_GPS_EMI` 已先关（原机无 gps_emi、预留 1 MiB 冲突）。
+
+**P1**：`pinctrl-mt6735` + pinfunc（GPS LNA、UART1/2、MSDC3）；`mtk-sd` 的 MT6735 SoC 数据（只影响 MMC）；MT6328 regulator；固件与用户态（`wmt_loader`、`6620_launcher`、`WMT_SOC.cfg`、`WIFI_RAM_CODE_6735`、BT/GPS 用户态）进 initramfs。
+
+**P2**：WLAN cfg80211/nl80211 实机验证、BT SCO（btcvsd）/FM 音频、EMI MPU、WDT coredump。
+
+## 8. 下一步
+
+1. 继续 CI 编译适配直到 `v168-kernel` 构建通过（先 btif → common/gps → wlan gen2；错误按文件修或补 compat）。
+2. 合入 DTS 草案（`v168.dts` 末尾 include；必要时先删掉依赖 `pinctrl-mt6735` 的 pinctrl 属性，待驱动适配后再加回）。
+3. PMIC 最小方案：先给 `pmic_set_register_value/hwPowerOn/hwPowerDown` 写 stub（记录调用），确认 bootloader 是否留开 vcn18/vcn33；后续再上 pwrap+MT6328。
+4. initramfs 放固件 + `wmt_loader`/`6620_launcher`（或用主线自带的 firmware 加载路径改造）；串口验证 `/dev/stpwmt`、`/dev/wmtWifi`、`/dev/stpbt`、`/dev/stpgps` 创建与 probe 日志。
+5. 实机验证：`wmt_loader` → `6620_launcher` → `wpa_supplicant`（`-Dnl80211`）看到 `wlan0`；BT/GPS 用原机用户态测试。
