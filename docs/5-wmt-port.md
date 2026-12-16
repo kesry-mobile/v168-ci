@@ -145,16 +145,23 @@
 
 **P1**：`pinctrl-mt6735` + pinfunc（GPS LNA、UART1/2、MSDC3）；`mtk-sd` 的 MT6735 SoC 数据（只影响 MMC）；MT6328 regulator。
 
-**用户态替代方案（重要）**：原厂 `wmt_loader`/`6620_launcher` 是 Android bionic 程序（`PT_INTERP=/system/bin/linker`），在 musl initramfs 里不能执行；initramfs 里只放了固件（`/vendor/firmware`，内核 WMT/WLAN gen2 都按这个前缀读）和这两个程序作占位（`/system/bin`，elfcheck 跳过）。要让 WMT 真正跑起来，两条路：
-  1. **内核侧 fallback（推荐先做）**：让 `wmt_detect` 在无用户态时把 chip type 定为 SOC（MT6735）、chipid 读硬件；WMT core 直接按 `/vendor/firmware/ROMv2_lm_patch_1_0_hdr.bin`、`_1_1_hdr.bin` 加载 patch（原 `wmt_loader` 只是把这些名字通过 ioctl 传进来）。
-  2. 把 bionic 用户态搬进 initramfs（需要 `/system/bin/linker` + bionic libc 等一整套，几 MB，会挤爆 boot.img 16 MiB），不现实；或者把 `wmt_loader`/`6620_launcher` 用 musl 重写（工作量中等）。
+**用户态：Go 版 `wmtctl`（已实现，`v168-ci/wmt/`）**：原厂 `wmt_loader`/`6620_launcher` 是 Android bionic 程序（`PT_INTERP=/system/bin/linker`），在 musl initramfs 里不能执行。按 `artifacts/wmt/REPORT.md` 的逆向结果，用 Go 重写了它们调用的内核接口，编译成 arm64 静态二进制进 initramfs 的 `/sbin/wmtctl`（1,573,016 B）：
+
+   - `wmtctl loader`：`/dev/wmtdetect` 上 `GET_SOC_CHIP_ID`(0x80047703) → `SET_CHIP_ID`(0x40047701) → `MODULE_CLEANUP`(0x80047705) → `DO_MODULE_INIT`(0x80047704)。内核 `connectivity/Makefile` 已定义 `MTK_WCN_REMOVE_KERNEL_MODULE`，所以 `DO_MODULE_INIT` 会真正执行 `do_connectivity_driver_init()`：置 chip_type=SOC 并初始化 WMT/BT/GPS/WLAN 驱动。chipid 归一化：0x0321/0x0335/0x0337→0x6735、0x0326→0x6755、0x0279→0x6797。
+   - `wmtctl launcher`：`/dev/stpwmt` 上 `SET_PATCH_NAME(空)`(0x4008a004) + `SET_STP_MODE(0x23=BTIF+FM_COMM)`(0x4004a005) + `SET_LAUNCHER_KILL(0)`(0x4004a00d)，然后 poll/read 命令串。`srh_patch` 时扫描 `-p` 目录（默认 `/vendor/firmware`）里的 `ROMv2_lm_patch*`：offset 0x18 的 byte0 高半字节=patch 总数、低半字节=下载序号，后 3 字节进 `WMT_PATCH_INFO.addRess`（byte0 清零），用 `SET_PATCH_NUM`(0x4004a00e) + `SET_PATCH_INFO`(0x4008a00f) 交给内核，回 `ok`；**固件字节由内核自己 `filp_open` 读并经 STP 下发**。`open_stp`/`close_stp`/`rst_stp`/`baud_*` 直接回 `ok`。
+   - `wmtctl wifi on|off`：`/dev/wmtWifi` 写 `'1'`/`'0'`（内核 `mtk_wcn_wmt_func_on/off(WMTDRV_TYPE_WIFI)`）。
+   - `initfs/init`：`/dev/wmtdetect` 存在时后台执行 `wmtctl all`，日志在 `/tmp/wmt.log`。
+   - **ioctl 号按 64 位内核算**（`char*`=8）：`SET_PATCH_NAME=0x4008a004`、`SET_PATCH_INFO=0x4008a00f`（原厂 32 位用户态是 `0x4004a004`/`0x4004a00f`）。
+   - 待做：`wmtctl wifi on` 之后拉起 `wpa_supplicant`（musl 用户空间阶段）；BT/GPS 由 BlueZ `bluetoothd`、`mnld` 打开 `/dev/stpbt`、`/dev/stpgps`；`0x8004a01c`（nr=28，原机内核特有）语义未确认，暂不调用。
 
 **P2**：WLAN cfg80211/nl80211 实机验证、BT SCO（btcvsd）/FM 音频、EMI MPU、WDT coredump。
 
 ## 8. 下一步
 
-1. 继续 CI 编译适配直到 `v168-kernel` 构建通过（先 btif → common/gps → wlan gen2；错误按文件修或补 compat）。
-2. 合入 DTS 草案（`v168.dts` 末尾 include；必要时先删掉依赖 `pinctrl-mt6735` 的 pinctrl 属性，待驱动适配后再加回）。
-3. PMIC 最小方案：先给 `pmic_set_register_value/hwPowerOn/hwPowerDown` 写 stub（记录调用），确认 bootloader 是否留开 vcn18/vcn33；后续再上 pwrap+MT6328。
-4. initramfs 放固件 + `wmt_loader`/`6620_launcher`（或用主线自带的 firmware 加载路径改造）；串口验证 `/dev/stpwmt`、`/dev/wmtWifi`、`/dev/stpbt`、`/dev/stpgps` 创建与 probe 日志。
-5. 实机验证：`wmt_loader` → `6620_launcher` → `wpa_supplicant`（`-Dnl80211`）看到 `wlan0`；BT/GPS 用原机用户态测试。
+1. ~~CI 编译适配~~（已完成：run `49765937534`）。
+2. ~~DTS 合入~~（已完成：kernel `44fc09c19`，`v168.dtb` 11,858 B）。
+3. ~~initramfs 固件~~（已完成：`/vendor/firmware` 14 个文件）。
+4. ~~用户态~~（已完成：Go 版 `wmtctl`，run `49774989404`）。
+5. **实机验证**：刷 `lk_64.bin` + 新 `boot.img`，串口看 `[wmtctl] loader 完成`、`launcher 就绪`、`/dev/stpwmt`/`/dev/wmtWifi`/`/dev/stpbt`/`/dev/stpgps` 是否创建、`/tmp/wmt.log` 有无 `srh_patch`。
+6. **WLAN 起网**：`wmtctl wifi on` 后看 `wlan0` 是否出现；随后接入 `wpa_supplicant`（musl 用户空间，P3）。
+7. **PMIC 确认**：按 `WMT-PMIC(stub)` 日志对照原机 LDO 上电序列，确认 bootloader 是否留开 vcn18/vcn33；必要时补 pwrap+MT6328。
