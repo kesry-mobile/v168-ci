@@ -71,7 +71,7 @@ mkbootimg --base 0x40000000 \
           --cmdline "bootopt=64S3,32N2,64N2 <原有 cmdline 其余部分>"
 ```
 
-验证方式：`fastboot boot boot64.img`（不刷写、失败可断电回滚）；有串口则直接看 LK 与内核日志。若 LK 打印 `[LK]jump to K64 0x40080000` 即证明本机 LK 支持；若没有任何输出或直接重启，则怀疑是 broken LK。
+验证方式：`fastboot boot boot64.img`（不刷写、失败可断电回滚）；有串口则直接看 LK 与内核日志。若 LK 的 fastboot 不支持 `boot` 命令，则退回“刷 boot 分区”的方式，保留 `android/boot.img` 作回滚镜像。若 LK 打印 `[LK]jump to K64 0x40080000` 即证明本机 LK 支持；若没有任何输出或直接重启，则怀疑是 broken LK。
 
 **路径 B：bootshim（路径 A 失败的兜底）**
 
