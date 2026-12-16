@@ -52,6 +52,10 @@ on:
         description: "可选：覆盖 LK 的 CUSTOM_LK_LCM（V168 原厂面板是 NT35521，留空=用工程自带 r63417）"
         required: false
         default: ""
+      lk_membase:
+        description: "LK 链接基址（实机证据：V168 原机 LK 链接在 0x4FF00000，通用工程默认 0x41E00000 会被 preloader 跳飞）"
+        required: false
+        default: "0x4FF00000"
       release_tag:
         description: "可选：填 tag 名则把产物发到这个 GitHub Release（空=不发）"
         required: false
@@ -84,6 +88,7 @@ jobs:
       FORCE_K64: ${{ inputs.force_k64 == true }}
       DUAL_MODE: ${{ inputs.dual_mode == true }}
       LK_LCM: ${{ inputs.lk_lcm }}
+      LK_MEMBASE: ${{ inputs.lk_membase || '0x4FF00000' }}
       # DrvGen/old dct 对 locale 敏感（首次 CI 报过 “incorrectly encoded content”），
       # 统一成 UTF-8，避免 runner 默认 C locale 影响工具解析/输出。
       LANG: C.UTF-8
@@ -310,6 +315,10 @@ jobs:
           set -euo pipefail
           cd "$LK_SRC/$LK_SUBDIR"
           make_args=(TOOLCHAIN_PREFIX="$TOOLCHAIN_PREFIX" -j"$(nproc)")
+          if [ -n "${LK_MEMBASE}" ]; then
+            make_args+=("MEMBASE=${LK_MEMBASE}")
+            echo "MEMBASE=${LK_MEMBASE}（覆盖 target rules.mk 里通用工程的 0x41E00000）"
+          fi
           if [ "${FORCE_K64}" = "true" ]; then
             make_args+=(V168_FORCE_K64=1)
             echo "V168_FORCE_K64=1（不依赖 boot.img 的 bootopt 第三段）"
@@ -355,6 +364,27 @@ jobs:
           grep -a -q "jump to K64" "$out" || {
             echo "::warning::镜像里没找到 '[LK]jump to K64' 字符串（K64 分支可能被裁掉）"; }
 
+          # [V168] 链接基址断言：镜像里 "incomplete bootimage" 字符串会被代码用
+          # 0x<MEMBASE+off> 的指针引用；用它反推实际链接基址，防止又被 preloader 跳飞。
+          python3 - "$out" "$LK_MEMBASE" <<'PY'
+          import struct, sys
+          img = open(sys.argv[1], "rb").read()
+          body = img[512:]
+          want = int(sys.argv[2], 16)
+          # 用 "incomplete bootimage" 字符串（已确认在 stock LK 里是 literal 引用）在镜像内的偏移 + 期望基址，反查 literal
+          s = b"incomplete bootimage\x00"
+          off = body.find(s)
+          if off < 0:
+              print("::warning::找不到用于校验基址的字符串，跳过"); sys.exit(0)
+          target = want + off
+          lit = struct.pack("<I", target)
+          found = lit in body
+          print(f"link-base check: string@{off:#x} expect ptr {target:#x} literal_found={found}")
+          if not found:
+              print(f"::error::镜像里没有指向 {target:#x} 的指针：MEMBASE 覆盖没生效？")
+              sys.exit(1)
+          PY
+
           ( cd "$GITHUB_WORKSPACE/out" && sha256sum lk_64.bin | tee lk_64.bin.sha256 )
 
           {
@@ -368,6 +398,7 @@ jobs:
             echo "force_k64           : ${FORCE_K64}"
             echo "dual_mode           : ${DUAL_MODE}"
             echo "lk_lcm              : ${LK_LCM:-<project default>}"
+            echo "lk_membase          : ${LK_MEMBASE:-<project default>}"
             echo "toolchain           : $(arm-linux-gnueabi-gcc --version | head -1)"
             echo "binutils            : $(arm-linux-gnueabi-ld.bfd --version | head -1)"
             echo "dct_new_tool        : $(file -b scripts/dct/DrvGen 2>/dev/null | cut -c1-80)"
