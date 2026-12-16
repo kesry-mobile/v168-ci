@@ -79,15 +79,16 @@ bootopt=64S3,32N2,64N2
 | 方式 | 状态 |
 | --- | --- |
 | `fastboot boot`（临时启动、不写分区） | **不可用** |
-| `fastboot flash boot`（写 boot 分区，可回滚） | 未确认（`lk.img` 含 `=> FASTBOOT mode...`，说明 LK 有 fastboot 模式） |
+| `fastboot flash boot`（写 boot 分区，可回滚） | **可用**（用户确认）→ 新内核实验走这条 |
+| `fastboot flash lk`（刷自编译 LK） | 待确认（fastboot 可用、lk 分区存在；刷 LK 属高风险，需回滚原 `android/lk.img`） |
 | MTK 下载模式 + SP Flash Tool | 需 preloader，`android/` 未备份 preloader，暂不采用 |
 | 走原 Android 系统刷写 | 原系统已崩坏，不可依赖 |
 
 ## 6. 风险与待验证
 
 - **本机 LK 响应第三段？** 已实机验证：不响应（broken bootloader），因此直改 bootopt 的路线被放弃。
-- **刷写与回滚通路**：`fastboot boot` 不可用、原 Android 系统已崩坏，是否能用 `fastboot flash boot` 未确认；preloader 未备份，禁用 MTK 全盘下载模式。**bootshim 方案落地前必须先解决“怎么把自制 boot.img 写进去并回滚”**。
-- **bootshim 参数**：社区实现的 `0x40004000`/`0x40008000` 是两个样例设备的布局，V168 的 `kernel_addr=0x40008000`，AArch64 目标地址与 shim 长度都要重新算；需要交叉验证内存布局（`0x43000000` 起是 ATF 保留区，不能踩）。
+- **刷写与回滚通路**：`fastboot boot` 不可用、原 Android 系统已崩坏；`fastboot flash boot` 已确认可用（回滚用原 `android/boot.img`）。刷 LK 仍是高风险动作（刷坏后可能只能靠 MTK 下载模式/测试点，preloader 未备份），需先做好回滚预案。
+- **bootshim 参数**：社区 bootshim 的默认值 `0x40004000`/`0x40008000` 只是它自己样例设备的布局，V168 的 `kernel_addr=0x40008000`，AArch64 目标地址与 shim 长度都要重新算；需要交叉验证内存布局（`0x43000000` 起是 ATF 保留区，不能踩）。
 - **主线设备树**：主线（`torvalds/linux`）当前**没有** mt6737 / mt6735 的 dts（`arch/arm*/boot/dts/mediatek` 均无），需自建 dtsi 或基于 `mt6735-mainline` 的树移植；社区树已有 mt6735，mt6737 需补差异（原机 dts 见 `artifacts/boot/dtb/dtb0.dts`，可作适配起点）。
 - **64 位下的固件生态**：本机 Android 6 是 32 位用户态，TEE/VPL/modem 固件在 64 位内核下是否正常未知；DRM/LCM/充电等驱动适配量不小。
 - **回滚**：只动 `boot` 分区、不动 `lk`/`tee`；每次实验前保留 `android/boot.img`（原镜像），并确认可刷回。
