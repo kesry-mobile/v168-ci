@@ -8,7 +8,7 @@
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
 | 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
-| 下一步 | ① 实机验证：`fastboot boot boot.img` 试 64 位（`fastboot boot` 已确认可用）；刷双启动 LK 后同一份 LK 兼容 32/64 ② 屏不亮：LCM 不匹配（V168 原厂 NT35521，重建 LK 用 r63417），用 `lk_lcm` 逐个试 ③ `wmtctl` 日志/设备节点 ④ `WMT-PMIC(stub)` 对照原机 LDO ⑤ 外设驱动 |
+| 下一步 | ① 刷双启动 `lk_64.bin`（lk run 49829558153，sha256 `908b0dfc…`），用 `fastboot boot` 分别试原厂 32 位 `boot.img` 与 arm64 `boot.img` ② 屏不亮：LCM 不匹配（V168 原厂 NT35521，重建 LK 用 r63417），用 workflow 的 `lk_lcm` 逐个试 ③ `wmtctl` 日志/设备节点 ④ `WMT-PMIC(stub)` 对照原机 LDO ⑤ 外设驱动 |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
 ## 进度记录

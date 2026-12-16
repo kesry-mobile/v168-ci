@@ -32,6 +32,9 @@
 > - CI #4（run 49732477873，commit 71506ca）：**构建成功**，产物 `lk_64.bin` 327,344 B
 >   （sha256 `08534036…d995`），含 `[LK]jump to K64` / `[V168]` 标记，不再含
 >   `64 bit kernel can't boot`；实机刷入后**没有 logo**，但 fastboot 仍可用（见 §6）。
+> - 2026-12-17 **双启动版构建成功**（lk run `49829558153`，commit `300b584`）：`lk_64.bin`
+>   327,680 B，sha256 `908b0dfc026aa96a791c5ffcbc16db9dbd6b0e77189991b58867cf35d518e299`；
+>   build-info `dual_mode: true`。
 > - 2026-12-17 新增双启动支持（`dual-mode.py`，workflow 输入 `dual_mode` 默认开）：
 >   LK 按内核镜像前几个字节判断 32/64 位（gzip/arm64 Image → 64 位；ARM zImage → 32 位），
 >   同一份 LK 既能启动原厂 32 位 `boot.img`，也能启动/`fastboot boot` 我们的 arm64 `boot.img`。
