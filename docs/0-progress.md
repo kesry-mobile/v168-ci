@@ -7,8 +7,8 @@
 | 项 | 内容 |
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
-| 刚完成 | ① boot.img 拆包分析（header / dtb / dts / 压缩方式 / ramdisk）② LK 引导能力结论修正为「不能引导 64 位（实机已验证）」 |
-| 下一步 | ① kernel 仓库初始化 `v168-7.3.9` ② 按社区 bootshim 方案处理 LK ③ 解决刷写/回滚通路 |
+| 刚完成 | ① boot.img 拆包分析（header / dtb / dts / 压缩方式 / ramdisk）② LK 引导能力结论修正为「不能引导 64 位（实机已验证）」③ kernel 仓库初始化：`v168-7.3.9` 上游源码基线已推送 |
+| 下一步 | ① 定 32/64 位路线 ② 按社区 bootshim 方案处理 LK ③ 解决刷写/回滚通路 |
 | 阻塞项 | `fastboot boot` 不可用、原 Android 系统已崩坏 → 验证/回滚渠道待解决（见 1 号文档 §5、§6） |
 
 ## 进度记录
@@ -17,6 +17,7 @@
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-16 | 探查 LK 是否可以引导 64 位内核 | **已实机验证：不能** | 本机 LK 属社区 “broken bootloader”，不响应 `bootopt` 第三段；直改 bootopt 路线放弃，转社区 bootshim。另：`fastboot boot` 不可用、原 Android 系统已崩坏。详见 [1-lk-boot-64bit.md](1-lk-boot-64bit.md) |
 | 2 | 2026-12-16 | 拆包 `android/boot.img`：Android 头、dtb 提取与反编译、内核压缩方式、ramdisk | 已完成 | boot image v0 / 页 2048 / 内核 32 位 zImage(gzip) 3.18.19 / 追加 dtb 69560 字节（model `MT6735`）/ ramdisk 含 fstab。产物在 `artifacts/boot/`，详见 [2-bootimg-analysis.md](2-bootimg-analysis.md) |
+| 3 | 2026-12-16 | kernel 仓库初始化：`v168-7.3.9` 分支（上游 Linux 7.3.9 源码首次上传） | 已完成 | 分支 `b2f9b55`，96,107 个文件；整树单次推送 pack 约 296 MB，经 gh-proxy 被 `413`，改按 ~250 MB 原始字节拆 7 个提交分批推送，最终树与上游一致（工具：`tools/split-push.py`） |
 
 > 状态口径：**证据级** = 本机镜像 + 同平台源码 + 同类设备实证齐全，但尚未在本机实机跑通；**已验证** = 本机实测结论。
 

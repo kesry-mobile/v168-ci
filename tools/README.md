@@ -19,6 +19,7 @@
 | `bootopt-get.sh` | 读取/校验 boot image cmdline 中的 `bootopt` 三段与 kernel_addr 对齐 | 待写（对齐检查已在 `bootimg.py unpack` 的 `bootopt_detail` 中） |
 | `lk-info.sh` | 解析 `lk.img` 头部与关键字符串，判定平台与是否含 K64 分支 | 待写 |
 | `partition-check.sh` | 校验 `android/` 备份的完整性与分区大小 | 待写 |
+| `split-push.py` | 大提交（如整棵内核源码）拆分成分批提交并逐批推送，绕开代理对大 pack 的 413 | ✅ 已完成，`v168-7.3.9` 即由它分批推送 |
 
 ## 用法示例
 
