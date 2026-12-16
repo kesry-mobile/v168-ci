@@ -1,0 +1,75 @@
+# 3 · 64 位启动链路（当前方案）
+
+- 日期：2026-12-16
+- 状态：**内核侧产物已由 CI 实跑验证**（run 49727866659：Image.gz 13.65 MB / v168.dtb 9,800 B / initramfs 1.82 MB / boot.img 15.48 MB），LK 侧产物待出；实机验证未开始
+- 相关：[1-lk-boot-64bit.md](1-lk-boot-64bit.md)（LK 实测与机制）、[2-bootimg-analysis.md](2-bootimg-analysis.md)（原机 boot.img）、`lk/README.md`、`initfs/README.md`
+
+## 1. 链路总览
+
+```
+preloader（stock，未动）
+   └─ lk_64.bin（重建的 LK，AArch32；本补丁让它解析 bootopt 第三段并在 kernel_addr 未对齐时重定位）
+        └─ SMC 0x82000200（MTK_SIP_KERNEL_BOOT_AARCH32）→ ATF BL31（AArch64，stock，未动）
+             └─ arm64 Linux（入口 0x40080000，EL2；Image.gz + 追加 dtb）
+                  └─ initramfs（rescue initfs：busybox + parted + USB CDC-ACM 串口 + reboot）
+```
+
+关键改动只有两处：**boot.img 按 64 位布局重新打包**、**LK 换成打过补丁的 lk_64.bin**；preloader 与 ATF/TEE 一律不动（刷坏风险最高）。
+
+## 2. 产物与来源
+
+| 产物 | 产出工作流 | 内容 / 参数 | 刷写目标 |
+| --- | --- | --- | --- |
+| `Image.gz` | `.github/workflows/kernel.yml` | 7.3.9 arm64 + `v168_defconfig` + `v168.dts`（dtb 单独出，打包时追加） | — |
+| `initramfs.cpio.gz` | 同上 | Alpine 静态 busybox + parted（sha256 钉死）、USB CDC-ACM、reboot/poweroff | — |
+| `boot.img` | 同上 | `Image.gz-dtb` + initramfs；`kernel_addr=0x40080000`、`ramdisk=0x44000000`、`tags=0x4e000000`、page 2048、cmdline `bootopt=64S3,32N2,64N2` | `boot` |
+| `lk_64.bin` | `.github/workflows/lk.yml` | 基于 SoCXin/MT6737 LK（pin commit）打 3 个补丁后重建，MTK 512 B 头，预计 306–330 KiB | `lk` |
+
+CI 产物名：`v168-kernel`（含 Image.gz / v168.dtb / initramfs.cpio.gz / boot.img / SHA256SUMS / build-info.txt）、`lk_64.bin`（含 sha256、build-info、build.log）。
+
+首次实跑结果（v168-ci run `49727866659`，commit `fcd77fa`）：构建成功，`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`Image.gz-dtb` 13,661,729 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（boot 分区 16 MiB 内，余量仅约 1.2 MB）。下载 artifact 复核：boot.img 头 `kernel_addr=0x40080000`、`bootopt=64S3,32N2,64N2`、追加 dtb 9,800 B；initramfs 167 条目含 `/init`、`busybox`、`parted`、musl 加载器。
+
+## 3. LK 补丁要解决的问题（为什么原先"64 位不可用"）
+
+1. `platform_parse_bootopt()` 用固定偏移 `0x12` 取第三段，bootopt 段长度变化时静默失效 → 改为按逗号解析。
+2. `boot_linux_fdt()` 在 64 位路径要求 `kernel_addr & 0x7FFFF == 0`，否则打印 `64 bit kernel can't boot ...` 并 `while(1)` —— 原机 `boot.img` 是 `0x40008000`（32 位布局），所以"只改 bootopt"必然挂死，表现就像 LK 不支持 64 位 → 补丁改为把解压/入口地址上移到 `0x40080000` 并继续。
+3. 可选 `V168_FORCE_K64=1` 构建开关（boot.img cmdline 改不动时的 bring-up 手段）。
+
+> 这三点说明：此前"LK 不响应第三段"的实机结论很可能是上述对齐 trap 造成的假阴性——`lk_64.bin` 正好验证这个假设。
+
+## 4. 刷写与回滚（`fastboot flash boot` 已确认可用）
+
+```bash
+# 0) 备份当前 lk/boot（已有 android/lk.img、android/boot.img）
+sha256sum android/lk.img android/boot.img
+
+# 1) 先刷 LK（高风险：preloader/TEE 不动，但 LK 刷坏可能只能靠 MTK 下载模式）
+fastboot flash lk   lk_64.bin
+# 2) 再刷 boot
+fastboot flash boot boot.img
+fastboot reboot
+```
+
+回滚：
+
+```bash
+fastboot flash lk   android/lk.img
+fastboot flash boot android/boot.img
+```
+
+## 5. 串口验证点
+
+- LK 阶段（UART0，921600n8）：出现 `[V168] bootopt kernel field: AArch64` / `[LK]jump to K64` / `jump to linux kernel 64Bit`；
+- 内核阶段：`Booting Linux on physical CPU ...`、`Linux version 7.3.9 ...`（arm64）；
+- initramfs：`V168 rescue initfs`、USB 串口枚举（CDC-ACM，`/dev/ttyGS0`）、`parted -l` 可用、`reboot` 生效。
+
+## 6. 未解风险
+
+- **secure boot**：若 preloader/ATF 强制校验 LK 签名，未签名的 `lk_64.bin` 会拒绝启动（现象：刷完停在 preloader 或直接进 fastboot）。需要确认 seccfg 未锁。
+- **ATF 对 `MTK_SIP_KERNEL_BOOT_AARCH32` 的支持**：本机 `tee1.img` 有 AArch64 代码与 `bl31_plat_get_next_kernel64_ep_info`，但未反汇编确认 SMC 处理；不支持会停在 `Do nothing now! wait for SMC done`。
+- **内核驱动覆盖**：`v168_defconfig` 体积大、mtk-sd/pinctrl/显示等驱动缺 mt6735 数据，首版预期只能跑到串口 + initramfs，外设后续补。
+- **dtb**：`v168.dts` 基于社区 mt6735 dtsi，dtbs_check 会有未定义 compatible 的 warning，属预期。
+
+## 7. 失败时的备选：bootshim
+
+若 `lk_64.bin` 因签名/ATF 原因不可用，退回社区 bootshim：boot.img 的 kernel 段 = shim + arm64 程序，由 shim 自己发 SMC。见 `docs/1-lk-boot-64bit.md` §5 路径 B。

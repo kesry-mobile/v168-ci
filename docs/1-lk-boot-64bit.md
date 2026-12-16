@@ -63,14 +63,23 @@ bootopt=64S3,32N2,64N2
 
 **已排除：直改 bootopt 走 64 位。** 实机试验中改第三段后 LK 仍未切到 AArch64（社区对 MT6737T 的 Samsung Grand Prime+ 有同样记录）；当时是否同时把 `kernel_addr` 调到 `0x40080000` 没留档，复测时需三者同时满足（见文档开头）。
 
-**路径 A（主路线）：bootshim + 社区 mainline 内核**
+**路径 A（主路线）：重建 LK（lk_64.bin）+ arm64 内核**
+
+不用 bootshim，直接修 LK 的两处问题后重新编译（补丁见 `lk/patches/`，构建见 `.github/workflows/lk.yml`）：
+
+1. `platform_parse_bootopt()` 固定偏移 `0x12` 改为按逗号解析第三段；
+2. 64 位路径遇到 `kernel_addr` 非 512 KiB 对齐时，不再 `while(1)` 死循环，而是把解压/入口地址上移到 `0x40080000`。
+
+原机 `boot.img` 的 `kernel_addr=0x40008000` 恰好会撞上第 2 个 trap —— 这很可能就是当年"改 bootopt 后 64 位不起来"的真因（假阴性）。`lk_64.bin` 用于验证这个假设；链路与刷写顺序见 [3-64bit-chain.md](3-64bit-chain.md)。
+
+**路径 B（备选）：bootshim + 社区 mainline 内核**
 
 社区 bootshim 是一小段 AArch32 代码，放在 boot.img 的 kernel 位置：它自己发 `MTK_SIP_KERNEL_BOOT_AARCH32` SMC，让 CPU 切到 AArch64 后跳到附加在它后面的程序（arm64 内核或 U-Boot）。
 
 - 参考实现：[mt6735-mainline/bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)。`main.S` 只有一条 SMC；`SConstruct` 里的默认值 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000` 是社区默认布局，**需按 V168 的 boot.img 布局改写**（本机 kernel_addr = `0x40008000`，AArch64 目标地址要另选，避开 LK 期望区）。
 - 若镜像超过 boot 分区容量（分区 16 MiB，原镜像有效段 7688192 字节（约 7.3 MiB），有余量但 arm64 内核可能更大），则 shim 后接 U-Boot，由 U-Boot 从存储加载内核 —— 与 mt6735-mainline 相同。
 
-**路径 B：32 位主线（保底）**
+**路径 C（保底）：32 位主线**
 
 保持 `bootopt=...,32N2` 与 `kernel_addr=0x40008000`，编译 armv7 内核。代价：社区 mt6735-mainline 只做 arm64，armv7 侧几乎没有可复用的 dts/驱动。
 
@@ -80,7 +89,7 @@ bootopt=64S3,32N2,64N2
 | --- | --- |
 | `fastboot boot`（临时启动、不写分区） | **不可用** |
 | `fastboot flash boot`（写 boot 分区，可回滚） | **可用**（用户确认）→ 新内核实验走这条 |
-| `fastboot flash lk`（刷自编译 LK） | 待确认（fastboot 可用、lk 分区存在；刷 LK 属高风险，需回滚原 `android/lk.img`） |
+| `fastboot flash lk`（刷自编译 LK） | 未实测（fastboot 已可用，lk 分区存在；高×风险，回滚用 `android/lk.img`） |
 | MTK 下载模式 + SP Flash Tool | 需 preloader，`android/` 未备份 preloader，暂不采用 |
 | 走原 Android 系统刷写 | 原系统已崩坏，不可依赖 |
 
