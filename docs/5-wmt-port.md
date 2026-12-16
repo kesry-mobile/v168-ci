@@ -87,7 +87,7 @@
 | 49752875928 | `eefed31ca` | fail | 2 错：`stp_uart_ldisc` 局部 static 不可见 → 提到文件作用域；`<stddef.h>` → compat |
 | 49753515519 | `8a917e03a` | fail | 4 错：`mmc_card_removed` 主线只在 mmc core 内部 → compat 展开；gen2 用 `IEEE80211_BAND_*`，主线已改 `NL80211_BAND_*` → compat 别名 |
 | 49754234195 | `b58f6f70c` | fail | 4 错：`stp_sdio.c` 的 `file_operations` 不能传给 `proc_create` → 改 `proc_ops`；`sched_clock` 缺 `linux/sched/clock.h` → compat include |
-| 最新 | `29bc24b6f` | 见 `docs/0-progress.md` 第 9 条 | 继续迭代；错误数已从 18 → 15 → 11 → 4 → 4 → 2，接近连通 |
+| 49754966197 | `29bc24b6f` | fail | 24 错，**进入 WLAN cfg80211 层**：`gl_init.c` 的 `cfg80211_ops` 回调签名与 3.18 不一致（`change_station`/`add_station`/`del_station`/`mgmt_tx`/`sched_scan`/`scan_done`/`set_wiphy_params`/`set_monitor_channel` 等）、`mgmt_frame_register` 已移除、`WIPHY_FLAG_SUPPORTS_SCHED_SCAN` 已移除、`cfg80211_sched_scan_stopped` 多一个参数、`cfg80211_scan_done` 参数变化；`stp_dbg.c` 旧 genl API（`GENL_ID_GENERATE`/`genl_register_family_with_ops`）；`wmt_dbg.c` `proc_create` 用 `file_operations`；`version.h` 一处宏用法。**下一步重点 = gl_init.c/gl_cfg80211.c/gl_p2p_cfg80211.c 的 cfg80211 适配** |
 
 > 经验：① 主线 7.3.9 相对 3.18 的 API 变化点：`timeval/do_gettimeofday`、`class_create`、`set_fs`、`dma_zalloc_coherent`、`strncpy`、`from_timer`、`del_timer*`、`show_stack`、`tty_ldisc_ops`、`proc_create`、`of_get_named_gpio`、`wakeup_source_init`、`sched_clock`、`IEEE80211_BAND_*`、`mmc_card_removed`；② vendor Makefile 依赖的旧 kconfig 行为（auto.conf 带引号的字符串）在主线不存在，`filter "CONSYS_%"` 必须去引号；③ 每次改 defconfig 会换 ccache key（全量重编 ~8 分钟），只改源码时命中缓存（~1–2 分钟/轮）。
 
