@@ -6,6 +6,18 @@
 - 因此不再尝试直改 bootopt，改走**重建 LK**（后改为「按内核镜像类型自适应 32/64 位」，见 `lk/README.md`）。(2026-12-17 修正：**`fastboot boot` 实际可用**，之前的「不可用」结论作废；原 Android 系统仍是崩坏状态。)
 - 第 2、3 节的机制与证据予以保留，用于解释“为什么理论上可行、实机却不行”，以及 bootshim 依赖哪些前提。
 
+## 0. 2026-12-17 实机补充（重建 LK 路线暂停）
+
+- 用 `SoCXin/MT6737` 通用工程重建的 `lk_64.bin`（含双启动补丁）实机刷入后**反复重启、无 logo**，
+  已用 SP Flash Tool 深刷回原机 `android/lk.img` 恢复。判断为重建 LK 与 V168 板级
+  （bootarg/DRAM/PMIC/DCT/preloader 兼容性）不匹配，不是 LCM 问题。
+- 新验证思路：**原机 LK + 64 位布局 boot.img**。原机 LK 的 bootopt 固定偏移解析对
+  `bootopt=64S3,32N2,64N2` 恰好命中（`0x12` 落在 `64N2` 的 `'6'`），且我们的
+  `kernel_addr=0x40080000` 满足 512 KiB 对齐 → 原机 LK 的 `while(1)` 陷阱不会触发，
+  理论上可以直接启动 arm64 内核（走 flash boot，不走 `fastboot boot`）。
+- 因此优先级改为：先 `fastboot flash boot boot.img` 用原机 LK 验证 64 位；重建 LK 仅作为
+  原机 LK 确实不行时的备选（需要更接近 V168 的 LK 源码或二进制 patch）。
+
 ## 1. 引导链与本机镜像证据
 
 本机备份在 `android/`：`lk.img`（引导器）、`tee1/tee2.img`（ATF/TEE）、`boot.img`（Android boot image v0）。

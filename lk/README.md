@@ -42,6 +42,29 @@
 
 ---
 
+## 0.2 实机结果：重建 LK 会反复重启（2026-12-17，重要）
+
+实机刷入 `lk_64.bin`（含双启动版）后**没有 logo、反复重启**，已用 SP Flash Tool 深刷
+`android/lk.img` 恢复原机 LK。结论：用 `SoCXin/MT6737`（通用参考板工程 `bd6737t_65_b_m0`）
+重建的 LK 与 V168 实机**不兼容**，问题不在 LCM（LCM 只影响显示），而在更早的板级初始化
+（bootarg/DRAM/PMIC/DCT 或 preloader 兼容性），表现就是启动即复位。**重建 LK 路线暂停**。
+
+新思路（风险最低，先验证）：**用原机 LK + 正确布局的 64 位 boot.img**。
+原机 LK 里本来有完整 K64 路径（`[LK]jump to K64`、`decompress kernel image...`），
+之前"64 位不工作"很可能是因为 boot.img 还是 32 位布局（`kernel_addr=0x40008000`）撞上
+`while(1)` 对齐检查。而我们现在的 boot.img 是：
+
+- `kernel_addr=0x40080000`（512 KiB 对齐 → 对齐检查直接通过）；
+- cmdline `bootopt=64S3,32N2,64N2` —— 原机 LK 的固定偏移解析在 `bootopt=` 后 `0x12`
+  处正好是 `"64N2"` 的 `'6'`（`bootopt=64S3,32N2,` 共 18 字符），`strncmp(...,"64",2)` 命中。
+
+所以**原机 LK 很可能可以直接启动我们的 arm64 boot.img**（正常 flash boot 路径）。
+验证方式：恢复原机 LK 后 `fastboot flash boot boot.img` → 重启，看 logo/串口/USB ACM。
+
+注意：原机 LK 的 `fastboot boot` 对 64 位镜像不可靠（`cmd_boot()` 不设置全局
+`g_boot_hdr`，64 位分支会解引用 NULL），64 位测试请走 **flash boot 正常启动**；
+`fastboot boot` 只建议用来验证 32 位原厂镜像。
+
 ## 0. 双启动（32/64 自适应，2026-12-17）
 
 原厂 LK 只看 `bootopt` 第三段（`64S3,32N2,64N2` 的 `64N2`）决定 32/64 位；V168 原厂

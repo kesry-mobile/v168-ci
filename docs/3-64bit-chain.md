@@ -47,8 +47,12 @@ LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64
 > 因此 64 位内核可以先 `fastboot boot boot.img` 在内存里试跑，不必刷 boot 分区；
 > 刷 LK 仍然只能 `fastboot flash lk`。LK 已改为**双启动自适应**（按内核镜像类型选 32/64 位，
 > 见 `lk/README.md` §0），同一份 `lk_64.bin` 既能起原厂 32 位 boot.img，也能起 arm64 的。
-> 注意：重建 LK 用的是通用工程，LCM 与 V168 的 NT35521 面板不匹配，**刷入后没有 logo**
-> 但 fastboot 可用；用 workflow 的 `lk_lcm` 输入可以换 LCM 重建（逐个试）。
+> 更正（2026-12-17 实机）：重建 `lk_64.bin` 实机**反复重启**（不是仅 LCM 黑屏），已深刷回原机 LK。
+> 因此**优先用原机 LK + 正确布局的 boot.img**：原机 LK 的 bootopt 固定偏移解析对
+> `bootopt=64S3,32N2,64N2` 恰好命中（`bootopt=` 后 `0x12` 即 `64N2` 的 `'6'`），
+> 且 `kernel_addr=0x40080000` 满足 512 KiB 对齐，理论上可以走原机 LK 的 K64 路径。
+> 验证：`fastboot flash boot boot.img` 后正常重启（**不要用 `fastboot boot` 测 64 位**：
+> 原机 LK 的 `cmd_boot()` 不设置 `g_boot_hdr`，64 位分支会空指针）。
 
 ```bash
 # 0) 备份当前 lk/boot（已有 android/lk.img、android/boot.img）
