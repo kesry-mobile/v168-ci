@@ -15,6 +15,8 @@
 #     ramdisk 0x44000000、tags 0x4e000000），内核地址按 64 位布局改成 0x40080000。
 #
 # 本地不跑内核编译（见仓库约定）：本工作流只在 GitHub runner 上编译。
+# ccache：对象缓存按「分支 + defconfig 哈希」做 actions/cache（内容寻址，换提交仍可复用），
+# 参数对齐 kesry/edk2-mt6771 的 build.yml（CCACHE_COMPRESS/MAXSIZE/SLOPPINESS、全量构建日志 artifact）。
 
 name: kernel
 
@@ -84,8 +86,15 @@ jobs:
       - name: 安装构建依赖
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          # 参考 kesry/edk2-mt6771 的做法：runner 的区域 apt 镜像会限速，换成官方源；
+          # 加上超时/重试，避免一次网络抖动拖垮整个 job。
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 300 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 300 sudo apt-get install -y --no-install-recommends $APT_OPTS \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu ccache \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd
@@ -136,43 +145,64 @@ jobs:
       - name: 准备 ccache 环境
         run: |
           set -euo pipefail
+          # 参数对齐 kesry/edk2-mt6771：目录放 workspace 下（与 actions/cache 的 path 一致）、
+          # 开压缩（对象缓存可缩到 ~1/3），sloppiness 容忍 mtime 变化，避免无谓失效。
           # CCACHE_DIR 必须显式写进 GITHUB_ENV：workflow 的 env: 里写 ~ 不会展开。
           {
-            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
             echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPRESS=1"
             echo "CCACHE_COMPILERCHECK=content"
             echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,file_stat_matches"
             echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_HARDLINK=true"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
           } >> "$GITHUB_ENV"
-          mkdir -p "$HOME/.ccache"
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
 
-      # ccache key = OS + 内核分支 + 内核 commit（短 sha）+ defconfig 内容哈希。
-      # 内核 commit 一变 key 就变；restore-keys 按分支前缀回退，保证换提交也能命中旧缓存。
+      # ccache key = OS + 内核分支 + defconfig 内容哈希（不含内核 commit）。
+      # 参考 kesry/edk2-mt6771：ccache 是内容寻址的（对预处理后的源码 + 命令行做哈希），
+      # 换内核提交/改 dts 时旧对象仍然可复用，不该因为 commit 变了就丢掉整个对象缓存；
+      # restore-keys 再按分支前缀回退，defconfig 变了也能捞回旧对象做增量。
       - name: 恢复 ccache
+        id: ccache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
           restore-keys: |
-            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-
             ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
             ccache-${{ runner.os }}-
 
       - name: 构建内核（Image.gz + dtbs）
         run: |
           set -euo pipefail
+          set -o pipefail
           KBUILD="$GITHUB_WORKSPACE/kbuild"
+          LOG="$GITHUB_WORKSPACE/kernel-build.log"
           MAKE_ARGS=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache aarch64-linux-gnu-gcc")
           cd kernel
-          echo "== defconfig =="
-          make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
-          echo "== Image.gz + dtbs =="
-          make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz dtbs
-          echo "== ccache 统计 =="
-          ccache --show-stats
-          echo "内核版本：$(cat "$KBUILD/include/config/kernel.release")"
+          {
+            echo "== ccache 恢复结果（cache-hit=${{ steps.ccache.outputs.cache-hit }}）=="
+            echo "== defconfig =="
+            make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
+            echo "== Image.gz + dtbs =="
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz dtbs
+            echo "== ccache 统计 =="
+            ccache --show-stats
+            echo "内核版本：$(cat "$KBUILD/include/config/kernel.release")"
+          } 2>&1 | tee "$LOG"
+
+      # 参考 kesry/edk2-mt6771：job log 会被截断，失败时真正的编译错误常被淹没；
+      # 全量日志单独留 artifact，失败也能拿到。
+      - name: 上传内核构建日志
+        if: always() && steps.kernel.outputs.sha != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-log-${{ github.run_number }}
+          path: kernel-build.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: 构建 rescue initramfs
         run: |
@@ -286,7 +316,7 @@ jobs:
             echo "dtb=${{ steps.collect.outputs.dtb_name }}"
             echo "dtb_path=${{ steps.collect.outputs.dtb_path }}"
             echo "compiler=$(aarch64-linux-gnu-gcc --version | head -1)"
-            echo "ccache_key=ccache-${{ runner.os }}-${KERNEL_BRANCH}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}"
+            echo "ccache_key=ccache-${{ runner.os }}-${KERNEL_BRANCH}-${{ steps.kernel.outputs.defconfig_sha }}-v2"
             echo
             echo "# boot.img 参数（64 位布局，base 0x40000000）"
             echo "bootimg_kernel_addr=${KERNEL_ADDR}"
@@ -333,11 +363,11 @@ jobs:
           retention-days: 30
 
       - name: 保存 ccache
-        if: steps.kernel.outputs.sha != ''
+        if: always() && steps.kernel.outputs.sha != ''
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
 
       - name: 上传到 Release（可选，失败不阻塞）
         if: github.event_name == 'workflow_dispatch' && inputs.upload_release && steps.collect.outputs.has_dtb == 'true'
