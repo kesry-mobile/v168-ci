@@ -24,9 +24,24 @@
 ## 复现
 
 ```bash
+# 本机 python3 不在 PATH 时用 /workspace/default/.tools/python/bin/python3
 python3 tools/bootimg.py unpack android/boot.img out/boot --decompress
 python3 tools/dtb2dts.py out/boot/dtb/dtb0.dtb -o out/boot/dtb/dtb0.dts
 # 校验打包一致性（应与原 boot.img 前 7688192 字节完全相同）
 python3 tools/bootimg.py pack out/boot out/boot.repack.img
 cmp -n 7688192 out/boot.repack.img android/boot.img
+
+# ramdisk 文件清单与 fstab（cpio newc，先 gunzip 再逐条解析）
+python3 - <<'EOF'
+import gzip
+raw = gzip.decompress(open("out/boot/ramdisk.bin","rb").read()); off = 0
+while True:
+    h = lambda i: int(raw[off+6+8*i: off+6+8*(i+1)], 16)
+    size, namesize = h(6), h(11)
+    name = raw[off+110: off+110+namesize-1].decode("utf-8","replace")
+    data_off = (off + 110 + namesize + 3) & ~3
+    print(name)
+    if name == "TRAILER!!!": break
+    off = (data_off + size + 3) & ~3
+EOF
 ```

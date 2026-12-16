@@ -22,7 +22,7 @@ import zlib
 MAGIC = b"ANDROID!"
 FDT_MAGIC = b"\xd0\x0d\xfe\xed"
 
-HDR_FMT_V0 = "<8s10I16s512s8s1024s"
+HDR_FMT_V0 = "<8s10I16s512s32s1024s"
 
 
 def align(n, page):
@@ -232,7 +232,7 @@ def pack(indir, out_path, kernel_addr=None, bootopt=None):
     name = hdr["name"].encode()[:15].ljust(16, b"\0")
     cmdline_b = cmdline.encode()[:511].ljust(512, b"\0")
     extra = bytes.fromhex(hdr["extra_cmdline_hex"])[:1024].ljust(1024, b"\0")
-    img_id = bytes.fromhex(hdr["id"])[:8].ljust(8, b"\0")
+    img_id = bytes.fromhex(hdr["id"])[:32].ljust(32, b"\0")
 
     v0 = struct.pack(
         HDR_FMT_V0,

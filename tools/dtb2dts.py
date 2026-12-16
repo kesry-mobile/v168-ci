@@ -27,6 +27,8 @@ def is_string(value):
     if not value or not value.endswith(b"\0"):
         return False
     for part in value.split(b"\0")[:-1]:
+        if len(part) == 0:      # dtc 的 util_is_printable_string 要求每段非空
+            return False
         for b in part:
             if b not in (0x09, 0x0A, 0x0D) and (b < 0x20 or b > 0x7E):
                 return False

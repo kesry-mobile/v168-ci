@@ -24,13 +24,13 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流
 ```
 
-`docs/`、`tools/` 已建立（各带一份说明文件），`workflows/`、`.github/` 在对应内容落地时创建。
+`docs/`、`tools/`、`artifacts/` 已建立（各带一份说明文件），`workflows/`、`.github/` 在对应内容落地时创建。
 
 ## 文档约定
 
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
 - 每个专题文档写清：结论、证据（本机镜像 / 源码 / 社区链接 / 实测）、风险与待验证项。
-- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查）。
+- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）。
 
 ## 工具约定
 

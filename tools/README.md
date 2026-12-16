@@ -4,7 +4,7 @@
 
 ## 约定
 
-- 命名：`<对象>-<动作>.sh`，如 `boot-unpack.sh`、`boot-pack.sh`、`lk-info.sh`、`bootopt-get.sh`。
+- 命名：`<对象>-<动作>.sh` / `<对象><动作>.py`，如 `bootimg.py`、`dtb2dts.py`、`lk-info.sh`。Python 脚本用 argparse + 标准库，同样要有 `--help`。
 - 每个脚本：`#!/usr/bin/env bash` + `set -euo pipefail`、`--help` 说明用法、参数里传输入输出路径。
 - 不硬编码工作区绝对路径；不打印、不写入 token 等凭据；不擅自写分区设备。
 - 脚本头部注释写明：用途、依赖（`mkbootimg` / `unpackbootimg` / `dtc` 等）、用法示例、最后验证日期。
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `bootimg.py` | boot.img `info` / `unpack` / `pack`（v0/v1/v2 头、page 对齐、bootopt 解析、追加 dtb 提取、压缩识别、`--decompress` 解压内核） | ✅ 已完成，回环打包与原镜像字节一致 |
 | `dtb2dts.py` | dtb → dts 反编译（纯 Python，无 dtc 依赖） | ✅ 已完成，已用于 `artifacts/boot/dtb/dtb0.dts` |
-| `bootopt-get.sh` | 读取/校验 boot image cmdline 中的 `bootopt` 三段与 kernel_addr 对齐 | 待写（`bootimg.py info` 已覆盖） |
+| `bootopt-get.sh` | 读取/校验 boot image cmdline 中的 `bootopt` 三段与 kernel_addr 对齐 | 待写（对齐检查已在 `bootimg.py unpack` 的 `bootopt_detail` 中） |
 | `lk-info.sh` | 解析 `lk.img` 头部与关键字符串，判定平台与是否含 K64 分支 | 待写 |
 | `partition-check.sh` | 校验 `android/` 备份的完整性与分区大小 | 待写 |
 
@@ -29,7 +29,7 @@ python3 tools/bootimg.py info android/boot.img
 # 解包（--decompress 会额外解压内核并提取版本字符串）
 python3 tools/bootimg.py unpack android/boot.img out/boot --decompress
 
-# 重新打包（可改 kernel_addr / bootopt，用于 64 位实验）
+# 重新打包（可改 kernel_addr / bootopt；64 位直改 bootopt 已被实机排除，此参数仅为演示能力）
 python3 tools/bootimg.py pack out/boot out/boot.repack.img \
         --kernel-addr 0x40080000 --bootopt 64S3,32N2,64N2
 
@@ -40,4 +40,5 @@ python3 tools/dtb2dts.py out/boot/dtb/dtb0.dtb -o out/boot/dtb/dtb0.dts
 ## 关联文档
 
 - 引导链与 64 位打包参数：`docs/1-lk-boot-64bit.md`
+- 解包产物说明：`docs/2-bootimg-analysis.md`、`artifacts/boot/README.md`
 - 进度与文档索引：`docs/0-progress.md`

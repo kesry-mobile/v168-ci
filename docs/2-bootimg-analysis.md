@@ -9,10 +9,10 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 镜像格式 | Android boot image **v0**，页大小 2048，全镜像实际 7688192 字节（分区 16 MiB） |
+| 镜像格式 | Android boot image **v0**，页大小 2048，有效段 7688192 字节（约 7.3 MiB；分区 16 MiB，其后为 0 填充） |
 | 内核 | ARM **32 位 zImage**，内部 gzip 压缩（偏移 16943），解压后 14215912 字节，版本 `Linux version 3.18.19 (server@droi) (gcc version 4.8 (GCC)) #1 SMP PREEMPT Mon Sep 11 18:59:11 CST 2017` |
 | 设备树 | 追加在 zImage 末尾（偏移 6215720，大小 69560，FDT v17）；反编译后：`model = "MT6735"`、`compatible = "mediatek,MT6735"`，是**整机定制 dts**（含该机 reserved-memory、显示、存储节点） |
-| ramdisk | gzip（偏移 0，1399897 字节），解压为 cpio newc（60 个条目，2315688 字节），含 `fstab.mt6735` |
+| ramdisk | gzip（偏移 0，1399897 字节），解压为 cpio newc（59 个文件 + TRAILER，共 60 条；2315688 字节），含 `fstab.mt6735` |
 | 布局 | `kernel_addr=0x40008000`、`ramdisk_addr=0x44000000`、`tags_addr=0x4e000000`、cmdline `bootopt=64S3,32N2,32N2` —— 标准 32 位布局 |
 
 ## 2. Android 头（v0）逐字段
@@ -27,7 +27,7 @@
 | page_size | 2048 | 各段 2 KiB 对齐 |
 | header_version / os_version | 0 / 0 | 无 v1/v2 的 recovery_dtbo/dtb 字段 |
 | name | `1505127327` | mkbootimg 生成时间戳 |
-| id | `6f1557e5412ce037` | 内核+ramdisk 的 SHA1 前 8 字节 |
+| id | 32 字节：`6f1557e5412ce037197709bd2de337f40fc09c63` + 12 字节 0 | 前 20 字节应是 SHA1 摘要，但用现有段数据算出的摘要与它不符，疑被 MTK 打包流程改写 |
 | cmdline | `bootopt=64S3,32N2,32N2` | 32 位内核（第三段 `32N2`） |
 | extra_cmdline | 全零 | 未使用 |
 
@@ -37,7 +37,7 @@
 ## 3. 内核
 
 - 格式：ARM zImage（偏移 0x24 处 `0x016f2818`；0x2c 处 `0x005ed828 = 6215720`，正好是追加 dtb 的起点）。
-- 压缩：gzip 流起于偏移 16943，解压得 14215912 字节 arm32 `Image`（前 32 字节 `8e4600eb 00900fe1`），解压消耗 6198720 字节。
+- 压缩：gzip 流起于偏移 16943，解压得 14215912 字节 arm32 `Image`（前 8 字节 `8e4600eb 00900fe1`），解压消耗 6198720 字节。
 - 版本：`3.18.19`，构建者 `server@droi`，gcc 4.8，构建时间 2017-09-11 —— 与 `tee1.img` 的 ATF 构建时间（Sep 11 2017 18:58）只差一分钟，属同一套出厂固件。
 - 产物：`artifacts/boot/kernel.zImage`（原始段）；解压后的 `Image` 未入库（可复现，见 README）。
 
@@ -47,6 +47,7 @@
 
 ```bash
 python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.dts
+# 本机 python3 不在 PATH 时，用 /workspace/default/.tools/python/bin/python3
 ```
 
 关键节点（完整 dts 见 `artifacts/boot/dtb/dtb0.dts`，2944 行）：
@@ -60,22 +61,22 @@ python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.
 | `/psci` | `compatible = "arm,psci"`（3.18 老式 PSCI 描述，非 `arm,psci-1.0`） |
 | `/cpus` | 4 核，`enable-method = "spin-table"` |
 | `/mtk-msdc.0` | eMMC 控制器 `11230000.msdc0`，`compatible = "mediatek,mt6735-mmc"`，另有 msdc1（SD） |
-| lcm / ddp / keys | `lcm_mode`、显示通路与按键等 MTK 私有节点 |
+| lcm_mode / disp_* / keypad | `lcm_mode`、`disp_*` 属性、`keypad@10003000` 等 MTK 私有节点 |
 
 值得注意：dts 里没有主线的 `arm,psci-1.0`、`cpu-idle-states` 等标准描述，外设几乎全是 MTK 私有 compatible —— 主线移植时需要重写 dtsi，不能直接沿用此 dts。
 
 ## 5. ramdisk 与分区表
 
-- gzip 压缩，解压后 cpio newc 60 个条目（含 `.backup/.magisk` 等痕迹 → 该机历史上被 Magisk root 过）。
+- gzip 压缩，解压后 cpio newc 59 个文件 + TRAILER（含 `.backup/.magisk` 等痕迹 → 该机历史上被 Magisk root 过）。
 - `fstab.mt6735` 给出的可操作分区（by-name）：`system / userdata / cache / protect1 / protect2 / nvdata / nvram / proinfo / lk / para / boot / recovery / logo / expdb / secro / seccfg / tee1 / tee2`，另有 exfat 的 sdcard0/sdcard1 与 usbotg。
 - 对照 `android/` 现有备份：缺 `system`、`userdata`、`cache`、`recovery`、`logo`、`expdb`、`metadata`、`preloader` 等（前两类体积大，preloader 未见备份）。
 
 ## 6. 对移植的影响
 
-1. **目标仍是 32 位 zImage 布局**：bootopt 第三段 `32N2`，`kernel_addr=0x40008000`。要走 64 位需按 `docs/1-lk-boot-64bit.md` 改打包参数（`0x40080000` + `64N2`）。
+1. **目标仍是 32 位 zImage 布局**：bootopt 第三段 `32N2`，`kernel_addr=0x40008000`。要走 64 位需走 bootshim（直改 bootopt 已被实机排除，见 `docs/1-lk-boot-64bit.md`）。
 2. **整机定制 dts，不是 EVB**：主线没有 mt6735/mt6737 的 dtsi；本机 dts 的 reserved-memory、显示、存储节点是适配起点，但 compatible 全为 MTK 私有，需按主线 binding 重写。
 3. **内存布局可参考**：DDR 基址 `0x40000000`，ATF 保留区 `0x43000000`+192 KiB 等——做主线 dts 的 `reserved-memory` 时可对齐。
-4. **8 MiB 镜像留有余量**：原 boot 段 7.5 MiB（分区 16 MiB），arm64 `Image.gz-dtb` 有机会塞入；后续做 64 位实验时可先量尺寸。
+4. **8 MiB 镜像留有余量**：原 boot 有效段 7688192 字节（约 7.3 MiB；分区 16 MiB），arm64 `Image.gz-dtb` 有机会塞入；后续做 64 位实验时可先量尺寸。
 5. **打包脚本必须按 page 对齐**：`tools/bootimg.py` 已处理，并通过回环校验。
 
 ## 7. 待办

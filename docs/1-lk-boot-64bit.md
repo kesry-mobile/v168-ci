@@ -2,7 +2,7 @@
 
 - 探查对象：V168（MediaTek MT6737T / Android 6 / 32 位）原机引导链
 - 探查日期：2026-12-16
-- **结论（实机已验证）：不能。** 只按源码/镜像/社区资料分析时曾判断“机制上可行”，但项目此前在实机上试过 64 位引导，**LK 没有成功引导 64 位内核**——本机 LK 属于社区所说的 “broken bootloader”（忽略 bootopt 第三段，内核始终 AArch32）。
+- **结论（实机已验证）：不能。** 只按源码/镜像/社区资料分析时曾判断“机制上可行”，但项目此前在实机上试过 64 位引导，**LK 没有成功引导 64 位内核**——本机 LK 属于社区所说的 “broken bootloader”（忽略 bootopt 第三段，内核始终 AArch32）。当时实验参数未留档：复测需同时满足「bootopt 第三段 `64N2`、`kernel_addr=0x40080000`（512 KiB 对齐）、arm64 镜像」三个条件，否则可能把参数错误误判为 LK 不支持。
 - 因此不再尝试直改 bootopt，改走**社区 bootshim 方案**（见第 5 节）。同时实机环境受限：**`fastboot boot` 不可用，原 Android 系统已崩坏**，验证/刷写/回滚方式受限（见第 6 节）。
 - 第 2、3 节的机制与证据予以保留，用于解释“为什么理论上可行、实机却不行”，以及 bootshim 依赖哪些前提。
 
@@ -13,7 +13,7 @@
 | 镜像 | 关键信息 | 说明 |
 | --- | --- | --- |
 | `boot.img` | cmdline `bootopt=64S3,32N2,32N2`；kernel_addr `0x40008000`；ramdisk_addr `0x44000000`；tags_addr `0x4e000000`；页大小 2048 | 当前是 32 位内核布局（第三段 `32N2`） |
-| `lk.img` | 含字符串 `bootopt=`、`Warning! No bootopt info!`、`64 bit kernel can't boot at g_boot_hdr->kernel_addr=0x%08x`、`[LK]jump to K64 0x%x`、`smc jump`、`Do nothing now! wait for SMC done`；平台代码路径 `platform/mt6735/platform.c` | LK 编入了 K64 分支，且平台是 mt6735 系（MT6737T 同族） |
+| `lk.img` | 含字符串 `bootopt=`、`Warning! No bootopt info!`、`64 bit kernel can't boot at g_boot_hdr->kernel_addr=0x%08x`、`[LK]jump to K64 0x%x`、`Do nothing now! wait for SMC done`（另：`smc jump` 只在源码里，未编入本机镜像）；平台代码路径 `platform/mt6735/platform.c` | LK 编入了 K64 分支，且平台是 mt6735 系（MT6737T 同族） |
 | `tee1/tee2.img` | ATF `v1.0(debug)`，`Built : 18:58:10, Sep 11 2017`；符号 `bl31_plat_get_next_kernel64_ep_info`、`el3_exit`、`MTK_SIP_KERNEL_WDT`；代码路径 `lib/aarch64/xlat_tables.c`、`lib/cpus/aarch64/cpu_helpers.S` | ATF 是 **AArch64** 构建，具备“下一个 64 位内核入口”的处理能力 |
 
 三者合起来说明：本机引导链 = 32 位 preloader/LK → SMC → AArch64 BL31（EL3）→ 按 bootopt 决定以 AArch32 或 AArch64 进入内核。
@@ -41,13 +41,15 @@ bootopt=64S3,32N2,64N2
 | [SoCXin/MT6737](https://github.com/SoCXin/MT6737)（MT6737 LK 源码镜像）`app/mt_boot/mt_boot.c` | `platform_parse_bootopt()` 判第三段；`lk_jump64()` → `jumparch64_smc()`；`boot_linux_fdt()` 内 64 位对齐检查与 `[LK]jump to K64` 打印 |
 | 同上 `arch/arm/exceptions.S` | `jumparch64_smc`：`ldr r0, =0x82000200`（`MTK_SIP_KERNEL_BOOT_AARCH32`）→ `smc #0`；另有 `jumparch64`（暖复位换 AArch64）实现 |
 | [lanlanpy/mt6735_bootloader](https://github.com/lanlanpy/mt6735_bootloader) | MT6735 的同一套 LK 代码，K64 逻辑一致 |
-| [LineageOS-MediaTek/android_device_unihertz_jellypro](https://github.com/LineageOS-MediaTek/android_device_unihertz_jellypro) `BoardConfig.mk` | 同平台设备 **MT6737T**（Unihertz Jelly Pro）：`TARGET_ARCH := arm64`、`TARGET_KERNEL_ARCH := arm64`、`BOARD_KERNEL_BASE := 0x40000000`、`BOARD_KERNEL_OFFSET := 0x00080000`、cmdline `bootopt=64S3,32N2,64N2` — 同类设备已用这套参数跑 64 位内核 |
+| [LineageOS-MediaTek/android_device_unihertz_jellypro](https://github.com/LineageOS-MediaTek/android_device_unihertz_jellypro) `BoardConfig.mk` | 同平台设备 **MT6737T**（Unihertz Jelly Pro）：`TARGET_ARCH := arm64`、`TARGET_KERNEL_ARCH := arm64`、`BOARD_KERNEL_BASE := 0x40000000`、`BOARD_KERNEL_OFFSET := 0x00080000`、cmdline `bootopt=64S3,32N2,64N2` — 同类设备已用这套参数跑 64 位内核（同类设备，非本机） |
 | [MediaTek-Labs/common-kernel-4.19](https://github.com/MediaTek-Labs/common-kernel-4.19) `build-howto.txt` | 官方打包命令：`--cmdline "bootopt=64S3,32N2,64N2" --base 0x40000000 --kernel_offset 0x00080000` |
 | [mt6735-mainline/BOOTSHIM](https://github.com/external-mirrors/mt6735-mainline-bootshim)（GitLab `mt6735-mainline` 的镜像） | 解释 bootopt 三段语义与 SMC 换 AArch64 的机制；并指出**部分 MT6737T 设备的 stock bootloader 是 broken 的**（如 Samsung Galaxy Grand Prime+），改第三段无效、内核始终 AArch32，需要 bootshim |
 
 社区同族项目 [mt6735-mainline](https://github.com/external-mirrors/mt6735-mainline-linux)（GitLab `mt6735-mainline`）维护着 MT6735 的 arm64 主线内核（分支 `mt6735-stable-6.19.y`、`mt6735-stable-7.0.y`、`mt6735-staging`）、U-Boot 与 pmaports，可直接借鉴设备树与驱动适配。
 
 ## 4. 本机现状与目标参数的差异
+
+> 本节只解释机制与参数差异；本机实测结论见文档开头——直改 bootopt 不可行，需 bootshim。
 
 | 参数 | 现状（32 位） | 64 位目标 |
 | --- | --- | --- |
@@ -66,7 +68,7 @@ bootopt=64S3,32N2,64N2
 社区 bootshim 是一小段 AArch32 代码，放在 boot.img 的 kernel 位置：它自己发 `MTK_SIP_KERNEL_BOOT_AARCH32` SMC，让 CPU 切到 AArch64 后跳到附加在它后面的程序（arm64 内核或 U-Boot）。
 
 - 参考实现：[mt6735-mainline/bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)。`main.S` 只有一条 SMC；`SConstruct` 里 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000`，**需按 V168 的 boot.img 布局改写**（本机 kernel_addr = `0x40008000`，AArch64 目标地址要另选，避开 LK 期望区）。
-- 若镜像超过 boot 分区容量（分区 16 MiB，原镜像实际 7.5 MiB，有余量但 arm64 内核可能更大），则 shim 后接 U-Boot，由 U-Boot 从存储加载内核 —— 与 mt6735-mainline 相同。
+- 若镜像超过 boot 分区容量（分区 16 MiB，原镜像有效段 7688192 字节（约 7.3 MiB），有余量但 arm64 内核可能更大），则 shim 后接 U-Boot，由 U-Boot 从存储加载内核 —— 与 mt6735-mainline 相同。
 
 **路径 B：32 位主线（保底）**
 
@@ -90,12 +92,12 @@ bootopt=64S3,32N2,64N2
 - **64 位下的固件生态**：本机 Android 6 是 32 位用户态，TEE/VPL/modem 固件在 64 位内核下是否正常未知；DRM/LCM/充电等驱动适配量不小。
 - **回滚**：只动 `boot` 分区、不动 `lk`/`tee`；每次实验前保留 `android/boot.img`（原镜像），并确认可刷回。
 
-## 6.1 实机验证记录
+### 6.1 实机验证记录
 
 | 日期 | 试验 | 结果 |
 | --- | --- | --- |
 | 2026-12-16 之前（项目历史） | 尝试用 64 位内核 + `bootopt=64S3,32N2,64N2` 引导 | 失败，LK 未进入 64 位内核（本机 LK 为 broken bootloader） |
-| 2026-12-16 | 探查 `fastboot boot` 作为无风险验证方式 | 不可用（设备 fastboot 不支持该命令） |
+| 2026-12-16 | 探查 `fastboot boot` 作为无风险验证方式 | 不可用（设备侧不支持该命令；本机也没有 fastboot 工具，未能在容器内复测） |
 | 2026-12-16 | 原 Android 系统状态 | 已崩坏，无法作为刷写/调试环境 |
 
 ## 7. 参考链接
