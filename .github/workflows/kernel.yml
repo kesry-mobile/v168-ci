@@ -1,0 +1,381 @@
+# V168 内核 CI：mkbootimg 式 boot.img（arm64 内核 + rescue initramfs + dtb）
+#
+# 产物：Image.gz / v168.dtb / initramfs.cpio.gz / boot.img，打成 artifact `v168-kernel`。
+#
+# 路线：本工作流假设设备上的 LK 已经是「支持 64 位引导」的版本（由另一个工作流
+# 产出 lk_64.bin 并经 `fastboot flash lk` 刷入）。boot.img 的 kernel 段 =
+# `Image.gz` + 追加 dtb（Image.gz-dtb），bootopt 第三段 64N2、kernel_addr
+# 0x40080000（512 KiB 对齐，64 位引导的硬性要求）。bootshim 变体不在这里做。
+#
+# 已知前提（跑之前先看 docs/1-lk-boot-64bit.md）：
+#   * 内核仓当前还没有 `arch/arm64/configs/v168_defconfig`，也没有 MT6737/MT6735 的
+#     主线 dts → 本工作流会分别回退到 `defconfig`、并跳过 boot.img 打包（只告警）。
+#     这两样补齐后同一个工作流不需要再改。
+#   * vendor boot.img 头部模板来自 `artifacts/boot/header.json`（page 2048、
+#     ramdisk 0x44000000、tags 0x4e000000），内核地址按 64 位布局改成 0x40080000。
+#
+# 本地不跑内核编译（见仓库约定）：本工作流只在 GitHub runner 上编译。
+
+name: kernel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/kernel.yml'
+      - 'initfs/**'
+      - 'tools/bootimg.py'
+      - 'artifacts/boot/header.json'
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: '内核仓分支'
+        required: false
+        default: 'v168-7.3.9'
+      defconfig:
+        description: 'arm64 defconfig 名（内核仓里不存在时自动回退到 defconfig）'
+        required: false
+        default: 'v168_defconfig'
+      dtb:
+        description: '追加进 boot.img 的 dtb 文件名（auto = 自动找 v168/mt6737/mt6735）'
+        required: false
+        default: 'auto'
+      use_proxy:
+        description: '经 gh-proxy 克隆内核仓（取消勾选 = 直连 GitHub）'
+        type: boolean
+        default: true
+      cmdline_extra:
+        description: '追加到 boot.img cmdline 的额外参数（可留空，例如 console=ttyS0,115200n8）'
+        required: false
+        default: ''
+      upload_release:
+        description: '同时上传到 Release（tag = kernel-<sha7>，失败不阻塞）'
+        type: boolean
+        default: false
+
+env:
+  KERNEL_REPO: kesry-mobile/kernel
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
+  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_defconfig' }}
+  # 64 位布局（见 docs/1-lk-boot-64bit.md §4）：base 0x40000000
+  KERNEL_ADDR: '0x40080000'   # kernel_offset 0x80000，512 KiB 对齐
+  RAMDISK_ADDR: '0x44000000'  # ramdisk_offset 0x04000000
+  TAGS_ADDR: '0x4e000000'     # tags_offset 0x0e000000
+  BOOTOPT: '64S3,32N2,64N2'
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 内核 + initramfs + boot.img
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write   # Release 上传用（可选步骤）
+
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu ccache \
+            bison flex bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd
+          aarch64-linux-gnu-gcc --version | head -1
+          ccache --version | head -1
+
+      - name: 克隆内核源码
+        id: kernel
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          BRANCH="$KERNEL_BRANCH"
+          DIRECT="https://github.com/${KERNEL_REPO}.git"
+          # gh-proxy 是 GitHub 的公共反代：本环境直连 github.com 经常超时，
+          # git clone / release 下载都走它更快；runner 直连可用时可关掉（use_proxy=false）。
+          PROXY="https://gh-proxy.com/https://github.com/${KERNEL_REPO}.git"
+
+          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" kernel; }
+
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            echo "经 gh-proxy 克隆分支 $BRANCH：$PROXY"
+            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf kernel; clone "$DIRECT"; }
+          else
+            echo "直连克隆分支 $BRANCH：$DIRECT"
+            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf kernel; clone "$PROXY"; }
+          fi
+
+          SHA=$(git -C kernel rev-parse HEAD)
+          echo "内核提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+          CFG_DIR="kernel/arch/arm64/configs"
+          if [ -f "$CFG_DIR/$KERNEL_DEFCONFIG" ]; then
+            CFG="$KERNEL_DEFCONFIG"
+            echo "defconfig_fallback=false" >> "$GITHUB_OUTPUT"
+          else
+            CFG=defconfig
+            echo "defconfig_fallback=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::内核仓没有 $CFG_DIR/$KERNEL_DEFCONFIG，本次回退到 defconfig（通用 arm64 配置不含 MT6735/MT6737 外设驱动，多半只能验证编译链路，不能直接跑起用户态）"
+          fi
+          CFG_SHA=$(sha256sum "$CFG_DIR/$CFG" | cut -d' ' -f1)
+          echo "defconfig=$CFG" >> "$GITHUB_OUTPUT"
+          echo "defconfig_sha=$CFG_SHA" >> "$GITHUB_OUTPUT"
+          echo "使用 defconfig：$CFG（sha256 $CFG_SHA）"
+
+      - name: 准备 ccache 环境
+        run: |
+          set -euo pipefail
+          # CCACHE_DIR 必须显式写进 GITHUB_ENV：workflow 的 env: 里写 ~ 不会展开。
+          {
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,file_stat_matches"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_HARDLINK=true"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.ccache"
+
+      # ccache key = OS + 内核分支 + 内核 commit（短 sha）+ defconfig 内容哈希。
+      # 内核 commit 一变 key 就变；restore-keys 按分支前缀回退，保证换提交也能命中旧缓存。
+      - name: 恢复 ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-
+            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
+            ccache-${{ runner.os }}-
+
+      - name: 构建内核（Image.gz + dtbs）
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          MAKE_ARGS=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache aarch64-linux-gnu-gcc")
+          cd kernel
+          echo "== defconfig =="
+          make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
+          echo "== Image.gz + dtbs =="
+          make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz dtbs
+          echo "== ccache 统计 =="
+          ccache --show-stats
+          echo "内核版本：$(cat "$KBUILD/include/config/kernel.release")"
+
+      - name: 构建 rescue initramfs
+        run: |
+          set -euo pipefail
+          bash initfs/build.sh --out out
+          ls -l out/initramfs.cpio.gz out/initfs-info.txt
+
+      - name: 收集内核产物并选择 dtb
+        id: collect
+        env:
+          DTB_NAME: ${{ inputs.dtb || 'auto' }}
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          mkdir -p out
+          cp "$KBUILD/arch/arm64/boot/Image.gz" out/Image.gz
+          test -s out/Image.gz
+          echo "kernel_release=$(cat "$KBUILD/include/config/kernel.release")" >> "$GITHUB_OUTPUT"
+          echo "config_sha=$(sha256sum "$KBUILD/.config" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+          case "$DTB_NAME" in
+            *[!A-Za-z0-9._-]*) echo "::error::dtb 名字非法：$DTB_NAME"; exit 1 ;;
+          esac
+
+          DTS_DIR="$KBUILD/arch/arm64/boot/dts/mediatek"
+          select_dtb() {
+            shopt -s nullglob
+            local dir=$1 cand
+            if [ "$DTB_NAME" != "auto" ]; then
+              for cand in "$dir/$DTB_NAME" "$dir"/*/"$DTB_NAME"; do
+                [ -f "$cand" ] && { echo "$cand"; return 0; }
+              done
+            else
+              for cand in \
+                "$dir"/v168*.dtb "$dir"/*/v168*.dtb \
+                "$dir"/mt6737*.dtb "$dir"/*/mt6737*.dtb \
+                "$dir"/mt6735*.dtb "$dir"/*/mt6735*.dtb; do
+                [ -f "$cand" ] && { echo "$cand"; return 0; }
+              done
+            fi
+            return 1
+          }
+
+          if DTB=$(select_dtb "$DTS_DIR"); then
+            cp "$DTB" out/v168.dtb
+            echo "has_dtb=true" >> "$GITHUB_OUTPUT"
+            echo "dtb_name=$(basename "$DTB")" >> "$GITHUB_OUTPUT"
+            echo "dtb_path=${DTB#$KBUILD/}" >> "$GITHUB_OUTPUT"
+            echo "使用 dtb：${DTB#$KBUILD/}"
+          else
+            echo "has_dtb=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::没找到 v168/mt6737/mt6735 的 dtb（主线 arm64 还没有这款设备的 dts）。跳过 boot.img 打包，只上传 Image.gz + initramfs；等 kernel 仓补上 dts 后自动恢复。"
+            {
+              echo "本次没有找到可用的 dtb，未打包 boot.img。"
+              echo "期望位置：arch/arm64/boot/dts/mediatek/{v168,mt6737*,mt6735*}.dtb"
+              echo "补齐 dts 后重跑本工作流即可。"
+            } > out/DTB-MISSING.txt
+          fi
+
+      - name: 打包 boot.img（Image.gz-dtb + initramfs，bootopt 64S3,32N2,64N2）
+        if: steps.collect.outputs.has_dtb == 'true'
+        env:
+          CMDLINE_EXTRA: ${{ inputs.cmdline_extra }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/bootdir
+          # 1) 头部模板：原机 boot.img 的 header（page 2048 / ramdisk 0x44000000 / tags 0x4e000000）
+          cp artifacts/boot/header.json out/bootdir/header.json
+          # 2) kernel 段：Image.gz + 追加 dtb（MTK/LK 约定的 Image.gz-dtb 布局）
+          cat out/Image.gz out/v168.dtb > out/Image.gz-dtb
+          cp out/Image.gz-dtb out/bootdir/kernel.zImage
+          # 3) ramdisk 段：rescue initramfs（gzip 压缩的 cpio newc）
+          cp out/initramfs.cpio.gz out/bootdir/ramdisk.bin
+          # 4) 可选追加 cmdline（例如 console=ttyS0,115200n8）；bootopt 由 pack 统一写
+          if [ -n "${CMDLINE_EXTRA:-}" ]; then
+            python3 -c 'import json,sys; p="out/bootdir/header.json"; h=json.load(open(p)); h["cmdline"]=(h["cmdline"]+" "+sys.argv[1]).strip(); json.dump(h,open(p,"w"),indent=2)' "$CMDLINE_EXTRA"
+          fi
+          # 5) 打包（64 位：kernel_addr 512 KiB 对齐 = 0x40080000）
+          python3 tools/bootimg.py pack out/bootdir out/boot.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          python3 tools/bootimg.py info out/boot.img
+          # 6) 回读断言：偏移/bootopt 必须是 64 位布局，避免悄悄出 32 位镜像
+          python3 -c 'import json,subprocess,sys; i=json.loads(subprocess.check_output([sys.executable,"tools/bootimg.py","info","out/boot.img"])); h=i["header"]; assert h["kernel_addr"]=="0x40080000",h["kernel_addr"]; assert h["ramdisk_addr"]=="0x44000000",h["ramdisk_addr"]; assert h["tags_addr"]=="0x4e000000",h["tags_addr"]; assert h["page_size"]==2048,h["page_size"]; assert i["bootopt"]==["64S3","32N2","64N2"],i["bootopt"]; print("boot.img 头部校验通过")'
+          # 7) boot 分区 16 MiB（16777216 字节）：超了先告警，产物仍上传便于排查
+          SIZE=$(stat -c%s out/boot.img)
+          echo "boot.img = $SIZE 字节（boot 分区上限 16777216）"
+          if [ "$SIZE" -gt 16777216 ]; then
+            echo "::warning::boot.img 超过 16 MiB，可能刷不进 boot 分区，需换更小的 dtb/内核或走 bootshim+U-Boot"
+          fi
+
+      - name: 生成 build-info.txt 与 SHA256SUMS
+        env:
+          CMDLINE_EXTRA: ${{ inputs.cmdline_extra }}
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          {
+            echo "# V168 kernel build info"
+            echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "ci_run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "v168_ci_commit=${GITHUB_SHA}"
+            echo "kernel_repo=${KERNEL_REPO}"
+            echo "kernel_branch=${KERNEL_BRANCH}"
+            echo "kernel_commit=${{ steps.kernel.outputs.sha }}"
+            echo "kernel_short=${{ steps.kernel.outputs.short }}"
+            echo "kernel_release=${{ steps.collect.outputs.kernel_release }}"
+            echo "defconfig=${{ steps.kernel.outputs.defconfig }}"
+            echo "defconfig_fallback=${{ steps.kernel.outputs.defconfig_fallback }}"
+            echo "defconfig_sha256=${{ steps.kernel.outputs.defconfig_sha }}"
+            echo "built_config_sha256=${{ steps.collect.outputs.config_sha }}"
+            echo "dtb=${{ steps.collect.outputs.dtb_name }}"
+            echo "dtb_path=${{ steps.collect.outputs.dtb_path }}"
+            echo "compiler=$(aarch64-linux-gnu-gcc --version | head -1)"
+            echo "ccache_key=ccache-${{ runner.os }}-${KERNEL_BRANCH}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}"
+            echo
+            echo "# boot.img 参数（64 位布局，base 0x40000000）"
+            echo "bootimg_kernel_addr=${KERNEL_ADDR}"
+            echo "bootimg_ramdisk_addr=${RAMDISK_ADDR}"
+            echo "bootimg_tags_addr=${TAGS_ADDR}"
+            echo "bootimg_page_size=2048"
+            echo "bootopt=${BOOTOPT}"
+            echo "cmdline_extra=${CMDLINE_EXTRA:-(空)}"
+            echo
+            echo "# ccache 统计"
+            ccache --show-stats | sed 's/^/ccache: /'
+            echo
+            echo "# 产物"
+            for f in Image.gz v168.dtb Image.gz-dtb initramfs.cpio.gz boot.img; do
+              if [ -f "out/$f" ]; then
+                echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
+              fi
+            done
+          } > out/build-info.txt
+
+          ( cd out && : > SHA256SUMS
+            for f in Image.gz v168.dtb Image.gz-dtb initramfs.cpio.gz boot.img build-info.txt; do
+              if [ -f "$f" ]; then
+                sha256sum "$f" >> SHA256SUMS
+              fi
+            done )
+          cat out/build-info.txt
+
+      - name: 上传 artifact v168-kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-kernel
+          path: |
+            out/Image.gz
+            out/Image.gz-dtb
+            out/v168.dtb
+            out/initramfs.cpio.gz
+            out/initfs-info.txt
+            out/boot.img
+            out/build-info.txt
+            out/SHA256SUMS
+            out/DTB-MISSING.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 保存 ccache
+        if: steps.kernel.outputs.sha != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.short }}-${{ steps.kernel.outputs.defconfig_sha }}
+
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release && steps.collect.outputs.has_dtb == 'true'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kernel-${{ steps.kernel.outputs.short }}
+          name: kernel ${{ steps.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            自动构建：内核 `${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`（`${{ steps.collect.outputs.kernel_release }}`）
+            defconfig：`${{ steps.kernel.outputs.defconfig }}`；dtb：`${{ steps.collect.outputs.dtb_name }}`
+            bootopt：`64S3,32N2,64N2`，kernel_addr `0x40080000`（64 位布局，需要 LK_64）
+
+            刷写：`fastboot flash boot boot.img`；回滚：`fastboot flash boot android/boot.img`
+          files: |
+            out/boot.img
+            out/Image.gz
+            out/v168.dtb
+            out/initramfs.cpio.gz
+            out/build-info.txt
+            out/SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 kernel CI"
+            echo
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`（release \`${{ steps.collect.outputs.kernel_release }}\`）"
+            echo "- defconfig：\`${{ steps.kernel.outputs.defconfig }}\`（回退：${{ steps.kernel.outputs.defconfig_fallback }}）"
+            echo "- dtb：\`${{ steps.collect.outputs.dtb_name }}\`（有 dtb：${{ steps.collect.outputs.has_dtb }}）"
+            echo "- boot.img：$( [ -f out/boot.img ] && stat -c%s out/boot.img || echo 未生成 )"
+            echo
+            echo '```'
+            [ -f out/SHA256SUMS ] && cat out/SHA256SUMS || echo "（没有 SHA256SUMS）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

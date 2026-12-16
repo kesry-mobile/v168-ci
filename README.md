@@ -20,11 +20,12 @@ V168 移植项目的主仓库：只负责「文档 + 流程 + 自动化」，不
 docs/            移植文档；0-progress.md 是进度与文档索引的入口
 tools/           经过验证、可复用的脚本
 artifacts/       原机镜像的解包产物（boot.img → header/dtb/dts/ramdisk 清单）
+initfs/          rescue initramfs 的源码与构建脚本（CI 里构建 initramfs.cpio.gz）
 workflows/       可执行的操作流程（刷机、构建、回滚）
-.github/         CI 工作流
+.github/         CI 工作流：kernel.yml（内核 + initramfs + boot.img）、lk.yml（LK_64）
 ```
 
-`docs/`、`tools/`、`artifacts/` 已建立（各带一份说明文件），`workflows/`、`.github/` 在对应内容落地时创建。
+`docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
 
 ## 文档约定
 

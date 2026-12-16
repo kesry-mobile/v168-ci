@@ -1,0 +1,273 @@
+#!/bin/sh
+# V168 rescue initfs — PID 1
+#
+# 由 initfs/build.sh 放进 initramfs，作为内核启动后的第一个进程（PID 1）。
+# 目标设备：V168 / MT6737T，arm64 主线内核 + LK_64（64 位引导的 LK）。
+#
+# 做的事：
+#   1. 挂载伪文件系统：/proc、/sys、/dev（devtmpfs，失败回退 tmpfs+mdev）、
+#      /dev/pts、/sys/kernel/config、/tmp、/run、/dev/shm；
+#   2. 用 configfs 建 CDC-ACM（g_serial / acm）USB gadget：插到 PC 上出现
+#      /dev/ttyACM*，设备侧是 /dev/ttyGS0。没有 UDC / 没有 configfs 只告警不退出；
+#   3. 给 ttyS0（板载串口）和 ttyGS0（USB 模拟串口）各起一个 respawn 的 shell；
+#   4. 提供 reboot / poweroff / halt 的可靠包装（force 变体，PID 1 下也能真重启），
+#      并把 SIGTERM 处理成「强制重启」，这样裸 `busybox reboot` 也能生效；
+#   5. 在串口上打印 "V168 rescue initfs" 版本、可用命令、分区与串口用法。
+#
+# 只依赖 busybox（/bin/busybox），不需要 inittab / systemd。用 POSIX sh 写成。
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+V168_VERSION="0.1.0"
+V168_PROFILE=/etc/profile
+export V168_VERSION
+
+log()  { printf '[v168] %s\n' "$*"; }
+warn() { printf '[v168][warn] %s\n' "$*"; }
+
+# ---------------------------------------------------------------- 伪文件系统
+
+mount_pseudo() {
+    # $1=fstype  $2=mountpoint  $3=source（默认与 fstype 相同）
+    mkdir -p "$2" 2>/dev/null
+    if mount -t "$1" "${3:-$1}" "$2" 2>/dev/null; then
+        return 0
+    fi
+    warn "挂载 $2 失败（-t $1）"
+    return 1
+}
+
+setup_dev() {
+    if mount_pseudo devtmpfs /dev; then
+        log "/dev：devtmpfs"
+    else
+        if ! mount -t tmpfs tmpfs /dev 2>/dev/null; then
+            warn "无法挂载 /dev，后续功能可能不可用"
+            return 1
+        fi
+        mkdir -p /dev/pts /dev/shm
+        # 没有 devtmpfs 时的手工节点（足够启动 shell）
+        mknod -m 600 /dev/console c 5 1 2>/dev/null
+        mknod -m 666 /dev/null    c 1 3 2>/dev/null
+        mknod -m 666 /dev/zero    c 1 5 2>/dev/null
+        mknod -m 666 /dev/tty     c 5 0 2>/dev/null
+        mknod -m 666 /dev/ttyS0   c 4 64 2>/dev/null
+        mdev -s 2>/dev/null
+        log "/dev：tmpfs + mdev"
+    fi
+    mkdir -p /dev/pts /dev/shm
+    mount -t devpts -o gid=5,mode=620 devpts /dev/pts 2>/dev/null || warn "/dev/pts 挂载失败"
+    printf '/sbin/mdev\n' > /proc/sys/kernel/hotplug 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- USB 模拟串口
+
+setup_usb_acm() {
+    # configfs 建 CDC-ACM gadget：PC 侧 /dev/ttyACM0，板子侧 /dev/ttyGS0。
+    # 需要内核开启 CONFIG_USB_CONFIGFS + CONFIG_USB_CONFIGFS_ACM（或 USB_G_SERIAL）。
+    # 任何一步失败都只告警：设备上可能没接 USB、没有 UDC、或内核没编 gadget 支持。
+    cfg=/sys/kernel/config
+    if [ ! -d "$cfg/usb_gadget" ]; then
+        warn "configfs 里没有 usb_gadget（内核缺 CONFIG_USB_CONFIGFS/libcomposite）→ 跳过 USB 串口"
+        return 1
+    fi
+
+    g=$cfg/usb_gadget/g1
+    mkdir -p "$g" 2>/dev/null || { warn "创建 $g 失败；跳过 USB 串口"; return 1; }
+
+    echo 0x1d6b > "$g/idVendor"            || warn "写 idVendor 失败"
+    echo 0x0104 > "$g/idProduct"           || warn "写 idProduct 失败"
+    echo 0x0200 > "$g/bcdUSB"              || true
+    echo 0x0100 > "$g/bcdDevice"           || true
+    echo 0xEF   > "$g/bDeviceClass"        || true
+    echo 0x02   > "$g/bDeviceSubClass"     || true
+    echo 0x01   > "$g/bDeviceProtocol"     || true
+
+    mkdir -p "$g/strings/0x409" 2>/dev/null
+    echo "V168"                          > "$g/strings/0x409/manufacturer" 2>/dev/null || true
+    echo "V168 rescue initfs $V168_VERSION" > "$g/strings/0x409/product"  2>/dev/null || true
+    echo "v168-0001"                     > "$g/strings/0x409/serialnumber" 2>/dev/null || true
+
+    mkdir -p "$g/configs/c.1/strings/0x409" 2>/dev/null
+    echo "CDC ACM serial" > "$g/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+    echo 500 > "$g/configs/c.1/MaxPower" 2>/dev/null || true
+
+    mkdir -p "$g/functions/acm.usb0" 2>/dev/null || { warn "创建 acm.usb0 失败；跳过 USB 串口"; return 1; }
+    if [ ! -e "$g/configs/c.1/acm.usb0" ]; then
+        ln -s "$g/functions/acm.usb0" "$g/configs/c.1/acm.usb0" 2>/dev/null \
+            || { warn "把 acm 挂到 config 失败；跳过 USB 串口"; return 1; }
+    fi
+
+    udc=""
+    for u in /sys/class/udc/*; do
+        if [ -e "$u" ]; then
+            udc=$(basename "$u")
+            break
+        fi
+    done
+    if [ -z "$udc" ]; then
+        warn "没有可用 UDC（USB 控制器驱动未就绪）；gadget 已建好但未绑定，跳过"
+        return 1
+    fi
+    if ! echo "$udc" > "$g/UDC" 2>/dev/null; then
+        warn "绑定 UDC ($udc) 失败；跳过 USB 串口"
+        return 1
+    fi
+    log "USB 模拟串口已绑定：UDC=$udc，设备侧 /dev/ttyGS0，PC 侧 /dev/ttyACM*"
+    return 0
+}
+
+# ---------------------------------------------------------------- shell / 提示符
+
+write_profile() {
+    # ash 是交互式 shell 时读 $ENV；让每个 respawn 的 shell 都打印 banner。
+    cat > "$V168_PROFILE" <<'PROFILE'
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+: "${TERM:=vt100}"; export TERM
+PS1='v168:\w # '
+export PS1
+
+v168_banner() {
+    cat <<BANNER
+
+============================================================
+  V168 rescue initfs $V168_VERSION  (PID 1 shell)
+  设备 V168 / MT6737T · arm64 主线内核 · 救援环境
+------------------------------------------------------------
+ 串口：
+   ttyS0  板载串口；ttyGS0  USB 模拟串口（PC 上是 /dev/ttyACM*）
+   PC 上：screen /dev/ttyACM0 115200   （或 minicom -D /dev/ttyACM0）
+ 分区（只读查看不会写盘）：
+   parted /dev/mmcblk0 print
+   parted /dev/mmcblk0 unit MiB print free
+ 常用命令（busybox）：
+   mount umount dmesg ps free df uname mdev ifconfig ip udhcpc
+   vi cat ls echo dd grep find sed awk tar gzip blkid fdisk
+   更多 applet：busybox --list ；补齐符号链接：busybox --install -s /bin
+ 重启 / 关机：
+   reboot           强制重启（/sbin/reboot 已包装成 reboot -f）
+   poweroff         强制关机      halt  = poweroff
+============================================================
+
+BANNER
+}
+v168_banner
+PROFILE
+    chmod 0644 "$V168_PROFILE"
+}
+
+write_reboot_wrappers() {
+    # PID 1 是 shell：不带 -f 的 reboot 只会给 init 发 SIGTERM。这里统一走 force。
+    cat > /sbin/reboot <<'WRAP'
+#!/bin/sh
+# /sbin/reboot — 强制重启（包装 busybox reboot -f）
+sync
+exec busybox reboot -f
+WRAP
+    cat > /sbin/poweroff <<'WRAP'
+#!/bin/sh
+# /sbin/poweroff — 强制关机（包装 busybox poweroff -f）
+sync
+exec busybox poweroff -f
+WRAP
+    cat > /sbin/halt <<'WRAP'
+#!/bin/sh
+# /sbin/halt — 关机（同 poweroff，包装 busybox halt -f）
+sync
+exec busybox halt -f
+WRAP
+    chmod 0755 /sbin/reboot /sbin/poweroff /sbin/halt
+}
+
+console_shell() {
+    # $1 = /dev/ 下的 tty 名。起一个 respawn 循环的交互 shell。
+    tty=$1
+    if [ ! -e "/dev/$tty" ]; then
+        warn "没有 /dev/$tty，跳过该控制台"
+        return 1
+    fi
+    (
+        while :; do
+            setsid sh -c "exec sh </dev/$tty >/dev/$tty 2>&1"
+            sleep 1
+        done
+    ) &
+    log "控制台在线：/dev/$tty"
+    return 0
+}
+
+wait_for_tty_gs() {
+    # USB gadget 绑定后 /dev/ttyGS0 才出现；最多等 60s，超时只告警。
+    n=0
+    while [ ! -e /dev/ttyGS0 ]; do
+        sleep 1
+        n=$((n + 1))
+        if [ "$n" -ge 60 ]; then
+            warn "60s 内没出现 /dev/ttyGS0（USB 未接 / 无 UDC / 内核没编 gadget）；之后插线可手动 cat /dev/ttyGS0"
+            return 0
+        fi
+    done
+    console_shell ttyGS0 || true
+}
+
+# ---------------------------------------------------------------- PID 1 主流程
+
+on_term() {
+    log "收到 SIGTERM，强制重启"
+    sync
+    busybox reboot -f
+    # 万一 reboot 失败，落回 shell 而不是 panic
+    echo "[v168][fatal] reboot -f 失败，退回 shell" > /dev/console 2>/dev/null
+    exec sh
+}
+
+main() {
+    log "V168 rescue initfs $V168_VERSION 启动（PID $$）"
+    if [ "$$" != "1" ]; then
+        warn "本脚本不是 PID 1（调试模式？），继续执行但不负责回收子进程"
+    fi
+
+    # SIGTERM 之前先挂好处理：PID 1 收到 TERM（例如 busybox reboot 不带 -f）
+    # 就强制重启；INT/HUP/QUIT 忽略，Ctrl-C 不会打死 init。
+    trap on_term TERM
+    trap '' INT HUP QUIT
+
+    mount_pseudo proc /proc
+    mount_pseudo sysfs /sys
+    setup_dev
+    mount_pseudo configfs /sys/kernel/config none
+    mount_pseudo tmpfs /tmp tmpfs
+    mount_pseudo tmpfs /run tmpfs
+    mkdir -p /dev/shm && mount_pseudo tmpfs /dev/shm tmpfs
+    mkdir -p /mnt /root /proc /sys
+
+    write_profile
+    write_reboot_wrappers
+    # 尽量补全 applet 符号链接（build.sh 已预装常用的一批，这里只是补漏）
+    ( cd /bin && busybox --install -s >/dev/null 2>&1 ) || true
+
+    ENV=$V168_PROFILE
+    export ENV
+
+    log "块设备：$(ls -d /dev/mmcblk* /dev/sd* /dev/block/mmcblk* 2>/dev/null | tr '\n' ' ')"
+
+    if ! setup_usb_acm; then
+        # 老式 gadget（CONFIG_USB_G_SERIAL）兜底；镜像里没带模块时必然失败，只告警
+        if modprobe g_serial 2>/dev/null; then
+            log "老式 g_serial 模块已加载（设备侧 /dev/ttyGS0）"
+        else
+            warn "USB 模拟串口不可用：configfs gadget 与 g_serial 均未成功"
+        fi
+    fi
+    console_shell ttyS0 || true
+    wait_for_tty_gs &
+
+    log "进入 PID 1 循环；reboot / poweroff 随时可用"
+    while :; do
+        sleep 3600 &
+        wait $!
+    done
+}
+
+main "$@"
