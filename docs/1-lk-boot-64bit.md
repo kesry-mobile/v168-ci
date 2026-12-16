@@ -61,13 +61,13 @@ bootopt=64S3,32N2,64N2
 
 ## 5. 实施路径（2026-12-16 按实测调整）
 
-**已排除：直改 bootopt 走 64 位。** 实测 LK 不响应第三段（社区对 MT6737T 的 Samsung Grand Prime+ 有同样记录），改 bootopt 与内核地址对齐都不足以让 LK 切到 AArch64。
+**已排除：直改 bootopt 走 64 位。** 实机试验中改第三段后 LK 仍未切到 AArch64（社区对 MT6737T 的 Samsung Grand Prime+ 有同样记录）；当时是否同时把 `kernel_addr` 调到 `0x40080000` 没留档，复测时需三者同时满足（见文档开头）。
 
 **路径 A（主路线）：bootshim + 社区 mainline 内核**
 
 社区 bootshim 是一小段 AArch32 代码，放在 boot.img 的 kernel 位置：它自己发 `MTK_SIP_KERNEL_BOOT_AARCH32` SMC，让 CPU 切到 AArch64 后跳到附加在它后面的程序（arm64 内核或 U-Boot）。
 
-- 参考实现：[mt6735-mainline/bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)。`main.S` 只有一条 SMC；`SConstruct` 里 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000`，**需按 V168 的 boot.img 布局改写**（本机 kernel_addr = `0x40008000`，AArch64 目标地址要另选，避开 LK 期望区）。
+- 参考实现：[mt6735-mainline/bootshim](https://github.com/external-mirrors/mt6735-mainline-bootshim)。`main.S` 只有一条 SMC；`SConstruct` 里的默认值 `aarch32_base = 0x40004000`、`aarch64_base = 0x40008000` 是社区默认布局，**需按 V168 的 boot.img 布局改写**（本机 kernel_addr = `0x40008000`，AArch64 目标地址要另选，避开 LK 期望区）。
 - 若镜像超过 boot 分区容量（分区 16 MiB，原镜像有效段 7688192 字节（约 7.3 MiB），有余量但 arm64 内核可能更大），则 shim 后接 U-Boot，由 U-Boot 从存储加载内核 —— 与 mt6735-mainline 相同。
 
 **路径 B：32 位主线（保底）**

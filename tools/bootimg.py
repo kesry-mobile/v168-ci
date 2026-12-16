@@ -7,7 +7,7 @@
 每个段都按 page_size 对齐（v2 的 dtb 段紧跟其后）。
 
 用法:
-    bootimg.py info   <boot.img> [--json]
+    bootimg.py info   <boot.img>
     bootimg.py unpack <boot.img> <outdir> [--decompress]
     bootimg.py pack   <indir> <out.img> [--kernel-addr ADDR] [--bootopt S]
 """
@@ -269,7 +269,6 @@ def main(argv):
 
     p_info = sub.add_parser("info", help="查看 header 与 bootopt")
     p_info.add_argument("image")
-    p_info.add_argument("--json", action="store_true")
 
     p_un = sub.add_parser("unpack", help="解包到目录")
     p_un.add_argument("image")
