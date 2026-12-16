@@ -283,7 +283,11 @@ jobs:
           chmod +x "$wrapper"
           export DCT_DIR="$PWD/scripts/dct"
 
-          make "$LK_PROJECT" drvgen DRVGEN_TOOL="$wrapper" 2>&1 | tee -a "$log"
+          make_args=(TOOLCHAIN_PREFIX="$TOOLCHAIN_PREFIX")
+          if [ -n "${LK_MEMBASE}" ]; then
+            make_args+=("MEMBASE=${LK_MEMBASE}")
+          fi
+          make "$LK_PROJECT" "${make_args[@]}" drvgen DRVGEN_TOOL="$wrapper" 2>&1 | tee -a "$log"
           rc=${PIPESTATUS[0]}
 
           if [ -s "build-$LK_PROJECT/inc/cust_kpd.h" ]; then
@@ -319,14 +323,20 @@ jobs:
             make_args+=("MEMBASE=${LK_MEMBASE}")
             echo "MEMBASE=${LK_MEMBASE}（覆盖 target rules.mk 里通用工程的 0x41E00000）"
             # MEMBASE 是编译期 -D，改它必须重编所有 .o；drvgen 步骤可能已经
-            # 用默认 MEMBASE 构建过，直接 make 会 "Nothing to be done"，
-            # 看起来像是覆盖没生效（lk run 49832635128 就栽在这）。
-            # 只删对象/链接产物，保留 build-*/inc 下 drvgen 生成的头。
-            find "build-${LK_PROJECT}" -maxdepth 6 -type f \
-              \( -name '*.o' -o -name '*.a' -o -name '*.d' -o -name '*.elf' \
-                 -o -name 'lk.bin' -o -name '*.dwarf' \) -delete 2>/dev/null || true
-            rm -f "build-${LK_PROJECT}/lk.bin" "build-${LK_PROJECT}/lk.elf" 2>/dev/null || true
-            echo "已清理 build-${LK_PROJECT} 里的对象，强制用 MEMBASE=${LK_MEMBASE} 重编"
+            # 构建过（lk run 49832635128 就栽在这：只删 .o 时旧 lk ELF 还在，
+            # make 直接 objcopy 旧 ELF，基址没变）。这里保留 drvgen 生成的
+            # build-*/inc 头，其余全部删掉强制重编。
+            keep="$RUNNER_TEMP/lk-inc-keep"
+            rm -rf "$keep"
+            if [ -d "build-${LK_PROJECT}/inc" ]; then
+              cp -a "build-${LK_PROJECT}/inc" "$keep"
+            fi
+            rm -rf "build-${LK_PROJECT}"
+            mkdir -p "build-${LK_PROJECT}/inc"
+            if [ -d "$keep" ]; then
+              cp -a "$keep/." "build-${LK_PROJECT}/inc/"
+            fi
+            echo "已清理 build-${LK_PROJECT}（保留 inc），强制用 MEMBASE=${LK_MEMBASE} 重编"
           fi
           if [ "${FORCE_K64}" = "true" ]; then
             make_args+=(V168_FORCE_K64=1)
@@ -336,6 +346,18 @@ jobs:
           set -o pipefail
           make "$LK_PROJECT" "${make_args[@]}" "build-${LK_PROJECT}/lk.bin" 2>&1 \
             | tee "$GITHUB_WORKSPACE/out/build.log"
+
+      - name: 确认 MEMBASE 真的编进镜像
+        if: ${{ env.LK_MEMBASE != '' }}
+        run: |
+          set -euo pipefail
+          if ! grep -q -- "-DMEMBASE=${LK_MEMBASE}" "$GITHUB_WORKSPACE/out/build.log"; then
+            echo "::warning::build.log 里没找到 -DMEMBASE=${LK_MEMBASE} 的编译命令，继续但请检查产物基址断言"
+          else
+            echo "编译命令里已带 -DMEMBASE=${LK_MEMBASE}"
+          fi
+          cc=$(grep -c "CC " "$GITHUB_WORKSPACE/out/build.log" || true)
+          echo "编译次数(CC 行): $cc"
 
       - name: 整理产物 + 校验
         run: |
