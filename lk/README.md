@@ -10,10 +10,15 @@
 
 背景与实机结论见 [docs/1-lk-boot-64bit.md](../docs/1-lk-boot-64bit.md)：原机 LK **实测不能**引导 64 位内核，本目录是「换掉 LK 里的 64 位判断/加载缺陷，单独出一个 `lk_64.bin`」这条路线的实现。
 
-> 状态（2026-12-16，首次落地）：**构建流程与补丁已就绪，只做了静态验证（补丁可干净应用、
-> workflow 的 YAML/shell 语法检查通过）；按项目规则本地不做任何编译，`lk_64.bin` 还没在
-> 任何环境里真正构建出来，首次 GitHub Actions 运行才是第一次编译。** 产物要实机刷入验证；
-> 本文「风险」一节务必先读。
+> 状态（2026-12-16）：
+> - 首次 CI（run 49729658964 / job 153192491844，commit 202b568）**失败**：DCT 头生成阶段
+>   `DrvGen` 解析 `codegen.dws` 失败（该文件是**老的二进制 MDRV 格式**），内部回退
+>   `scripts/dct/old_dct/DrvGen` 时因 sparse-checkout 把 `old_dct/**` 排掉而报
+>   `error no: 2`(ENOENT)，于是 `cust_kpd.h` 等生成头缺失。
+>   → 已修：sparse 保留 `old_dct/**`、统一 UTF-8 locale、增加「预生成 DCT 头 + 回退诊断」
+>   步骤和 `DRVGEN_TOOL` 包装脚本（新版失败直接调 old_dct），详见 §3.3。
+> - 除上面这次 CI 报错外，**`lk_64.bin` 仍未真正构建出来**；按项目规则本地不做任何编译、
+>   也不跑 qemu，构建只在 CI 进行。产物要实机刷入验证；本文「风险」一节务必先读。
 
 ---
 
@@ -139,29 +144,61 @@ make bd6737t_65_b_m0 TOOLCHAIN_PREFIX=arm-linux-gnueabi- -j"$(nproc)" \
 
 1. **x86-64 的 runner**：`project/*.mk` 里 `target/<T>/inc` 没有预生成的 DCT 头文件，
    `scripts/drvgen/drvgen.mk` 会调用 `scripts/dct/DrvGen` 生成 `inc/cust_kpd.h`、`cust_eint.h`、
-   `cust_gpio_boot.h`、`cust_gpio_usage.h`、`cust_adc.h`、`pmic_drv.[ch]`、以及 mt6735 的
-   dtsi/pinfunc 等一共 20 多个头文件。`DrvGen` 是 **x86-64 ELF + 仓库自带的 Qt5 动态库**
-   （`scripts/dct/lib/*.so`），只能跑在 x86-64 上（或 x86-64 qemu-user 里）。
-   `ubuntu-24.04` runner 满足。
-2. `arm-linux-gnueabi-gcc` / `binutils-arm-linux-gnueabi`（Ubuntu 24.04 = GCC 13；
-   Debian 12 的 GCC 12.2 交叉包也能跑通到 drvgen 阶段）。
+   `cust_gpio_boot.h`、`cust_gpio_usage.h`、`cust_adc.h`、`pmic_drv.[ch]`、`cust_power.h`、
+   `cust_clk_buf.h`、`cust_i2c.h`、`cust_eint_md1.h`、mt6735 的 dtsi/pinfunc 等 20+ 个文件。
+   - `scripts/dct/DrvGen`：**x86-64 ELF + 仓库自带 Qt5 动态库**（`scripts/dct/lib/*.so`），
+     只能跑在 x86-64 上；`ubuntu-24.04` runner 满足。
+   - **关键坑（首次 CI 踩过）**：本仓库 `target/*/dct/*/codegen.dws` 是**老的二进制 MDRV 格式**
+     （magic `MDRV`，`bldr_load_dtb` 无关，是 DCT 的 Device Working Sheet）。
+     新版 `DrvGen` 解析它会报 `cannot parse dws file ...: Encountered incorrectly encoded content`，
+     然后**内部回退**执行 `scripts/dct/old_dct/DrvGen`（**i386 静态 ELF**，`ELFCLASS32/EM_386`，
+     无 `PT_INTERP`，x86-64 内核靠 IA32 兼容直接执行，不需要装 32 位库）。
+     因此 **sparse-checkout 必须保留 `scripts/dct/old_dct/**`**（首次失败就是把它排掉了）。
+     workflow 里另外加了两层兜底：CWD 放 `old_dct` 软链；用 `DRVGEN_TOOL` 包装脚本
+     （新版失败就直接调 `old_dct/DrvGen`），并把 DrvGen 全量输出写到 `out/drvgen.log`。
+   - 若 runner 内核**没有** IA32 兼容（极少数环境，现象是 `Exec format error` / `error no: 8`），
+     old_dct 跑不起来，走 §3.5 的预生成头方案。
+2. `arm-linux-gnueabi-gcc` / `binutils-arm-linux-gnueabi`（Ubuntu 24.04 = GCC 13）。
 3. 仓库自带的预编译安全库（`platform/mt6735/lib/*.a`）——不重编、也不需要 Android 源码树。
 4. 只构建 `lk.bin` 目标时**不需要 host gcc**（`appsboot.mbn` 才需要 `mkheader`）；
    若执行不带目标的 `make`，会额外用 host gcc 编 `mkheader` 并生成 `appsboot.mbn`。
+5. locale：DrvGen/old dct 对编码敏感，workflow 里统一 `LANG/LC_ALL=C.UTF-8`。
 
-### 3.4 验证记录（静态，不编译）
+### 3.4 验证记录
 
-按项目规则（不在本地编译内核/LK，构建一律走 CI），本目录的验证只做静态检查：
+按项目规则（不在本地编译内核/LK，也不跑 qemu，构建一律走 CI）：
 
 - ✅ pin 住的 commit `89eaf42…` 能按 workflow 的 sparse/blobless 方式 fetch + checkout；
 - ✅ 三个补丁在 pin 的源码上 `git apply --check` **干净通过**（pristine 逐个 + 0001→0002→0003
   顺序累计都验证过），diffstat：`app/mt_boot/mt_boot.c` +104/−15、两个 `project/*.mk` 各 +8；
 - ✅ `.github/workflows/lk.yml` 可被 YAML 解析（本容器没有 python/pyyaml，用 Node 的
-  `js-yaml` 解析）；其中 7 个 `run:` 步骤逐个过 `bash -n`；
-- ⚠️ **未验证**：整包编译能否通过、GCC 13 兼容性、链接结果、真实镜像大小（预估见 §7）。
-  以第一次 CI 运行结果为准；若失败，先看 artifact 里的 `build.log`，常见方向：
-  `scripts/dct/DrvGen`（x86-64 预编译工具，见 §3.3）、GCC 10+ `-fno-common` 造成旧 LK
-  重复符号（可在 `project/*.mk` 追加 `CFLAGS += -fcommon` 作为新补丁）、`ld.bfd` 参数差异。
+  `js-yaml` 解析）；所有 `run:` 步骤逐个过 `bash -n`；
+- ❌ **CI #1（run 49729658964, commit 202b568）**：DCT 头生成失败（old_dct 被 sparse 排除，
+  `error no: 2`）→ 已按 §3.3 修复；
+- ⚠️ **仍未验证**：整包编译、GCC 13 兼容性、链接结果、真实镜像大小（预估见 §7）。
+  若下一次 CI 仍失败，先看 artifact 里的 `drvgen.log` / `build.log`，常见方向：
+  老 `DrvGen`（i386）能否 exec、GCC 10+ `-fno-common` 造成旧 LK 重复符号
+  （可在 `project/*.mk` 追加 `CFLAGS += -fcommon` 作为新补丁）、`ld.bfd` 参数差异。
+
+### 3.5 备选：预生成 DCT 头（old_dct 不可执行时）
+
+如果 old_dct（i386 静态）在 runner 上也跑不起来（`drvgen.log` 里出现
+`Exec format error` / `cannot execute binary file`），不要伪造成功，按下面换方案：
+
+1. 在一台能执行 i386 程序（或 Windows 上用 `scripts/dct/old_dct/DrvGen.exe`）的机器上，
+   对 `target/<LK_PROJECT>/dct/dct/codegen.dws` 执行 `scripts/drvgen/drvgen.mk` 里的
+   `DrvGen <dws> <out_inc> <out_inc> <type>` 命令，得到 `build-<LK_PROJECT>/inc/` 下的
+   20+ 个头文件；
+2. 把它们按原相对路径提交到 `lk/prebuilt-headers/<LK_PROJECT>/inc/…`（同名同目录结构，
+   内容必须来自**同一个** `codegen.dws`，并在 `lk/prebuilt-headers/README.md` 记录
+   dws 的 sha256、DrvGen 版本/来源）；
+3. workflow 里 drvgen 步骤改为：先复制 `lk/prebuilt-headers/<LK_PROJECT>/` 到
+   `build-<LK_PROJECT>/`，并 `touch` 得比 `codegen.dws` 新，让 `drvgen.mk` 认为已生成
+   （它的 `DRVGEN_PREBUILT_CHECK` 也支持直接从 `target/<T>/` 下拷贝现成文件）；
+4. 这样构建不再依赖 old_dct，但代价是生成头成为仓库里的“固定输入”，换 project/改 dws
+   时必须重新生成。
+
+目前**没有**提交预生成头：先让 CI 用仓库自带的 old_dct 试一次；若确实不行再走这条路。
 
 ## 4. 补丁集（`patches/`）
 

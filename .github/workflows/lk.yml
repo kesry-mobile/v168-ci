@@ -74,6 +74,10 @@ jobs:
     env:
       LK_PROJECT: ${{ inputs.lk_project || 'bd6737t_65_b_m0' }}
       FORCE_K64: ${{ inputs.force_k64 == true }}
+      # DrvGen/old dct 对 locale 敏感（首次 CI 报过 “incorrectly encoded content”），
+      # 统一成 UTF-8，避免 runner 默认 C locale 影响工具解析/输出。
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
 
     steps:
       - name: 签出 v168-ci
@@ -104,10 +108,17 @@ jobs:
           src="$RUNNER_TEMP/lk-src"
 
           # 只检出 linux/bootloader/lk（仓库里还有 260 MB 的内核/Android 树），
-          # 再排掉 scripts/dct 里的 Windows 工具、old_dct 和 Qt 平台插件。
-          # 注意：构建需要 scripts/dct/DrvGen（x86-64 预编译的 DCT 生成器，
-          # ubuntu runner 是 x86-64 所以能跑，见 README“构建前提”），
-          # 所以 DrvGen 本体和它依赖的 scripts/dct/lib/*.so 都要保留。
+          # 排掉 scripts/dct 里的 Windows dll 与 Qt 平台插件（top-level platforms/）。
+          #
+          # 重要：这里**绝不能**排除 scripts/dct/old_dct/**。
+          # 本仓库 target/*/dct/*/codegen.dws 是老的二进制 MDRV 格式，新版
+          # scripts/dct/DrvGen（x86-64）解析时会报
+          #   "cannot parse dws file ...: Encountered incorrectly encoded content"
+          # 然后它自己回退去执行 scripts/dct/old_dct/DrvGen（i386 静态 ELF）。
+          # 首次 CI（run 49729658964）就是因为这里把 old_dct 排掉了，
+          # 回退时报 "error no: 2"(ENOENT)，cust_kpd.h 等生成头缺失导致编译失败。
+          # 所以：DrvGen 本体、old_dct 整个目录、以及 DrvGen 依赖的
+          # scripts/dct/lib/*.so 都必须保留（见 README §3.3“构建前提”）。
           fetch_lk() {
             local url="$1"
             rm -rf "$src"
@@ -116,7 +127,6 @@ jobs:
             git -C "$src" sparse-checkout init --no-cone
             git -C "$src" sparse-checkout set \
               "/$LK_SUBDIR/**" \
-              "!/$LK_SUBDIR/scripts/dct/old_dct/**" \
               "!/$LK_SUBDIR/scripts/dct/*.dll" \
               "!/$LK_SUBDIR/scripts/dct/platforms/**"
             git -C "$src" -c http.version=HTTP/1.1 \
@@ -136,8 +146,16 @@ jobs:
           git -C "$src" log --oneline -1
           test -f "$src/$LK_SUBDIR/project/$LK_PROJECT.mk" || {
             echo "::error::源码里没有 project/$LK_PROJECT.mk，LK_PROJECT 选错了？"; exit 1; }
-          test -x "$src/$LK_SUBDIR/scripts/dct/DrvGen" || {
-            echo "::warning::scripts/dct/DrvGen 缺失或不可执行，drvgen 阶段大概率失败"; }
+          echo "--- DCT 工具 ---"
+          ls -l "$src/$LK_SUBDIR/scripts/dct/DrvGen" \
+                "$src/$LK_SUBDIR/scripts/dct/old_dct/DrvGen" 2>&1 || true
+          for t in scripts/dct/DrvGen scripts/dct/old_dct/DrvGen; do
+            if [ -x "$src/$LK_SUBDIR/$t" ]; then
+              echo "found: $t"
+            else
+              echo "::warning::缺少 $t；drvgen 阶段可能失败（诊断见 out/drvgen.log）"
+            fi
+          done
 
       - name: 应用 V168 补丁
         run: |
@@ -164,6 +182,86 @@ jobs:
           echo "--- 关键改动确认 ---"
           grep -n "V168_FORCE_K64" "$LK_SUBDIR/project/$LK_PROJECT.mk"
           grep -n "k64_load_addr" "$LK_SUBDIR/app/mt_boot/mt_boot.c" | head -5
+
+      - name: 预生成 DCT 头（drvgen，含老 DCT 回退诊断）
+        run: |
+          # 目标：在真正 make 之前先把 build-$LK_PROJECT/inc/cust_kpd.h 生成出来。
+          # 首次 CI（run 49729658964）：新版 DrvGen 解析不了老格式 codegen.dws，
+          # 回退 old_dct/DrvGen 时因 sparse 排除而 ENOENT，导致 cust_kpd.h 缺失。
+          # 这个步骤把 DrvGen 的全量输出落盘（out/drvgen.log），
+          # 并在头文件没生成时直接 ::error:: 退出，方便下一轮定位。
+          set -uo pipefail
+          cd "$LK_SRC/$LK_SUBDIR" || { echo "::error::进不去 $LK_SRC/$LK_SUBDIR"; exit 1; }
+          log="$GITHUB_WORKSPACE/out/drvgen.log"
+          dws="target/$LK_PROJECT/dct/dct/codegen.dws"
+
+          {
+            echo "=== drvgen 前置检查 $(date -u +%FT%TZ) ==="
+            echo "--- dws 文件 ---"
+            ls -l "$dws" 2>&1 || true
+            file "$dws" 2>&1 || true
+            head -c 16 "$dws" 2>&1 | od -An -tx1 -c || true
+            echo "--- DCT 工具 ---"
+            ls -l scripts/dct/DrvGen scripts/dct/old_dct/DrvGen 2>&1 || true
+            file scripts/dct/DrvGen scripts/dct/old_dct/DrvGen 2>&1 || true
+            echo "(本仓库的 codegen.dws 是老的二进制 MDRV 格式；新版 DrvGen 解析失败时"
+            echo " 会自动回退执行 scripts/dct/old_dct/DrvGen —— 它是 i386 静态 ELF，"
+            echo " x86-64 runner 靠内核 IA32 兼容执行，不需要 32 位库)"
+          } | tee "$log"
+
+          # 兜底 1：CWD 放一个 old_dct 软链（防止工具有人按 ./old_dct/ 找回退程序）
+          [ -e old_dct ] || ln -s scripts/dct/old_dct old_dct
+          chmod +x scripts/dct/DrvGen scripts/dct/old_dct/DrvGen 2>/dev/null || true
+
+          # 兜底 2：DRVGEN_TOOL 包一层 —— 新版 DrvGen 失败就直接调 old_dct/DrvGen，
+          # 不依赖它内部的回退路径解析（首次 CI 的 "error no: 2" 就是回退程序没找到）。
+          wrapper="$RUNNER_TEMP/drvgen-wrapper.sh"
+          cat > "$wrapper" <<'WRAPPER'
+          #!/bin/bash
+          # 先跑新版 DrvGen（x86-64）；失败再直接跑 old_dct/DrvGen（i386 静态 ELF）
+          set -u
+          dct_dir="${DCT_DIR:?DCT_DIR not set}"
+          export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
+          "$dct_dir/DrvGen" "$@"
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "[drvgen-wrapper] new DrvGen failed (rc=$rc), fallback: $dct_dir/old_dct/DrvGen" >&2
+            # old dct 是 2009 年代的老工具，给个超时，挂了就让 drvgen 步骤尽快失败并留日志
+            timeout 60 "$dct_dir/old_dct/DrvGen" "$@"
+            rc=$?
+            echo "[drvgen-wrapper] old DrvGen rc=$rc" >&2
+          fi
+          exit "$rc"
+          WRAPPER
+          chmod +x "$wrapper"
+          export DCT_DIR="$PWD/scripts/dct"
+
+          make "$LK_PROJECT" drvgen DRVGEN_TOOL="$wrapper" 2>&1 | tee -a "$log"
+          rc=${PIPESTATUS[0]}
+
+          if [ -s "build-$LK_PROJECT/inc/cust_kpd.h" ]; then
+            echo "drvgen OK: build-$LK_PROJECT/inc/cust_kpd.h"
+            ls -l "build-$LK_PROJECT/inc/" | head -30
+            exit 0
+          fi
+
+          {
+            echo "=== drvgen 失败诊断 ==="
+            echo "drvgen rc=$rc"
+            echo "--- build 目录现状 ---"
+            find "build-$LK_PROJECT" -maxdepth 2 -type f 2>/dev/null | sort | head -60 || true
+            echo "--- scripts/dct 目录 ---"
+            ls -l scripts/dct 2>&1 | head -30 || true
+            echo "--- scripts/dct/old_dct 目录 ---"
+            ls -l scripts/dct/old_dct 2>&1 | head -40 || true
+            echo "--- 直接执行 old_dct/DrvGen（只看能否 exec，10s 超时防止 GUI 卡住）---"
+            timeout 10 ./scripts/dct/old_dct/DrvGen 2>&1 | head -5 || true
+            echo "--- 若是 'Exec format error'：runner 没有 IA32 兼容，"
+            echo "    需要用 lk/prebuilt-headers/ 预生成头方案（README §3.5）---"
+          } | tee -a "$log"
+
+          echo "::error title=DCT 头生成失败::DrvGen 未生成 build-$LK_PROJECT/inc/cust_kpd.h（见 out/drvgen.log）"
+          exit 1
 
       - name: 构建 lk.bin
         run: |
@@ -228,6 +326,10 @@ jobs:
             echo "force_k64           : ${FORCE_K64}"
             echo "toolchain           : $(arm-linux-gnueabi-gcc --version | head -1)"
             echo "binutils            : $(arm-linux-gnueabi-ld.bfd --version | head -1)"
+            echo "dct_new_tool        : $(file -b scripts/dct/DrvGen 2>/dev/null | cut -c1-80)"
+            echo "dct_old_tool        : $(file -b scripts/dct/old_dct/DrvGen 2>/dev/null | cut -c1-80)"
+            echo "dws                 : target/$LK_PROJECT/dct/dct/codegen.dws"
+            echo "dws_sha256          : $(sha256sum "target/$LK_PROJECT/dct/dct/codegen.dws" | cut -d' ' -f1)"
             echo "host                : $(uname -srm) / ${ImageOS:-unknown} ${ImageVersion:-}"
             echo "v168_ci_commit      : $GITHUB_SHA"
             echo "built_at_utc        : $(date -u +%FT%TZ)"
@@ -248,13 +350,14 @@ jobs:
         run: |
           {
             echo "LK 构建失败。排查顺序："
-            echo "1) artifact 里的 build.log（本步骤之后仍会上传）；"
-            echo "2) 是否卡在 scripts/dct/DrvGen（x86-64 预编译工具，只能在 x86-64 runner 上跑）；"
-            echo "3) 是否卡在 tools 链（arm-linux-gnueabi-gcc / ld.bfd 是否装好）；"
+            echo "0) out/drvgen.log：DCT 头生成（DrvGen / old_dct 回退）的完整日志与 dws 编码探测；"
+            echo "1) out/build.log：make 全量日志；"
+            echo "2) 是否卡在 scripts/dct/DrvGen（x86-64）或 old_dct/DrvGen（i386 静态，需 runner 内核 IA32 兼容）；"
+            echo "3) 是否卡在工具链（arm-linux-gnueabi-gcc / ld.bfd 是否装好）；"
             echo "4) 源码 commit 变了导致补丁上下文不匹配（看“应用 V168 补丁”步骤）。"
             echo "详见 lk/README.md。"
           } | tee "$GITHUB_WORKSPACE/out/FAILURE-HINT.txt"
-          echo "::error title=LK 构建失败::见 artifact 中的 build.log 与 FAILURE-HINT.txt"
+          echo "::error title=LK 构建失败::见 artifact 中的 drvgen.log / build.log / FAILURE-HINT.txt"
 
       - name: 上传构建产物
         if: always()
