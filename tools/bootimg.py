@@ -226,8 +226,9 @@ def pack(indir, out_path, kernel_addr=None, bootopt=None):
         hdr["kernel_addr"] = "0x%08x" % kernel_addr
     cmdline = hdr["cmdline"]
     if bootopt:
+        # bootopt 放最前面：与 stock boot.img 的 cmdline 顺序一致，preloader/LK 解析更稳。
         toks = [t for t in cmdline.split() if not t.startswith("bootopt=")]
-        cmdline = " ".join(toks + ["bootopt=" + bootopt])
+        cmdline = " ".join(["bootopt=" + bootopt] + toks)
 
     name = hdr["name"].encode()[:15].ljust(16, b"\0")
     cmdline_b = cmdline.encode()[:511].ljust(512, b"\0")
