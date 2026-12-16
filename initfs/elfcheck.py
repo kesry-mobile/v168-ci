@@ -99,8 +99,15 @@ def find_lib(root, soname):
 
 
 def main(argv):
+    skip = []
+    if "--skip" in argv:
+        argv = list(argv)
+        while "--skip" in argv:
+            i = argv.index("--skip")
+            skip.append(argv[i + 1].strip("/"))
+            del argv[i:i + 2]
     if len(argv) != 1:
-        raise SystemExit("用法：python3 initfs/elfcheck.py <rootdir>")
+        raise SystemExit("用法：python3 initfs/elfcheck.py [--skip PATH] <rootdir>")
     root = argv[0]
     if not os.path.isdir(root):
         raise SystemExit("elfcheck: 目录不存在：%s" % root)
@@ -121,6 +128,9 @@ def main(argv):
                 errors.append("%s：读取失败（%s）" % (full, exc))
                 continue
             rel = "/" + os.path.relpath(full, root)
+            rel_n = rel.strip("/")
+            if any(rel_n == p or rel_n.startswith(p + "/") for p in skip):
+                continue
             elf_count += 1
             try:
                 elf = Elf(full)

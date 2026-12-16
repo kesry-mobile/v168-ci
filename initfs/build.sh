@@ -216,14 +216,45 @@ inst "$EX/$PKG_DEVMAPPER/usr/lib/libdevmapper.so.1.02" "$ROOT/usr/lib/libdevmapp
 need "$EX/$PKG_TERMINFO/etc/terminfo"
 cp -a "$EX/$PKG_TERMINFO/etc/terminfo" "$ROOT/etc/"
 
-# 5) /init（PID 1）
+# 5) WMT/WiFi/BT/GPS：固件（内核按 /vendor/firmware 路径读）+ 原厂用户态
+#    固件来源：v168-ci/artifacts/wmt/firmware（从原机 system.img 的 /system/etc/firmware 提取，
+#    内核 WMT 读 WMT_SOC.cfg、WLAN gen2 读 WIFI_RAM_CODE_6735，路径都是 /vendor/firmware/）。
+#    用户态 wmt_loader/6620_launcher 是 Android bionic 程序（PT_INTERP=/system/bin/linker），
+#    在 musl initramfs 里不能执行，只作为「原厂参考 + 后续 bionic 环境/内核侧 fallback 的素材」；
+#    因此 elfcheck 对 /system/bin 加 --skip，避免把 bionic 依赖当成 musl 缺失。
+WMT_SRC=$REPO/artifacts/wmt
+if [ -d "$WMT_SRC/firmware" ]; then
+    mkdir -p "$ROOT/vendor/firmware"
+    cp -a "$WMT_SRC/firmware/." "$ROOT/vendor/firmware/"
+    chmod -R a+r "$ROOT/vendor/firmware"
+    info "WMT 固件：$(find "$ROOT/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+fi
+if [ -d "$WMT_SRC/bin" ]; then
+    mkdir -p "$ROOT/system/bin" "$ROOT/system/lib"
+    for f in wmt_loader 6620_launcher; do
+        if [ -f "$WMT_SRC/bin/$f" ]; then
+            cp "$WMT_SRC/bin/$f" "$ROOT/system/bin/$f"
+            chmod 0755 "$ROOT/system/bin/$f"
+        fi
+    done
+    cat > "$ROOT/system/bin/README-wmt" <<'EOF'
+原厂 WMT 用户态（wmt_loader / 6620_launcher）是 Android bionic 程序，
+PT_INTERP=/system/bin/linker，在 musl initramfs 中不可执行。
+它们随镜像保留只作参考；WMT 的 bring-up 计划改由内核侧 fallback
+（自动识别 SOC chipid + 内核直接加载 patch/firmware）完成，见
+v168-ci/docs/5-wmt-port.md 的「用户态替代方案」。
+EOF
+    info "WMT 用户态：/system/bin/{wmt_loader,6620_launcher}（bionic，仅占位）"
+fi
+
+# 6) /init（PID 1）
 need "$HERE/init"
 cp "$HERE/init" "$ROOT/init"
 chmod 0755 "$ROOT/init"
 
-# 6) 静态校验：aarch64 ELF + 依赖齐全（不执行目标代码）
+# 7) 静态校验：aarch64 ELF + 依赖齐全（不执行目标代码；/system/bin 是 bionic 占位，跳过）
 info "校验 ELF 架构与依赖"
-python3 "$HERE/elfcheck.py" "$ROOT" || die "ELF 依赖校验失败（见上面的明细）"
+python3 "$HERE/elfcheck.py" --skip system/bin "$ROOT" || die "ELF 依赖校验失败（见上面的明细）"
 
 # ---------------------------------------------------------------- 打包
 
