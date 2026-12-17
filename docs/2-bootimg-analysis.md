@@ -113,8 +113,16 @@ dummy-read 模块（`platform/mt6735/mt_dummy_read.c`）**运行时加进去的*
    决定的保留内存，统一放在 `mt6735.dtsi` 的 `reserved-memory`；board 文件不再出现
    这些地址，只放板级差异（UART/MMC/USB/WDT 等）。
 3. **PSCI 用主线 compatible**：`compatible = "arm,psci-1.0", "arm,psci-0.2"` +
-   `method = "smc"`，不再写 `cpu_suspend/off/on = <0x8400000x>` 这类裸函数号
-   （PSCI 版本和功能由固件在运行时上报）。
+   `method = "smc"`，不再写 `cpu_suspend/off/on = <0x8400000x>` 这类裸函数号。
+   依据：`arm,psci.yaml` 规定 PSCI 0.2/1.0 节点只需要 `method`，那三个属性是
+   0.1（无法查询版本）专用；内核 `drivers/firmware/psci/psci.c` 对 0.2/1.0 的
+   处理都是 `psci_0_2_init() → psci_probe()`，由 `PSCI_VERSION`（运行时 SMC）
+   探测固件版本后再装函数表，所以列 1.0+0.2 两个 compatible 安全、不需要为
+   这个改动单独上机测试。唯一会失败的情况是 ATF 只报 PSCI 0.1（内核会打印
+   `Conflicting PSCI version detected` 并返回错误）——MT6735 的 ATF 是 0.2/1.0，
+   基本不会踩到；真遇到就回退成 legacy `arm,psci` + 保留 `cpu_*` 属性排查。
+   上机确认点（bring-up 顺带覆盖）：dmesg 出现 `PSCIvX.Y detected in firmware.`、
+   `SMP: Brought up 4 CPUs`，reboot/poweroff 正常。
 4. **vendor 节点保留兼容性但注明来源**：`mediatek,ram_console`、`mediatek,pstore`、
    `reserve-memory-ccci_*`、`mediatek,mt6735-atf-reserved-memory` 等目前没有主线
    binding，DTS 里保留 compatible 是为了以后移植 vendor 驱动；等上游收编时再按
