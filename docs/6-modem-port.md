@@ -144,7 +144,11 @@ WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#includ
 | 50025864252 | 0f9ff974c | 失败：`kill_pid_info` 第 2 参数要 `struct kernel_siginfo`（→改声明） |
 | 50027216463 | b067497e8 | 失败：`No rule to make target 'eccci/ccci_platform.o'`——平台对象在 `mt6735/` 子目录，Makefile 错写成顶层 `ccci-y`（已改成 `obj-$(CONFIG_MTK_ECCCI_DRIVER) += mt6735/` 并重写 `mt6735/Makefile`） |
 | 50062403928 | a8b066318 | 失败：`register_syscore_ops` 已删除、`syscore_ops.suspend/resume` 多 `void *data` 参数（已适配：`register_syscore(struct syscore *)` + 回调加参数） |
-| 待定 | 4c7223ef1 | syscore 适配后重跑 |
+| 50063916919 | 4c7223ef1 | 失败：`SET_ACCESS_PERMISSON` 是 8 参数版（`CONFIG_ARCH_MT6735`），stub 写成了 4 参数 |
+| 50065200828 | 4e1994d5b | 失败：`cldma_platform.c` 缺 `<linux/pinctrl/consumer.h>`、`clk_buf_ctrl_lock` 未定义（stub 加 `DEFINE_MUTEX`） |
+| 50066681261 | 4c72f388e | 失败：链接 `multiple definition of emi_mpu_set_region_protection`（WMT 的 `compat/wmt_compat_stubs.c` 已有同名 no-op，去掉 ccci 里的重复定义） |
+| 50068177554 | dc3397978 | 失败：链接期未定义符号 `IMM_GetOneChannelValue`、`IMM_get_adc_channel_num`、`get_max_DRAM_size`、`get_phys_offset`、`mt_irq_dump_status`、`ccmni_ops`（已补 stub / 占位 `ccmni_ops`） |
+| 待定 | 685118175 | 补链接符号后重跑 |
 
 ## 5. 已知风险 / 待确认
 
