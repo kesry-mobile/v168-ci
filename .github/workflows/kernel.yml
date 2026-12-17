@@ -97,8 +97,11 @@ jobs:
             -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
             /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
-          timeout 300 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
-          timeout 300 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          # 交叉工具链整套有 60 MB+，runner 到官方源偶尔很慢（run 50010671821 就
+          # 因为 300 s 不够、apt 还在下载 gcc-15-aarch64 时被 timeout 杀掉）；
+          # 放宽到 900 s，并保留 Acquire::Retries。
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu ccache \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd
