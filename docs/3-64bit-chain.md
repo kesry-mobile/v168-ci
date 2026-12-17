@@ -41,6 +41,31 @@ LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64
 
 > 这三点说明：此前"LK 不响应第三段"的实机结论很可能是上述对齐 trap 造成的假阴性——`lk_64.bin` 正好验证这个假设。
 
+## 3.5 arm64 Image 体积与 LK 的 K64 解压窗口（2026-12-17 实测）
+
+下载内核 artifact 解压后实测：**`Image` = 35,326,464 B（33.7 MiB）**，而原机 LK 的
+K64 路径是「把 `Image.gz` 解压到 `g_boot_hdr->kernel_addr`」：
+
+- 内核加载地址 `0x40080000`，LK 自己链接在 `0x41E00000` → 物理空隙只有
+  `0x41E00000 - 0x40080000 = 0x1D80000`（29.5 MiB）；
+- LK 源码里 `decompress_kernel(..., 0x1C00000)` 的解压输出上限是 **28 MiB**。
+
+33.7 MiB 的内核无论走 flash boot 还是 `fastboot boot`，到解压这步都放不下 →
+LK 打印 `decompress kernel image fail!!!` 后 `while(1)` → 复位（表现为回 Android/重启）。
+这解释了「原机 LK 明明有 K64 路径却起不来」的实测现象，也说明**先要把 Image 压进 28 MiB**，
+再谈 LK patch。
+
+裁剪 `v168_defconfig`（kernel `fac547f5e`，去掉非常用子系统：DRM/SCSI/KVM/NFS/CIFS/
+BTRFS/netfilter/tracing/USB storage/HID 等，保留 serial/MMC/ext4/initramfs/USB gadget/
+GPIO/pinctrl/clk/regulator/thermal 与 WMT/WiFi/BT/GPS 所需项）后：
+
+| 项 | 裁剪前（`0c202129b`） | 裁剪后（`fac547f5e`） |
+| --- | --- | --- |
+| `Image` | 35,326,464 B（33.7 MiB，> 28 MiB 上限） | **23,992,832 B（22.9 MiB，✓ 放得下）** |
+| `Image.gz` | 14,449,498 B | 9,784,492 B |
+| `boot.img` | 16,279,552 B | **12,793,856 B** |
+| CI run | 49769048087 | **49964488296** |
+
 ## 4. 刷写与回滚（`fastboot flash boot` 与 `fastboot boot` 都已确认可用）
 
 > 2026-12-17 修正：`fastboot boot <boot.img>` **可用**（此前记录的「不可用」作废）。
