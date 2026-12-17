@@ -140,7 +140,9 @@ WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#includ
 | 50020811397 | 7f8557865 | 失败：`ccci_off.c` void 函数里 `return 0` |
 | 50022155953 | 43934e1d5 | 失败：`in_irq()` 已删除（→`in_hardirq()`）、`skb->tstamp.tv64` 字段已删除（→`ktime_to_ns`/`ns_to_ktime`） |
 | 50023480090 | 0baa13618 | 失败：`__gpio_get_value`（→`gpio_get_value`）、`CLK_BUF_SWCTRL_STATUS_T` 未定义 |
-| 待定 | df22e080c | 补 `CLK_BUF_SWCTRL_STATUS_T`、gpio 改名后重跑 |
+| 50024871504 | df22e080c | 失败：`kill_proc_info` 已删除（→`kill_pid_info`+`find_get_pid`） |
+| 50025864252 | 0f9ff974c | 失败：`kill_pid_info` 第 2 参数要 `struct kernel_siginfo`（→改声明） |
+| 待定 | b067497e8 | 修正 `sig_info` 类型后重跑（本轮已编译过 port_proxy.o 之前的全部 ccci 文件） |
 
 ## 5. 已知风险 / 待确认
 
