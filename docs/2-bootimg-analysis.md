@@ -101,6 +101,28 @@ dummy-read 模块（`platform/mt6735/mt_dummy_read.c`）**运行时加进去的*
 `fps=5935`、`vram=13172736`（12.56 MiB）、`printk.disable_uart=1`、
 `bootopt=64S3,32N2,32N2`（原厂 32 位布局）。
 
+### 4.2 DTS 主线化约定（2026-12-17）
+
+写进内核的 DTS 按上游习惯整理，不直接把「魔法值」散落在 board 文件里：
+
+1. **能用 dt-bindings 宏的，一律用宏**：`GIC_SPI`/`GIC_PPI` + `IRQ_TYPE_*`、
+   `CLK_*`（`mediatek,mt6735-{topckgen,pericfg,infracfg}.h`）、
+   `MT6735_PERI_RST0_*`、`MT6735_POWER_DOMAIN_*`、`GPIO_ACTIVE_*`、`PHY_TYPE_USB2`。
+2. **SoC 级地址/内存布局放 SoC dtsi**：ATF、ram_console、pstore、minirdump、CCCI
+   md1/md3、consys、`dram_r0/r1_dummy_read` 这些由 MT6735 启动链（preloader+LK）
+   决定的保留内存，统一放在 `mt6735.dtsi` 的 `reserved-memory`；board 文件不再出现
+   这些地址，只放板级差异（UART/MMC/USB/WDT 等）。
+3. **PSCI 用主线 compatible**：`compatible = "arm,psci-1.0", "arm,psci-0.2"` +
+   `method = "smc"`，不再写 `cpu_suspend/off/on = <0x8400000x>` 这类裸函数号
+   （PSCI 版本和功能由固件在运行时上报）。
+4. **vendor 节点保留兼容性但注明来源**：`mediatek,ram_console`、`mediatek,pstore`、
+   `reserve-memory-ccci_*`、`mediatek,mt6735-atf-reserved-memory` 等目前没有主线
+   binding，DTS 里保留 compatible 是为了以后移植 vendor 驱动；等上游收编时再按
+   新 binding 改写（例如 ccci 的 `size/alignment/alloc-ranges` 改成
+   `reg`/`shared-dma-pool`、pstore 改成 `ramoops`）。
+5. **注释写依据**：每个非通用节点/属性旁边注明来自原机静态 DTB、实机
+   `/proc/device-tree` 还是 vendor 源码，避免下次把「原机值」当成主线约定。
+
 ## 5. ramdisk 与分区表
 
 - gzip 压缩，解压后 cpio newc 59 个文件 + TRAILER（含 `.backup/.magisk` 等痕迹 → 该机历史上被 Magisk root 过）。
