@@ -136,7 +136,11 @@ WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#includ
 | 50014756786 | 551a83bee | 失败：WMT 缺 `conn_md_exp.h` |
 | 50016615644 | b9b46ddc6 | 失败：`IPC_L4C_MSG_ID_BEGIN` 未定义、`asm/memblock.h`、`strncpy`、`local_clock` |
 | 50018017375 | 20f5e1dbc | 失败：`strncpy`（7.3.9 已删除）、`mtk_rtc.h` 宏、`AP_MOD_WMT`/`MD_MOD_EL1` |
-| 待定 | 38694883e | 第三轮修正（strscpy、rtc 宏、模块 ID）后重跑 |
+| 50019457976 | 38694883e | 失败：`ccci_private_log.c` 缺 `sched/clock.h`（local_clock） |
+| 50020811397 | 7f8557865 | 失败：`ccci_off.c` void 函数里 `return 0` |
+| 50022155953 | 43934e1d5 | 失败：`in_irq()` 已删除（→`in_hardirq()`）、`skb->tstamp.tv64` 字段已删除（→`ktime_to_ns`/`ns_to_ktime`） |
+| 50023480090 | 0baa13618 | 失败：`__gpio_get_value`（→`gpio_get_value`）、`CLK_BUF_SWCTRL_STATUS_T` 未定义 |
+| 待定 | df22e080c | 补 `CLK_BUF_SWCTRL_STATUS_T`、gpio 改名后重跑 |
 
 ## 5. 已知风险 / 待确认
 
