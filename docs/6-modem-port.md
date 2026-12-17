@@ -1,6 +1,6 @@
 # 6. Modem（CCCI/ECCCI）移植
 
-> 状态（2026-12-17）：**S0（编译接入）暂停** —— 用户决定优先处理 LK 问题，modem 移植暂缓（代码已导入，编译迭代停在第 9 轮，kernel `b067497e8`）。
+> 状态（2026-12-17）：**S0（编译接入）暂停，但保持 CI 可编译** —— 用户决定优先处理 LK 问题；代码已导入并继续把编译错误修完（当前 kernel `4c7223ef1`，最近两处：Makefile 平台对象路径、syscore API）。
 > 原厂 3.18 `eccci` + `ccci_util`（mt6735 平台）已导入内核并接入构建
 > （kernel `551a83bee`），BSP 头文件替身、平台钩子、DTS 节点、bringup defconfig
 > 都已就位；首次编译 run `50014756786`。
@@ -142,7 +142,9 @@ WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#includ
 | 50023480090 | 0baa13618 | 失败：`__gpio_get_value`（→`gpio_get_value`）、`CLK_BUF_SWCTRL_STATUS_T` 未定义 |
 | 50024871504 | df22e080c | 失败：`kill_proc_info` 已删除（→`kill_pid_info`+`find_get_pid`） |
 | 50025864252 | 0f9ff974c | 失败：`kill_pid_info` 第 2 参数要 `struct kernel_siginfo`（→改声明） |
-| 待定 | b067497e8 | 修正 `sig_info` 类型后重跑（本轮已编译过 port_proxy.o 之前的全部 ccci 文件） |
+| 50027216463 | b067497e8 | 失败：`No rule to make target 'eccci/ccci_platform.o'`——平台对象在 `mt6735/` 子目录，Makefile 错写成顶层 `ccci-y`（已改成 `obj-$(CONFIG_MTK_ECCCI_DRIVER) += mt6735/` 并重写 `mt6735/Makefile`） |
+| 50062403928 | a8b066318 | 失败：`register_syscore_ops` 已删除、`syscore_ops.suspend/resume` 多 `void *data` 参数（已适配：`register_syscore(struct syscore *)` + 回调加参数） |
+| 待定 | 4c7223ef1 | syscore 适配后重跑 |
 
 ## 5. 已知风险 / 待确认
 
