@@ -1,6 +1,6 @@
 # 6. Modem（CCCI/ECCCI）移植
 
-> 状态（2026-12-17）：**S0（编译接入）暂停，但保持 CI 可编译** —— 用户决定优先处理 LK 问题；代码已导入并继续把编译错误修完（当前 kernel `4c7223ef1`，最近两处：Makefile 平台对象路径、syscore API）。
+> 状态（2026-12-17）：**S0（编译接入）完成，CI 已绿** —— kernel `202e35c51`，run `50074324673` 构建成功（Image 23.2 MiB、boot.img 12,931,072 B）。用户决定**优先处理 LK**，modem 后续 S1（上电/探针）暂缓；代码保留在树内、`v168_bringup_defconfig` 里 `CONFIG_MTK_CCCI_DEVICES=y` 可编译。
 > 原厂 3.18 `eccci` + `ccci_util`（mt6735 平台）已导入内核并接入构建
 > （kernel `551a83bee`），BSP 头文件替身、平台钩子、DTS 节点、bringup defconfig
 > 都已就位；首次编译 run `50014756786`。
@@ -148,7 +148,10 @@ WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#includ
 | 50065200828 | 4e1994d5b | 失败：`cldma_platform.c` 缺 `<linux/pinctrl/consumer.h>`、`clk_buf_ctrl_lock` 未定义（stub 加 `DEFINE_MUTEX`） |
 | 50066681261 | 4c72f388e | 失败：链接 `multiple definition of emi_mpu_set_region_protection`（WMT 的 `compat/wmt_compat_stubs.c` 已有同名 no-op，去掉 ccci 里的重复定义） |
 | 50068177554 | dc3397978 | 失败：链接期未定义符号 `IMM_GetOneChannelValue`、`IMM_get_adc_channel_num`、`get_max_DRAM_size`、`get_phys_offset`、`mt_irq_dump_status`、`ccmni_ops`（已补 stub / 占位 `ccmni_ops`） |
-| 待定 | 685118175 | 补链接符号后重跑 |
+| 50069696037 | 685118175 | 失败：链接期 `vmlinux.lds.S` 断言 `Unexpected GOT/PLT entries detected` / `run-time procedure linkages` —— 原厂 `__weak` 函数在 arm64 PIE 链接下生成 PLT |
+| 50071154775 | 2f25b5d05 | 失败：去掉 `__weak` 后 `ccci_util_dummy.c` 与 eccci/`ccci_platform_stubs.c` 的 9 个函数重复定义 |
+| 50072740576 | ad7cab371 | 失败：`ccci_util_dummy.c` 只保留无强定义的占位后仍报 GOT/PLT —— 真正来源是 **未定义的弱符号** `ccci_get_plat_ft_inf`（`ccci_util_lib_sys.c`）和 `mt_power_off`（`mtk_rtc.h` 弱声明） |
+| **50074324673** | **202e35c51** | **成功** ✅ `Image` 24,345,088 B（23.2 MiB，仍 < 28 MiB 解压窗口）、`Image.gz` 9,921,150 B、`v168.dtb` 12,834 B、`boot.img` 12,931,072 B sha256 `f09f22a5980cbbf3ef42e9420e9556ee7e20e87c85143efc4d43cf483c165728` |
 
 ## 5. 已知风险 / 待确认
 

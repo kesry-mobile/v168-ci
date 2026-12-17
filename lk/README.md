@@ -391,3 +391,14 @@ fastboot reboot
 - 保留原机 LK 只改 `boot.img`：风险更低（`fastboot flash boot` 已确认可用、可回滚原
   `android/boot.img`），但需要处理 V168 的
   AArch64 目标地址/shim 长度/boot 分区容量，且内核侧工作量不变。
+
+## 0.2.4 CI 修复：`lk_membase` 为空时的 link-base 断言
+
+`lk.yml` 的「整理产物 + 校验」里有一段校验镜像里绝对指针是否落在链接基址窗口的脚本，
+原来直接 `int(sys.argv[2], 16)`；把 `lk_membase` 默认值改回空（工程默认 `0x41E00000`）后，
+该步骤在空串上抛 `ValueError: invalid literal for int() with base 16: ''`，导致工作流失败
+（run `49840823927`）。已修：传入 `${LK_MEMBASE:-0x41E00000}`，并在脚本里再兜底一次。
+修复后 run `50062405746` **成功**（`lk_64.bin` 按默认基址 `0x41E00000` 校验通过）。
+
+> 注意：该工作流构建的是我们自己的 LK（`lk_64.bin`），只用于实验；实机 64 位引导走的是
+> **原机 `android/lk.img` + 裁剪后的 `boot.img`**（见 `docs/1-lk-boot-64bit.md` 末节）。
