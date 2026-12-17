@@ -10,6 +10,7 @@
 | 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
 | 11 | 2026-12-17 | 设备树 reserved-memory 与原机对齐 | **已完成**：用原机静态 DTB（7 节点）+ 实机 `/proc/device-tree`（9 节点）交叉核对，补上 LK 运行时注入的 `reserve-memory-dram_r0/r1_dummy_read`（各 4 KiB，4 KiB 对齐）和 `ram_console`/`pstore`/`minirdump`/`ccci_md1`/`ccci_md3`/`atf_mem` 的 `compatible`，按原机去掉前三个节点的 `no-map`；consys compatible 直接写进 `v168.dts`（去掉 `v168-wmt.dtsi` 的 `&{/path}` 覆盖）；活树 `bootargs` 确认面板 `lcm=1-nt35521_dsi_6735_H`。详见 `docs/2-bootimg-analysis.md` §4.1 |
 | 12 | 2026-12-17 | DTS 主线化整理 | **已完成**：`mt6735.dtsi` 的 PSCI 改成 `arm,psci-1.0/0.2`（去掉裸 PSCI 函数号）；把 ATF/ram_console/pstore/minirdump/CCCI/consys/dummy_read 共 9 个保留内存节点从 board dts 收进 SoC dtsi，board 文件只留板级差异；约定能用 dt-bindings 宏的地方不用魔法值（时钟/复位/中断/GPIO/电源域/PHY 已是宏）；细节见 `docs/2-bootimg-analysis.md` §4.2 |
+| 13 | 2026-12-17 | Modem（CCCI/ECCCI）移植 | **S0 进行中**：原厂 3.18 `eccci`/`ccci_util`（mt6735 平台）已导入 kernel（commit `551a83bee`），BSP 头文件替身 `ccci_include/`、平台钩子 `ccci_platform_stubs.c`、Kconfig/Makefile 接入、DTS `mdcldma@1000a000`/`ccci_off`、`v168_bringup_defconfig` 打开 CONFIG_MTK_CCCI_DEVICES/ECCCI；首次编译 run `50014756786`；详见 [6-modem-port.md](6-modem-port.md) |
 | 下一步 | ① **64 位真实卡点**：原机 LK K64 解压窗口仅 28 MiB，而旧 `Image` 33.7 MiB → 必然失败；已新增 `v168_bringup_defconfig`（不改原 `v168_defconfig`，kernel `20495604b`）把 `Image` 降到 22.9 MiB（run `49964488296`，`boot.img` 12.79 MB）；CI 早期 bring-up 默认用它。下一步刷该 boot.img 用原机 LK 验证 K64（`fastboot flash boot boot.img` 后正常重启），不行再 patch 原机 LK ② 旧记录（重建 LK 根因已定位）：原机 LK 链接基址 `0x4FF00000`（二进证据：`incomplete bootimage` 的 literal 指针 `0x4ff3bf10`），通用工程默认 `0x41E00000` → preloader 跳飞 → 反复重启；已加 `lk_membase` 重建，run `49837012815` 产物 sha256 `6df92bef…`（基址断言 668 个 0x4FF 指针） ② 实机刷该 LK：不重启=基址修复生效；logo 仍需 `lk_lcm` 换 NT35521 面板 ③ `fastboot boot boot.img` 验证 64 位 ④ `wmtctl`/PMIC/外设 |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
@@ -17,7 +18,7 @@
 
 | 编号 | 日期 | 条目 | 状态 | 结论 / 文档 |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-12-16 | 探查 LK 是否可以引导 64 位内核 | 已实机验证：原厂 LK 直接引导 64 位**失败**；**后续修正**：疑为 `kernel_addr=0x40008000` 非 512 KiB 对齐触发的 trap（假阴性），已由补丁重建的 `lk_64.bin` 解决，见第 6 条 | 原厂 LK 不响应 `bootopt` 第三段；直改 bootopt 路线放弃，改「补丁重建 LK（lk_64.bin）」为主路线、bootshim 为备选。另：`fastboot boot` 不可用、原 Android 系统已崩坏。详见 [1-lk-boot-64bit.md](1-lk-boot-64bit.md) |
+| 1 | 2026-12-16 | 探查 LK 是否可以引导 64 位内核 | **结论多次更正**：原厂 LK **自带 K64 路径**（`bootopt` 第三段 + ATF），`fastboot boot` **可用**（已引导 Magisk 32 位镜像）；重建 `lk_64.bin` 实机反复重启（板级差异）已放弃；64 位卡点是内核 `Image` 33.7 MiB 超过 LK 的 28 MiB 解压窗口，已用 `v168_bringup_defconfig` 压到 22.9 MiB（见 3 号文档 §3.5） | 引导方案：**原机 LK + 64 位布局 boot.img**（`fastboot flash boot`）；bootshim 仅备选。详见 [3-64bit-chain.md](3-64bit-chain.md) |
 | 2 | 2026-12-16 | 拆包 `android/boot.img`：Android 头、dtb 提取与反编译、内核压缩方式、ramdisk | 已完成 | boot image v0 / 页 2048 / 内核 32 位 zImage(gzip) 3.18.19 / 追加 dtb 69560 字节（model `MT6735`）/ ramdisk 含 fstab。产物在 `artifacts/boot/`，详见 [2-bootimg-analysis.md](2-bootimg-analysis.md) |
 | 3 | 2026-12-16 | kernel 仓库初始化：`v168-7.3.9` 分支（上游 Linux 7.3.9 源码首次上传） | 已完成 | 分支 `b2f9b55`，96,107 个文件；整树单次推送 pack 约 296 MB，经 gh-proxy 被 `413`，改按 ~250 MB 原始字节拆 7 个提交分批推送，最终树与上游一致（工具：`tools/split-push.py`） |
 | 4 | 2026-12-16 | 内核 CI 工作流 + rescue initfs：`.github/workflows/kernel.yml`、`initfs/` | **已完成，首次 Actions 运行成功**（run 49727866659） | ① CI：gh-proxy 克隆 `v168-7.3.9`、ccache（key 含分支 + commit + defconfig 哈希）、`make Image.gz dtbs`、构建 initramfs、`boot.img`（kernel 段 = `Image.gz`+dtb，`kernel_addr 0x40080000`、bootopt `64S3,32N2,64N2`）、artifact `v168-kernel`；② initfs：Alpine 静态 busybox + parted（musl 动态库闭包，sha256 钉死）、configfs CDC-ACM USB 串口、reboot/poweroff 包装，可复现 `initramfs.cpio.gz`（1.8 MB）。首次实跑产物：`Image.gz` 13,651,929 B、`v168.dtb` 9,800 B、`initramfs.cpio.gz` 1,815,751 B、`boot.img` 15,480,832 B（< 16 MiB），artifact `v168-kernel`；已解包复核 boot.img 头（`0x40080000` / `64N2` / dtb 追加）与 initfs 内容。详见 [../initfs/README.md](../initfs/README.md) |
@@ -39,6 +40,7 @@
 | 1 | [1-lk-boot-64bit.md](1-lk-boot-64bit.md) | LK / ATF 引导 64 位内核的机制与证据、实机结论（不能）、bootshim 路线与刷写通路风险 |
 | 2 | [2-bootimg-analysis.md](2-bootimg-analysis.md) | 原机 boot.img 结构分析、内核与设备树提取、ramdisk/分区表、对移植的影响 |
 | 3 | [3-64bit-chain.md](3-64bit-chain.md) | 64 位启动链路：产物来源、LK 补丁、刷写/回滚、串口验证点、风险与 bootshim 备选 |
+| 6 | [6-modem-port.md](6-modem-port.md) | Modem（CCCI/ECCCI）移植：实机 DT 事实、源码来源、已做的适配、阶段计划与风险 |
 | 4 | [4-watchdog.md](4-watchdog.md) | 原机看门狗逆向（寄存器/原厂行为/证据）与主线关闭实现 |
 | 5 | [5-wmt-port.md](5-wmt-port.md) | WMT/WiFi/BT/GPS 三合一驱动移植：搬入清单、兼容层、用户态逆向、DTS 草案、缺口与下一步 |
 
