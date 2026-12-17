@@ -397,11 +397,11 @@ jobs:
 
           # [V168] 链接基址断言：镜像里 "incomplete bootimage" 字符串会被代码用
           # 0x<MEMBASE+off> 的指针引用；用它反推实际链接基址，防止又被 preloader 跳飞。
-          python3 - "$out" "$LK_MEMBASE" <<'PY'
+          python3 - "$out" "${LK_MEMBASE:-0x41E00000}" <<'PY'
           import struct, sys
           img = open(sys.argv[1], "rb").read()
           body = img[512:]
-          want = int(sys.argv[2], 16)
+          want = int(sys.argv[2] or "0x41E00000", 16)
           n_want = n_other = 0
           for i in range(0, len(body) - 4, 4):
               v = struct.unpack_from("<I", body, i)[0]
