@@ -100,6 +100,44 @@ V168 的 modem 是 MT6735/MT6737T 的 **MD1（LTE）**，走 **CLDMA + CCIF**，
 | S2 | 用户态启动 modem | 写/移植 `mdinit`（参考 MT6771 的 `Tools/a3-ccci-mdinit`），`/sys/kernel/ccci/boot` 从 `md1:0` 变启动态 |
 | S3 | 数据通路 | ccmni netdev 能收发；AT 通道 `/dev/ttyC0` 可用 |
 
+
+## 6. S0 编译迭代记录
+
+原厂 3.18 代码在 7.3.9 上的 API 漂移（按 CI 报错逐项修）：
+
+| 原厂写法（3.18） | 7.3.9 写法 | 备注 |
+| --- | --- | --- |
+| `#include <linux/wakelock.h>` + `struct wake_lock` + `wake_lock_init/timeout` | `linux/pm_wakeup.h` + `struct wakeup_source *` + `wakeup_source_register` + `__pm_wakeup_event(ws, ms)` | 6 处；字段改成指针，超时参数从 jiffies 换成毫秒 |
+| `struct timeval` + `do_gettimeofday()` | `struct timespec64` + `ktime_get_real_ts64()` | 另加 `linux/timekeeping.h`；`tv_usec`→`tv_nsec/1000` |
+| `rtc_time_to_tm()` | `rtc_time64_to_tm()` | 加 `linux/rtc.h` |
+| `init_timer()` + `.function/.data` | `timer_setup(t, cb, 0)` + 回调改 `struct timer_list *` + `timer_container_of()` | 4 处（CLDMA 队列/HS1 轮询/流量监控/状态轮询）；`del_timer`→`timer_delete` |
+| `hrtimer_init()` + `.function` | `hrtimer_setup(t, fn, clk, mode)` | port_smem |
+| `class_create(THIS_MODULE, name)` | `class_create(name)` | |
+| `kobj_type.default_attrs` | `default_groups` + `attribute_group` | ccci_core / ccci_util_lib_sys |
+| `proc_create(..., &file_operations)` | `struct proc_ops` + `__poll_t` | ccci_dump / ccci_log |
+| `vma->vm_flags \|= VM_IO` | `vm_flags_set(vma, VM_IO)` | |
+| `ioremap_nocache()` | `ioremap()` | 30+ 处 |
+| `gpio_set_debounce()` | `gpiod_set_debounce(gpio_to_desc(gpio), ms)` | |
+| `strncpy()` | `strscpy()` | 7.3.9 已删掉 strncpy |
+| `asm/setup.h`、`asm/memblock.h` | 删除 include | arm64 没这些头 |
+| `platform_driver.remove` 返回 int | 返回 void | `ccci_modem_remove`、`ccci_off_remove` |
+| `local_clock()` 缺头 | 补 `linux/sched/clock.h` | port_proxy.h 等 |
+| `mtk_rtc.h` 的 `do{}while(0)` 宏在表达式里 | 改 `(0)` | 原厂 `#ifndef CONFIG_MTK_RTC` 分支的宏只能在语句用 |
+
+WMT 的连带影响：`wmt_idc.h` 在 `CFG_WMT_LTE_COEX_HANDLING=1` 时 `#include <conn_md_exp.h>`，
+之前靠 ccache 命中没暴露；现在给 WMT 在 `drivers/misc/mediatek/compat/conn_md_exp.h` 放了
+最小替身（`ipc_ilm_t`、`CONN_MD_BRIDGE_OPS`、IPC 消息号、`AP_MOD_WMT`/`MD_MOD_EL1` 等模块 ID，
+`mtk_conn_md_bridge_*` 为 no-op 内联函数）。
+
+编译迭代（每次都是 CI 冷编译逼出来的）：
+
+| run | kernel commit | 结果 |
+| --- | --- | --- |
+| 50014756786 | 551a83bee | 失败：WMT 缺 `conn_md_exp.h` |
+| 50016615644 | b9b46ddc6 | 失败：`IPC_L4C_MSG_ID_BEGIN` 未定义、`asm/memblock.h`、`strncpy`、`local_clock` |
+| 50018017375 | 20f5e1dbc | 失败：`strncpy`（7.3.9 已删除）、`mtk_rtc.h` 宏、`AP_MOD_WMT`/`MD_MOD_EL1` |
+| 待定 | 38694883e | 第三轮修正（strscpy、rtc 宏、模块 ID）后重跑 |
+
 ## 5. 已知风险 / 待确认
 
 - **modem 镜像加载**：MT6735 是 LK 加载 md1img（内核不加载）；要确认 V168 的 LK 是否真的加载了、
