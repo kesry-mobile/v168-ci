@@ -67,29 +67,39 @@ python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.
 
 ### 4.1 保留内存（reserved-memory）对照（2026-12-17）
 
-原机 DTB 的 `reserved-memory` 一共 **7 个节点**，逐一核对后结论是：**区域一个不少，
-但我们的 `v168.dts` 原来缺 `compatible`（以及 no-map 标记和原机不一致）**。缺 compatible
-会让以后移植 vendor 驱动（CCCI/modem、ram_console、pstore、minirdump）时匹配不到节点；
-主线 7.3.9 目前**没有**这些驱动（`grep` 只命中我们搬入的 `mediatek,consys-reserve-memory`），
-所以补上 compatible 不会绑定任何驱动，只是把 DTS 和原机对齐。
+核对用了两份材料：
 
-| 原机节点 | 原机 compatible | no-map | 我们现在的处理（kernel `v168.dts`） |
+1. **原机静态 DTB**（`artifacts/boot/dtb/dtb0.dts`，从原机 boot.img 的追加 dtb 反编译）；
+2. **运行中的 `/proc/device-tree`**（用户从实机打包：`android/device-tree.tar.gz`）。
+   这份是 LK 跑起来、往 DT 里补过运行时信息之后的活树，比静态 DTB 更完整。
+
+结论：**静态 DTB 有 7 个保留内存节点，活树有 9 个**——多出来的两个
+`reserve-memory-dram_r0_dummy_read` / `reserve-memory-dram_r1_dummy_read` 是 LK 的
+dummy-read 模块（`platform/mt6735/mt_dummy_read.c`）**运行时加进去的**，静态 DTB 里没有；
+我们之前只看了静态 DTB，所以漏了它们。现在 `v168.dts` 已补齐 9 个节点。
+
+| 节点（活树） | compatible | no-map | 我们 `v168.dts` |
 | --- | --- | --- | --- |
-| `atf-reserved-memory@43000000`（192 KiB） | `mediatek,mt6735-atf-reserved-memory`、`mt6735m-…`、`mt6753-…` | 有 | `&atf_mem` 补 3 个 compatible |
-| `ram_console-reserved-memory@43f00000`（64 KiB） | `mediatek,ram_console` | **无** | 补 compatible、去 no-map |
-| `pstore-reserved-memory@43f10000`（896 KiB） | `mediatek,pstore` | **无** | 补 compatible、去 no-map |
-| `minirdump-reserved-memory@43ff0000`（64 KiB） | `mediatek,minirdump` | **无** | 补 compatible、去 no-map |
-| `reserve-memory-ccci_md1`（48.06 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md1` | 有 | 补 compatible；`alloc-ranges` 用 `0x80000000`（2 GiB DRAM 范围，原机写 `0xc0000000` 是 3 GiB 范围） |
-| `consys-reserve-memory`（1 MiB，2 MiB 对齐） | `mediatek,consys-reserve-memory` | 有 | 原本已补（consys 驱动 `RESERVEDMEM_OF_DECLARE` 靠它取 `gConEmiPhyBase`） |
-| `reserve-memory-ccci_md3`（11 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md3` | 有 | 补 compatible；`alloc-ranges` 同上 |
+| `atf-reserved-memory@43000000`（192 KiB，`0x43000000`） | `mediatek,mt6735/mt6735m/mt6753-atf-reserved-memory` | 有 | `&atf_mem` 补 3 个 compatible |
+| `ram_console-reserved-memory@43f00000`（64 KiB） | `mediatek,ram_console` | 无 | 补 compatible、无 no-map |
+| `pstore-reserved-memory@43f10000`（896 KiB） | `mediatek,pstore` | 无 | 补 compatible、无 no-map |
+| `minirdump-reserved-memory@43ff0000`（64 KiB） | `mediatek,minirdump` | 无 | 补 compatible、无 no-map |
+| `reserve-memory-ccci_md1`（48.06 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md1` | 有 | 补 compatible；`alloc-ranges` 用 2 GiB 范围 |
+| `reserve-memory-ccci_md3`（11 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md3` | 有 | 补 compatible；`alloc-ranges` 用 2 GiB 范围 |
+| `consys-reserve-memory`（1 MiB，2 MiB 对齐） | `mediatek,consys-reserve-memory` | 有 | 已有（consys 驱动靠它取 `gConEmiPhyBase`） |
+| **`reserve-memory-dram_r0_dummy_read`**（4 KiB，4 KiB 对齐） | `reserve-memory-dram_r0_dummy_read` | 无 | **新增**：`alloc-ranges = <0x40000000 0x40000000>` |
+| **`reserve-memory-dram_r1_dummy_read`**（4 KiB，4 KiB 对齐） | `reserve-memory-dram_r1_dummy_read` | 无 | **新增**：`alloc-ranges = <0x80000000 0x3f330000>` |
 
-说明：
-- `ram_console` / `pstore` / `minirdump` 在原机 DTS 里**不设 no-map**（允许内核建立可缓存映射，
-  驱动要直接读写），我们之前误加了 no-map，已按原机改回；
-- 原机的 `alloc-ranges` 是 `0x40000000 + 0xc0000000`（覆盖到 4 GiB 边界），V168 只有 2 GiB
-  DRAM，改用 `0x80000000` 覆盖 `0x40000000..0xc0000000`，不越界；
-- 原机 DTS 里**没有**额外的 TEE/SRAM/SCP 内存保留节点（`tee1/tee2` 是分区不是内存），
-  所以不存在「少了某块保留内存」的情况。
+活树里 `memory@40000000` 还带着 LK/preloader 运行时塞进去的属性：
+`mblock_info`、`orig_dram_info`、`lca_reserved_mem`、`tee_reserved_mem`、`flash_part_number`。
+这些是 vendor 内核用来解析内存布局/品质的运行时数据，**静态 DTB 里没有、也不该写进主线 DTS**
+（主线不消费它们）。其中 `tee_reserved_mem` 指向 DRAM 高端的 TEE 保留区（约 `0xbffc0000` 附近），
+本机跑的是 ATF 而非 TrustKernel TEE，主线不需要这块；以后如果要把 TEE 跑起来再处理。
+
+另外活树 `chosen/bootargs` 里有几个有用信息（对 LK/面板有用）：
+`lcm=1-nt35521_dsi_6735_H`（**确认面板是 NT35521**，原机 LK 也是这个名字）、
+`fps=5935`、`vram=13172736`（12.56 MiB）、`printk.disable_uart=1`、
+`bootopt=64S3,32N2,32N2`（原厂 32 位布局）。
 
 ## 5. ramdisk 与分区表
 
