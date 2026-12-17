@@ -47,7 +47,7 @@ LK 首次成功结果（v168-ci run `49732477873`，commit `71506ca`）：`lk_64
 > 因此 64 位内核可以先 `fastboot boot boot.img` 在内存里试跑，不必刷 boot 分区；
 > 刷 LK 仍然只能 `fastboot flash lk`。LK 已改为**双启动自适应**（按内核镜像类型选 32/64 位，
 > 见 `lk/README.md` §0），同一份 `lk_64.bin` 既能起原厂 32 位 boot.img，也能起 arm64 的。
-> 更正（2026-12-17 实机）：重建 `lk_64.bin` 实机**反复重启**（不是仅 LCM 黑屏），已深刷回原机 LK。
+> 更正（2026-12-17 实机）：`fastboot boot` **是可用的**（用户已用它引导 Magisk patch 的 32 位 boot.img）。它引导 64 位镜像的限制来自 LK 内部：32/64 判定在平台初始化时从 **boot 分区** cmdline 解析，`cmd_boot()` 不重解析/可能不设 `g_boot_hdr` → arm64 `Image.gz` 被当 32 位 zImage 解析而失败。重建 `lk_64.bin` 实机**反复重启**，已深刷回原机 LK。
 > 因此**优先用原机 LK + 正确布局的 boot.img**：原机 LK 的 bootopt 固定偏移解析对
 > `bootopt=64S3,32N2,64N2` 恰好命中（`bootopt=` 后 `0x12` 即 `64N2` 的 `'6'`），
 > 且 `kernel_addr=0x40080000` 满足 512 KiB 对齐，理论上可以走原机 LK 的 K64 路径。
