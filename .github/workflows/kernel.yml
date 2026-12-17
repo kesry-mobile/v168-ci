@@ -192,6 +192,10 @@ jobs:
             make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
             echo "== Image.gz + dtbs =="
             make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image.gz dtbs
+            echo "== 内核体积 =="
+            for f in arch/arm64/boot/Image arch/arm64/boot/Image.gz; do
+              [ -f "$KBUILD/$f" ] && stat -c "%n %s bytes" "$KBUILD/$f" || true
+            done
             echo "== ccache 统计 =="
             ccache --show-stats
             echo "内核版本：$(cat "$KBUILD/include/config/kernel.release")"
