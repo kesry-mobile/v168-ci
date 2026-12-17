@@ -129,3 +129,32 @@ bootopt=64S3,32N2,64N2
 - 同平台 MT6737T 设备 arm64 配置：<https://github.com/LineageOS-MediaTek/android_device_unihertz_jellypro>
 - MediaTek 官方内核打包说明：<https://github.com/MediaTek-Labs/common-kernel-4.19>
 - MT6735 mainline 社区（内核 / U-Boot / bootshim / pmaports 镜像）：<https://github.com/external-mirrors/mt6735-mainline-linux>、<https://github.com/external-mirrors/mt6735-mainline-u-boot>、<https://github.com/external-mirrors/mt6735-mainline-bootshim>
+
+## 原机 LK 的 K64 路径（2026-12-17 反汇编确认，镜像基址 0x41E00000）
+
+对 `android/lk.img`（body 偏移 = 地址 − 0x41E00000）做 Thumb-2/ARM 反汇编，确认原机 LK
+**自带完整 K64 路径**，且各检查点都能对上我们的 `boot.img`：
+
+| 代码地址 | 作用 |
+| --- | --- |
+| `0x41E197B0` | `platform_parse_bootopt`：在 boot_img_hdr 的 cmdline（偏移 `0x40`）里找 `"bootopt="`；找到后比较 **cmdline+0x12（第三段）** 的前 2 字节：`"64"` → 把全局标志（GOT 槽 `0x2c8` 指向的变量）置 1，`"32"` → 保持 0 |
+| `0x41E01CDC` | 唯一调用 `platform_parse_bootopt` 的地方（平台初始化）——所以标志只在启动时按 **boot 分区** cmdline 定一次；`cmd_boot`（`fastboot boot`）**不**重新解析 |
+| `0x41E19960` | `boot_linux_fdt`：按标志打印 `"64Bit"`/`"32Bit"` |
+| `0x41E1A24A` | 64 位对齐检查：`kernel_addr & 0x7FFFF != 0` → 打印 `64 bit kernel can't boot at g_boot_hdr->kernel_addr=0x%08x` 并 `while(1)`（我们的 `0x40080000` 通过） |
+| `0x41E19F00` | 解压调用：`decompress(in=scratch, out=kernel_addr, inlen=kernel_size, outlen=0x1C00000)`（`mov.w r3,#0x1c00000`）——**28 MiB 上限**；失败打印 `decompress kernel image fail!!!` 后 `while(1)`（`0x41E19F18`） |
+| `0x41E1992C` | `lk_jump64`：打印 `[LK]jump to K64 0x%x`，然后 `blx 0x41E1841C` |
+| `0x41E1841C` | SMC 包装：`r0=0x82000200`，`smc #0` 后死循环（ATF 切 AArch64） |
+| `0x41E1A4C8` | 32 位跳转：`blx sl`（entry=`sl`，r1=tags，r2=dtb） |
+
+`cmd_boot`（`fastboot boot`）里能看到 `"cmd_boot,boot_hdr = NULL"`（`0x3BE70`）和
+`"incomplete bootimage"`（`0x3BF10`）两个字符串引用（`0x41E1BD7A`、`0x41E1BD70` 附近）。
+
+**结论**：之前实机失败（回 Android）是因为 `Image` 33.7 MiB > 解压上限 28 MiB
+（`decompress kernel image fail!!!` → 死循环 → 看门狗复位）；换成 `v168_bringup_defconfig`
+裁剪后的 22.9 MiB `Image`（`boot.img` 12.79 MB）后，原机 LK 的 K64 路径各项检查都能过，
+**不需要 patch LK**，用 `fastboot flash boot boot.img`（boot 分区 cmdline 是 `64N2`）即可。
+
+**要 patch 原机 LK 的唯一理由**：让 `fastboot boot`（不刷 boot 分区）也能引导 arm64 镜像。
+需要在 `cmd_boot` 里调用 `platform_parse_bootopt`（`0x41E197B0`）解析下载镜像的 cmdline，
+并确保 `g_boot_hdr` 指向下载缓冲；这是后续可选项，不是 64 位启动的必要条件。
+

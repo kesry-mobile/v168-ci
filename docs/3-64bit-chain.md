@@ -52,6 +52,10 @@ K64 路径是「把 `Image.gz` 解压到 `g_boot_hdr->kernel_addr`」：
 
 33.7 MiB 的内核无论走 flash boot 还是 `fastboot boot`，到解压这步都放不下 →
 LK 打印 `decompress kernel image fail!!!` 后 `while(1)` → 复位（表现为回 Android/重启）。
+2026-12-17 反汇编原机 LK 已在二进制里确认：`0x41E19F00` 处 `mov.w r3,#0x1c00000`
+（解压输出上限 28 MiB）、`0x41E1A24A` 对齐检查（`kernel_addr & 0x7FFFF`）、
+`0x41E197B0` 第三段 `"64"` 判定、`0x41E1992C`/`0x41E1841C` 的 `smc 0x82000200` 跳转，
+详见 [1-lk-boot-64bit.md](1-lk-boot-64bit.md) 末节。
 这解释了「原机 LK 明明有 K64 路径却起不来」的实测现象，也说明**先要把 Image 压进 28 MiB**，
 再谈 LK patch。
 
