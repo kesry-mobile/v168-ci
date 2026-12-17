@@ -65,6 +65,32 @@ python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.
 
 值得注意：dts 里没有主线的 `arm,psci-1.0`、`cpu-idle-states` 等标准描述，外设几乎全是 MTK 私有 compatible —— 主线移植时需要重写 dtsi，不能直接沿用此 dts。
 
+### 4.1 保留内存（reserved-memory）对照（2026-12-17）
+
+原机 DTB 的 `reserved-memory` 一共 **7 个节点**，逐一核对后结论是：**区域一个不少，
+但我们的 `v168.dts` 原来缺 `compatible`（以及 no-map 标记和原机不一致）**。缺 compatible
+会让以后移植 vendor 驱动（CCCI/modem、ram_console、pstore、minirdump）时匹配不到节点；
+主线 7.3.9 目前**没有**这些驱动（`grep` 只命中我们搬入的 `mediatek,consys-reserve-memory`），
+所以补上 compatible 不会绑定任何驱动，只是把 DTS 和原机对齐。
+
+| 原机节点 | 原机 compatible | no-map | 我们现在的处理（kernel `v168.dts`） |
+| --- | --- | --- | --- |
+| `atf-reserved-memory@43000000`（192 KiB） | `mediatek,mt6735-atf-reserved-memory`、`mt6735m-…`、`mt6753-…` | 有 | `&atf_mem` 补 3 个 compatible |
+| `ram_console-reserved-memory@43f00000`（64 KiB） | `mediatek,ram_console` | **无** | 补 compatible、去 no-map |
+| `pstore-reserved-memory@43f10000`（896 KiB） | `mediatek,pstore` | **无** | 补 compatible、去 no-map |
+| `minirdump-reserved-memory@43ff0000`（64 KiB） | `mediatek,minirdump` | **无** | 补 compatible、去 no-map |
+| `reserve-memory-ccci_md1`（48.06 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md1` | 有 | 补 compatible；`alloc-ranges` 用 `0x80000000`（2 GiB DRAM 范围，原机写 `0xc0000000` 是 3 GiB 范围） |
+| `consys-reserve-memory`（1 MiB，2 MiB 对齐） | `mediatek,consys-reserve-memory` | 有 | 原本已补（consys 驱动 `RESERVEDMEM_OF_DECLARE` 靠它取 `gConEmiPhyBase`） |
+| `reserve-memory-ccci_md3`（11 MiB，32 MiB 对齐） | `mediatek,reserve-memory-ccci_md3` | 有 | 补 compatible；`alloc-ranges` 同上 |
+
+说明：
+- `ram_console` / `pstore` / `minirdump` 在原机 DTS 里**不设 no-map**（允许内核建立可缓存映射，
+  驱动要直接读写），我们之前误加了 no-map，已按原机改回；
+- 原机的 `alloc-ranges` 是 `0x40000000 + 0xc0000000`（覆盖到 4 GiB 边界），V168 只有 2 GiB
+  DRAM，改用 `0x80000000` 覆盖 `0x40000000..0xc0000000`，不越界；
+- 原机 DTS 里**没有**额外的 TEE/SRAM/SCP 内存保留节点（`tee1/tee2` 是分区不是内存），
+  所以不存在「少了某块保留内存」的情况。
+
 ## 5. ramdisk 与分区表
 
 - gzip 压缩，解压后 cpio newc 59 个文件 + TRAILER（含 `.backup/.magisk` 等痕迹 → 该机历史上被 Magisk root 过）。
@@ -83,4 +109,4 @@ python3 tools/dtb2dts.py artifacts/boot/dtb/dtb0.dtb -o artifacts/boot/dtb/dtb0.
 
 - 在有 dtc 的环境用 `dtc -I dtb -O dts` 交叉校验本仓库的 `dtb0.dts`（当前是自研反编译器）。
 - 解析 ramdisk 内的 `init.rc`/`init.mt6735.rc`，确认启动服务与挂载流程（需要时再做）。
-- 64 位实验前：确认刷写通路（`fastboot boot` 不可用、Android 系统已损坏，见 `docs/1-lk-boot-64bit.md`）。
+- 64 位实验前：确认刷写通路（`fastboot boot` **可用**；Android 系统已损坏，见 `docs/1-lk-boot-64bit.md` 与 `docs/3-64bit-chain.md`）。

@@ -8,6 +8,7 @@
 | --- | --- |
 | 阶段 | P0 完成 → P1（内核 bring-up）准备 |
 | 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
+| 11 | 2026-12-17 | 设备树 reserved-memory 与原机对齐 | **已完成**：核对原机 DTB 7 个保留内存节点，区域无缺失；补上 `ram_console`/`pstore`/`minirdump`/`ccci_md1`/`ccci_md3` 的 `compatible`、`atf_mem` 的 3 个 MTK compatible，并按原机去掉前三个节点的 `no-map`；consys 的 compatible 直接写进 `v168.dts`（去掉 `v168-wmt.dtsi` 里的 `&{/path}` 重复覆盖）；详见 `docs/2-bootimg-analysis.md` §4.1 |
 | 下一步 | ① **64 位真实卡点**：原机 LK K64 解压窗口仅 28 MiB，而旧 `Image` 33.7 MiB → 必然失败；已新增 `v168_bringup_defconfig`（不改原 `v168_defconfig`，kernel `20495604b`）把 `Image` 降到 22.9 MiB（run `49964488296`，`boot.img` 12.79 MB）；CI 早期 bring-up 默认用它。下一步刷该 boot.img 用原机 LK 验证 K64（`fastboot flash boot boot.img` 后正常重启），不行再 patch 原机 LK ② 旧记录（重建 LK 根因已定位）：原机 LK 链接基址 `0x4FF00000`（二进证据：`incomplete bootimage` 的 literal 指针 `0x4ff3bf10`），通用工程默认 `0x41E00000` → preloader 跳飞 → 反复重启；已加 `lk_membase` 重建，run `49837012815` 产物 sha256 `6df92bef…`（基址断言 668 个 0x4FF 指针） ② 实机刷该 LK：不重启=基址修复生效；logo 仍需 `lk_lcm` 换 NT35521 面板 ③ `fastboot boot boot.img` 验证 64 位 ④ `wmtctl`/PMIC/外设 |
 | 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
 
