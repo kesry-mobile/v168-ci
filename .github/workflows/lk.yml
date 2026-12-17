@@ -1,5 +1,10 @@
 name: lk
 
+# 已弃用（2026-12-17）：LK 路线改为 **直接 patch 原机 LK 二进制**（android/lk.img），
+# 不再重建 LK —— 重建版（SoCXin 通用工程）实机反复重启，已放弃。
+# 本工作流仅保留作实验/历史记录，只允许手动 workflow_dispatch，不再随 push 自动跑。
+# 原机 LK 的 64 位路径（反汇编确认）见 docs/1-lk-boot-64bit.md 末节。
+
 # 为 V168（MT6737T，64 位 SoC；原厂 Android 6 为 32 位）构建能引导 AArch64 内核的 LK（lk_64.bin）。
 #
 # 为什么要重新构建 LK（详见 docs/1-lk-boot-64bit.md）：
@@ -60,10 +65,6 @@ on:
         description: "可选：填 tag 名则把产物发到这个 GitHub Release（空=不发）"
         required: false
         default: ""
-  push:
-    paths:
-      - "lk/**"
-      - ".github/workflows/lk.yml"
 
 permissions:
   contents: write

@@ -1,5 +1,14 @@
 # lk · V168 的 64 位引导 LK（lk_64.bin）
 
+> **⚠️ 已弃用（2026-12-17）：本目录的「重建 LK」路线不再使用。**
+> 实机刷入重建的 `lk_64.bin` 会反复重启（板级差异），已深刷回原机 `android/lk.img`。
+> 当前路线是 **直接 patch 原机 LK 二进制**：
+> - `fastboot flash boot`（boot 分区 cmdline 为 `64N2`）：原机 LK 的 K64 路径本身可用，
+>   配合裁剪后的 23 MiB `Image` **无需任何 patch**；
+> - `fastboot boot` 引导 arm64：需 patch 原机 LK 的 `cmd_boot`（它不设置 64 位标志，
+>   见 `docs/1-lk-boot-64bit.md` 末节）。
+> 下面的内容仅作历史记录保留。
+
 本目录负责「重新构建 V168（MT6737T，**64 位 SoC**；原厂 Android 6 为 32 位）能引导 AArch64 内核的 LK」：
 
 | 路径 | 内容 |

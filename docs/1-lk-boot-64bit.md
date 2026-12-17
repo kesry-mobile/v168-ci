@@ -158,3 +158,24 @@ bootopt=64S3,32N2,64N2
 需要在 `cmd_boot` 里调用 `platform_parse_bootopt`（`0x41E197B0`）解析下载镜像的 cmdline，
 并确保 `g_boot_hdr` 指向下载缓冲；这是后续可选项，不是 64 位启动的必要条件。
 
+## 原机 LK 的 `cmd_boot`（`fastboot boot`）为什么不认 64 位（2026-12-17 反汇编）
+
+`cmd_boot` 在 `0x41E1BAC0`（`push.w {r4..lr}; sub sp,#0x74`）：
+
+| 地址 | 行为 |
+| --- | --- |
+| `0x41E1BAD6` | `malloc(0x260)` 拷一份 fastboot 下载的 boot_img_hdr 到 `r4` |
+| `0x41E1BC38`~`0x41E1BC52` | 读 64 位标志（GOT 槽 `0x2c8` → 变量 `0x41E581B0`）决定内核拷到哪：标志≠0 拷到 `0x45000000`（`0x41E1BC58`），标志=0 拷到 `hdr->kernel_addr`（`0x41E1BDB2`） |
+| `0x41E1BD0A`~`0x41E1BD10` | 写 `g_boot_hdr`（GOT 槽 `0x1ac` → 变量 `0x41E58198`）= `r4` ✅ |
+| `0x41E1BC96` | `mov.w r8, #0`，随后 `0x41E1BD14` 把 `r8` 写进另一个全局（GOT 槽 `0x220` → `0x41E50830`，是 boot mode，不是 64 位标志） |
+| `0x41E1BD6A` | `bl 0x41E1A6C4` → `boot_linux_fdt(0x41E19960)` |
+
+**结论**：`cmd_boot` 只设 `g_boot_hdr`，**从不设 64 位标志**；而 `platform_parse_bootopt`
+（`0x41E197B0`）唯一调用点是平台初始化 `0x41E01CDC`，只解析 **boot 分区** 的 cmdline
+（`0x45000000+0x40`）。所以 `fastboot boot` 一个 arm64 `boot.img` 时标志仍是 boot 分区
+留下的 0（原厂 `32N2`）→ 走 32 位路径 → 失败。这就是 `fastboot boot` 引导 arm64 的根因。
+
+**要 patch 原机 LK 的话**（仅 `fastboot boot` 需要）：在 `cmd_boot` 里、`0x41E1BD6A` 调
+`boot_linux_fdt` 之前，用下载 header 的 cmdline（`r4+0x40`，第三段 `cmdline[0x12..0x13]`）
+判断 `"64"` 并把标志 `0x41E581B0` 置 1/0；因为原指令区没有空洞，需要找一处代码洞放
+Thumb 小桩并改一条 `bl`。`fastboot flash boot` 走 boot 分区 cmdline，**不需要 patch**。
