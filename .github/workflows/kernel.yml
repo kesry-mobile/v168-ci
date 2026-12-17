@@ -35,9 +35,9 @@ on:
         required: false
         default: 'v168-7.3.9'
       defconfig:
-        description: 'arm64 defconfig 名（早期 bring-up 默认 v168_small_defconfig：Image 22.9MiB 适配原机 LK 的 28MiB K64 解压窗口；完整功能用 v168_defconfig）'
+        description: 'arm64 defconfig 名（早期 bring-up 默认 v168_bringup_defconfig：Image 22.9MiB 适配原机 LK 的 28MiB K64 解压窗口；完整功能用 v168_defconfig）'
         required: false
-        default: 'v168_small_defconfig'
+        default: 'v168_bringup_defconfig'
       dtb:
         description: '追加进 boot.img 的 dtb 文件名（auto = 自动找 v168/mt6737/mt6735）'
         required: false
@@ -58,7 +58,7 @@ on:
 env:
   KERNEL_REPO: kesry-mobile/kernel
   KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
-  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_small_defconfig' }}
+  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_bringup_defconfig' }}
   # 64 位布局（见 docs/1-lk-boot-64bit.md §4）：base 0x40000000
   KERNEL_ADDR: '0x40080000'   # kernel_offset 0x80000，512 KiB 对齐
   RAMDISK_ADDR: '0x44000000'  # ramdisk_offset 0x04000000

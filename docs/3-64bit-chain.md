@@ -55,16 +55,18 @@ LK 打印 `decompress kernel image fail!!!` 后 `while(1)` → 复位（表现�
 这解释了「原机 LK 明明有 K64 路径却起不来」的实测现象，也说明**先要把 Image 压进 28 MiB**，
 再谈 LK patch。
 
-裁剪 `v168_defconfig`（kernel `fac547f5e`，去掉非常用子系统：DRM/SCSI/KVM/NFS/CIFS/
-BTRFS/netfilter/tracing/USB storage/HID 等，保留 serial/MMC/ext4/initramfs/USB gadget/
-GPIO/pinctrl/clk/regulator/thermal 与 WMT/WiFi/BT/GPS 所需项）后：
+**不改原 `v168_defconfig`**：新增 `arch/arm64/configs/v168_bringup_defconfig`（kernel `20495604b`），
+由 `v168_defconfig` 裁剪而来（去掉 DRM/SCSI/KVM/NFS/CIFS/BTRFS/netfilter/tracing/USB storage/HID 等，
+保留 serial/MMC/ext4/initramfs/USB gadget/GPIO/pinctrl/clk/regulator/thermal 与 WMT/WiFi/BT/GPS 所需项）。
+**早期实机 bring-up 测试统一用 `v168_bringup_defconfig`**（CI `kernel.yml` 的 `defconfig` 默认值已改为它；
+要完整功能时显式传 `v168_defconfig`）。
 
-| 项 | 裁剪前（`0c202129b`） | 裁剪后（`fac547f5e`） |
+| 项 | 裁剪前（`0c202129b`，用 `v168_defconfig`） | 裁剪后（`20495604b`，用 `v168_bringup_defconfig`） |
 | --- | --- | --- |
 | `Image` | 35,326,464 B（33.7 MiB，> 28 MiB 上限） | **23,992,832 B（22.9 MiB，✓ 放得下）** |
 | `Image.gz` | 14,449,498 B | 9,784,492 B |
 | `boot.img` | 16,279,552 B | **12,793,856 B** |
-| CI run | 49769048087 | **49964488296** |
+| CI run | 49769048087 | **49964488296**（小配置首次构建） |
 
 ## 4. 刷写与回滚（`fastboot flash boot` 与 `fastboot boot` 都已确认可用）
 
