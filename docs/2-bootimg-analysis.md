@@ -150,3 +150,18 @@ dummy-read 模块（`platform/mt6735/mt_dummy_read.c`）**运行时加进去的*
 - 在有 dtc 的环境用 `dtc -I dtb -O dts` 交叉校验本仓库的 `dtb0.dts`（当前是自研反编译器）。
 - 解析 ramdisk 内的 `init.rc`/`init.mt6735.rc`，确认启动服务与挂载流程（需要时再做）。
 - 64 位实验前：确认刷写通路（`fastboot boot` **可用**；Android 系统已损坏，见 `docs/1-lk-boot-64bit.md` 与 `docs/3-64bit-chain.md`）。
+
+## 打包脚本可信度验证（`bootimg-check` 工作流，2026-12-19）
+
+为了排除「boot.img 打包脚本的问题」，新增 `.github/workflows/bootimg-check.yml`：
+
+1. **黄金回环**：用 `artifacts/boot/`（原机 `android/boot.img` 的解包件）重打包，
+   结果必须与原机 `android/boot.img` 的前 7,688,192 字节**逐字节一致**
+   （sha256 `38870e76625706529cbfc0b3e1b1c826ce700e40e332be6fcd4b7cae30478ce3`；
+   原机 dump 是 16 MiB 分区，后面全是 0 填充）。
+2. **AOSP mkbootimg 交叉校验**：同样输入分别用 `tools/bootimg.py` 和 AOSP 官方
+   `mkbootimg.py`（LineageOS 镜像 `lineage-22.2`）打包，比较头部字段（除 `id`，
+   以及 `second_size=0` 时的 `second_addr`）和 kernel/ramdisk 段字节，必须一致。
+
+结果：run `50336932950` **通过**（黄金回环一致、头部字段一致、kernel/ramdisk 段一致）
+→ `tools/bootimg.py` 打包没有问题。

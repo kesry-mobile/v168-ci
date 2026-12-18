@@ -125,3 +125,25 @@ fastboot flash boot android/boot.img
 ## 7. 失败时的备选：bootshim
 
 若 `lk_64.bin` 因签名/ATF 原因不可用，退回社区 bootshim：boot.img 的 kernel 段 = shim + arm64 程序，由 shim 自己发 SMC。见 `docs/1-lk-boot-64bit.md` §5 路径 B。
+
+## 启动颜色标记（无串口调试，2026-12-19）
+
+设备没有串口，无法看 earlycon/LK 日志。改为**往 LK 的 framebuffer 填颜色**来定位卡在哪一步：
+物理地址 `0x7F000000`（原厂 DT `mtkfb@7f000000`，16 MiB），每次填 8 MiB（16 位 RGB565 值重复成 32 位写，
+16bpp/32bpp 屏都能看出明显区别），写完刷 cache。
+
+| 颜色 | 触发点 | 代码位置 |
+| --- | --- | --- |
+| 白 `0xFFFF` | `setup_arch()` 里 `paging_init()` 之后（内核已启动、线性映射可用） | `arch/arm64/kernel/setup.c` |
+| 红 `0xF800` | `early_initcall` 里 WDT 提前关闭完成 | `drivers/watchdog/mtk_wdt.c` (`mtk_wdt_early_disable`) |
+| 绿 `0x07E0` | `mtk_wdt` 驱动 probe（`device_initcall` 阶段，`disable-at-boot` 之后） | `drivers/watchdog/mtk_wdt.c` (probe) |
+| 蓝 `0x001F` | `late_initcall` | `drivers/watchdog/mtk_wdt.c` (`v168_marker_late`) |
+| 黄 `0xFFE0` | `kernel_init()` 里 `run_init_process()` 之前（即将运行 `/init`） | `init/main.c` |
+
+辅助函数：`arch/arm64/include/asm/v168_marker.h` 的 `v168_fb_color(u16 rgb565)`。
+
+判读：刷 `boot.img` 后看屏幕**最终停住的颜色**就是最后到达的点；**一直是原机 logo**（没变色）说明内核根本没启动
+（问题在原机 LK 的 K64 路径或更早）；停在哪一色就说明卡在该色之后的下一阶段。
+
+内核 `c79ff4f95`，CI run `50336573354` 构建成功：`boot.img` 12,931,072 B
+sha256 `920c50384c6312bf8e955bd59a8bc6b877424a72551ec887653f173e93b0f5f2`（工作区 `kernel_out/boot.img`）。
