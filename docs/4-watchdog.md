@@ -85,3 +85,21 @@ i = img.find(b"MTK WDT driver probe"); print(hex(i))
 print(img[12272500:12274800].decode("latin1"))   # WDT 字符串区
 EOF
 ```
+
+## 2026-12-18 实机结果与提前关闭（early_initcall）
+
+- 实机：`fastboot flash boot boot.img`（原机 LK，Image 23.2 MiB，cmdline `64N2`）→ **卡 logo 约 10~15 s 后重启**，
+  符合 bootloader 留下的 WDT 超时（DTS `timeout-sec = <10>`）。
+- 原因可能是：① LK 的 K64 路径挂住（解压失败 / dtb 检查 / SMC 返回错误，LK 里都是 `b .` 死循环）→ WDT 复位；
+  ② 内核起了但在 `mtk_wdt` probe（device_initcall 之后）之前就卡住 → 没等到 `mediatek,disable-at-boot` 就复位。
+- 已把关闭提前：`drivers/watchdog/mtk_wdt.c` 增加 `early_initcall(mtk_wdt_early_disable)`，
+  用 `of_find_compatible_node("mediatek,mt6735-wdt")` + `of_iomap` 在 initcall 阶段就执行同一套关闭序列
+  （DT 已展开、ioremap 可用、earlycon 已就绪），并 `pr_info("mtk-wdt: watchdog disabled at boot (early, ...)")`。
+  probe 里的关闭保留（幂等）。
+- 内核 `465dd033b`，CI run `50315283579` 构建成功：`Image` 24,345,088 B、`boot.img` 12,931,072 B
+  sha256 `a7a2ccf32cbea07baa28ae7a7204c44f274ddae194963582adcf5c491390cb34`（工作区 `kernel_out/boot.img`）。
+- 验证方式（无串口也能判读）：刷 `kernel_out/boot.img` 后
+  - **不再重启、一直停在 logo** → 内核至少跑到了 early_initcall（WDT 提前关闭生效），LK 的 K64 跳转成功；
+  - **仍然十几秒重启** → 内核没跑到 initcall（LK 阶段或内核最早期就挂了）。
+- 若能接串口（`console=ttyS0,921600n8 earlycon`），可直接看 `[LK]jump to K64 0x…` / `decompress kernel image fail!!!` /
+  `Can't find device tree` / 内核 earlycon 输出，一步定位是 LK 还是内核。

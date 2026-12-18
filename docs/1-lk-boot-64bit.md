@@ -245,3 +245,14 @@ fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
 | `lk-patched-stock.img` | `lk-patch` 工作流（run `50208182139`，v168-ci `ca50e82`） | 524,288 B | `0bbdfe8bb220936943e1e7eaf8da139d2e851bfaf6acf124f4c46a657ee184c6` | 只改原机 LK 两处（`cmd_boot` hook + rodata 桩），推荐 |
 
 两份都在工作区 `lk_out/`（`lk_out/README.md` 有刷写/回滚命令）。
+
+## 实机结果（2026-12-18，原机 patch LK）
+
+- `lk-patched-stock.img`（run `50208182139`）：**能正常引导原机 Android** → 补丁安全，32 位路径没被破坏。
+- `fastboot boot boot.img`（我们的 arm64 boot.img）：直接进了 Android（需要 fastboot 主机端输出才能判断是 LK 报错
+  还是跳转后挂住被 WDT 复位）。
+- `fastboot flash boot boot.img`：**卡 logo 约 10~15 s 后重启**，与 WDT 超时（DTS `timeout-sec = <10>`）一致；
+  可能是 LK 的 K64 路径挂住，或内核在 `mtk_wdt` probe 前就卡住。
+- 下一步：内核已把 WDT 关闭提前到 `early_initcall`（kernel `465dd033b`，run `50315283579`，`kernel_out/boot.img`），
+  刷入后看「是否还重启」；有串口（921600 8N1）就能直接看 `[LK]jump to K64` / `decompress kernel image fail!!!` /
+  内核 earlycon，详见 `docs/4-watchdog.md` 末节。
