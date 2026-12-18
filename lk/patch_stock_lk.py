@@ -115,6 +115,7 @@ def verify_with_capstone(img, report):
         report.append("capstone 不可用，跳过反汇编校验: %s" % exc)
         return
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+    md.detail = True
     body = img[HEADER_SIZE:]
 
     def dump(addr, n, title):
