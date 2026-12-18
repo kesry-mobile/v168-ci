@@ -1,0 +1,79 @@
+name: lk-patch
+
+# 给原机 LK（android/lk.img，仓库里存一份 artifacts/lk/lk-stock.img）打最小二进制补丁。
+# 不重建 LK（重建版实机反复重启，已弃用，见 lk/README.md 顶部）。
+#
+# 补丁内容（反汇编依据见 docs/1-lk-boot-64bit.md 末节）：
+#   原机 LK 的 cmd_boot（fastboot boot）只设 g_boot_hdr，从不设 64 位标志
+#   （0x41E581B0，唯一设置点是平台初始化解析 boot 分区 cmdline），
+#   所以 fastboot boot arm64 镜像会走 32 位路径。
+#   补丁在 cmd_boot 里插入一个 Thumb 桩，按下载 boot.img 的 cmdline 第三段
+#   （cmdline+0x12，"64"/"32"）设置该标志；32 位镜像行为不变。
+#
+# 产物：lk-patched.img（512 KiB，可 fastboot flash lk）、sha256、report。
+# 回滚：fastboot flash lk artifacts/lk/lk-stock.img（或 SP Flash Tool 深刷原机 lk.img）。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "lk/patch_stock_lk.py"
+      - "artifacts/lk/**"
+      - ".github/workflows/lk-patch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: 安装 capstone（用于反汇编校验桩）
+        run: pip install capstone
+
+      - name: 打补丁
+        run: |
+          mkdir -p out
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-patched.img
+          echo '--- report ---'
+          cat out/lk-patched.img.report.txt
+
+      - name: 校验产物（只允许两处变化、文件头不变）
+        run: |
+          python3 - <<'PY'
+          stock = open("artifacts/lk/lk-stock.img", "rb").read()
+          patched = open("out/lk-patched.img", "rb").read()
+          assert len(stock) == len(patched) == 524288, (len(stock), len(patched))
+          assert stock[:512] == patched[:512], "MTK 头被改了"
+          diff = [i for i in range(len(stock)) if stock[i] != patched[i]]
+          assert diff, "没有变化"
+          # 允许变化区：body 0x1BAD6..+4（hook）与 0x3FBCE..+38（桩），文件偏移 +512
+          ok = list(range(512 + 0x1BAD6, 512 + 0x1BAD6 + 4)) + list(range(512 + 0x3FBCE, 512 + 0x3FBCE + 38))
+          bad = [i for i in diff if i not in ok]
+          assert not bad, "补丁区之外被改了: %s" % [hex(x) for x in bad[:10]]
+          print("变化字节数:", len(diff), "全部落在 hook(0x1BAD6) 与桩(0x3FBCE) 内")
+          print("MTK 头未变，镜像大小未变")
+          PY
+
+      - name: 写入 step summary
+        run: |
+          {
+            echo "## lk-patch 产物"
+            echo '```'
+            cat out/lk-patched.img.report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lk-patched
+          path: |
+            out/lk-patched.img
+            out/lk-patched.img.sha256
+            out/lk-patched.img.report.txt

@@ -31,3 +31,6 @@ __pycache__/
 
 # ==== artifacts 下的提取产物允许入库 ====
 !artifacts/**/*.bin
+
+# ==== artifacts/lk 下的原机 LK 镜像（lk-patch 工作流输入）允许入库 ====
+!artifacts/lk/*.img
