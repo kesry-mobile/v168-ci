@@ -1,0 +1,110 @@
+name: bootimg-check
+
+# 交叉验证 tools/bootimg.py（我们自己写的 boot.img 打包/解包工具）：
+#   1) 黄金回环：用 artifacts/boot 里的原机 boot.img 解包件重打包，必须与
+#      原机 android/boot.img 的前 7,688,192 字节**逐字节一致**（sha256 固定为
+#      GOLDEN_SHA256；原机 boot.img 是 16 MiB 分区 dump，后面是 0 填充）。
+#   2) AOSP mkbootimg 交叉校验：同样输入分别用我们的工具和 AOSP 官方
+#      mkbootimg.py（LineageOS 镜像，lineage-22.2）打包，比较头部字段和
+#      kernel/ramdisk 段字节，必须一致（忽略 id 字段：我们沿用原机 id）。
+# 目的：证明 boot.img 不是打包脚本的问题。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/bootimg.py"
+      - "artifacts/boot/**"
+      - ".github/workflows/bootimg-check.yml"
+
+permissions:
+  contents: read
+
+env:
+  GOLDEN_SHA256: 38870e76625706529cbfc0b3e1b1c826ce700e40e332be6fcd4b7cae30478ce3
+  AOSP_MKBOOTIMG_URL: https://raw.githubusercontent.com/LineageOS/android_system_tools_mkbootimg/lineage-22.2
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: 黄金回环（原机 boot.img 解包件重打包）
+        run: |
+          mkdir -p out
+          python3 tools/bootimg.py pack artifacts/boot out/stock-repacked.img
+          python3 - <<'PY'
+          import hashlib, os
+          h = hashlib.sha256(open("out/stock-repacked.img", "rb").read()).hexdigest()
+          want = os.environ["GOLDEN_SHA256"]
+          print("repacked sha256:", h)
+          assert h == want, "重打包结果与原机 boot.img 不一致！"
+          print("OK：重打包结果 == 原机 android/boot.img 的前 7,688,192 字节（逐字节一致）")
+          PY
+
+      - name: 取 AOSP mkbootimg（LineageOS 镜像）
+        run: |
+          mkdir -p /tmp/aosp-mkbootimg/gki
+          curl -fsSL "$AOSP_MKBOOTIMG_URL/mkbootimg.py" -o /tmp/aosp-mkbootimg/mkbootimg.py
+          curl -fsSL "$AOSP_MKBOOTIMG_URL/gki/generate_gki_certificate.py" \
+            -o /tmp/aosp-mkbootimg/gki/generate_gki_certificate.py
+          curl -fsSL "$AOSP_MKBOOTIMG_URL/unpack_bootimg.py" -o /tmp/aosp-mkbootimg/unpack_bootimg.py || true
+          head -3 /tmp/aosp-mkbootimg/mkbootimg.py
+          python3 /tmp/aosp-mkbootimg/mkbootimg.py --help >/dev/null && echo "mkbootimg 可用"
+
+      - name: 同样输入分别用我们的工具和 AOSP mkbootimg 打包并比较
+        run: |
+          cp -r artifacts/boot out/bootdir
+          python3 tools/bootimg.py pack out/bootdir out/ours.img \
+            --kernel-addr 0x40080000 --bootopt 64S3,32N2,64N2
+          python3 /tmp/aosp-mkbootimg/mkbootimg.py \
+            --kernel out/bootdir/kernel.zImage \
+            --ramdisk out/bootdir/ramdisk.bin \
+            --cmdline "bootopt=64S3,32N2,64N2" \
+            --base 0x40000000 --kernel_offset 0x00080000 \
+            --ramdisk_offset 0x04000000 --second_offset 0x00f00000 \
+            --tags_offset 0x0e000000 --pagesize 2048 --header_version 0 \
+            --board "1505127327" \
+            -o out/aosp.img
+          python3 - <<'PY'
+          import json, subprocess, sys
+          def info(p):
+              return json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", p]))["header"]
+          a, b = info("out/ours.img"), info("out/aosp.img")
+          ignore = {"id"}
+          keys = sorted(set(a) | set(b))
+          bad = []
+          for k in keys:
+              if k in ignore:
+                  continue
+              if a.get(k) != b.get(k):
+                  bad.append((k, a.get(k), b.get(k)))
+          if bad:
+              print("头部差异:", bad)
+              raise SystemExit(1)
+          print("头部字段一致（除 id）：", {k: a[k] for k in keys if k not in ignore and k not in ("extra_cmdline_hex",)})
+          # 段字节比较：kernel/ramdisk 在 page_size 对齐之后
+          d1, d2 = open("out/ours.img", "rb").read(), open("out/aosp.img", "rb").read()
+          page = a["page_size"]
+          ks, rs = a["kernel_size"], a["ramdisk_size"]
+          k1 = d1[page:page + ks]; k2 = d2[page:page + ks]
+          r1 = d1[page + ((ks + page - 1) // page) * page:][:rs]
+          r2 = d2[page + ((ks + page - 1) // page) * page:][:rs]
+          assert k1 == k2, "kernel 段不一致"
+          assert r1 == r2, "ramdisk 段不一致"
+          print("kernel/ramdisk 段字节一致；两个 boot.img 大小:", len(d1), len(d2))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bootimg-check
+          path: |
+            out/stock-repacked.img
+            out/ours.img
+            out/aosp.img
