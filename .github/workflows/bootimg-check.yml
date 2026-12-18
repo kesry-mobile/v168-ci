@@ -76,7 +76,11 @@ jobs:
           def info(p):
               return json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", p]))["header"]
           a, b = info("out/ours.img"), info("out/aosp.img")
+          # id：我们沿用原机模板的 id，AOSP mkbootimg 不重算（用 --id 才重算），忽略；
+          # second_addr：没有 second 镜像时 AOSP 写 0，我们保留模板值，忽略（second_size=0 时无意义）
           ignore = {"id"}
+          if a["second_size"] == 0 and b["second_size"] == 0:
+              ignore.add("second_addr")
           keys = sorted(set(a) | set(b))
           bad = []
           for k in keys:
