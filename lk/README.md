@@ -18,6 +18,16 @@
 | `../.github/workflows/lk-patch.yml` | CI：校验输入 → 打补丁 → capstone 反汇编校验 → 上传 artifact `lk-patched` |
 
 补丁细节与刷写/回滚见 `docs/1-lk-boot-64bit.md` 末节「原机 LK 二进制补丁」。
+
+### 两个 LK 产物（2026-12-18）
+
+| 产物 | 生成方式 | 大小 | sha256 |
+| --- | --- | --- | --- |
+| `lk-community-dualmode.bin` | `lk.yml` 重建（run `50209801913`，`dual_mode=true`，v168-ci `7984fe6`） | 327,680 B | `8a618d046125afa764f7a66388cf2f13083f74c75545f60a1e95d61295a603fc` |
+| `lk-patched-stock.img` | `lk-patch` 工作流（run `50208182139`，v168-ci `ca50e82`） | 524,288 B | `0bbdfe8bb220936943e1e7eaf8da139d2e851bfaf6acf124f4c46a657ee184c6` |
+
+（工作区 `lk_out/` 里各存一份，`lk_out/README.md` 有对比与刷写/回滚命令。）
+
 `fastboot flash boot`（boot 分区 cmdline `64N2`）**不需要**本补丁；它只为 `fastboot boot` 引导 arm64 服务。
 
 本目录负责「重新构建 V168（MT6737T，**64 位 SoC**；原厂 Android 6 为 32 位）能引导 AArch64 内核的 LK」：

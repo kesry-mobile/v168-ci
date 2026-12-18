@@ -236,3 +236,12 @@ fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
 
 注意：这是**改原机 LK**，刷错会导致无法进 fastboot（需 SP Flash Tool 深刷恢复）；
 `fastboot flash boot` 那条路不需要本补丁，可先用它验证 K64。
+
+### 两个 LK 产物对比（2026-12-18）
+
+| 产物 | 生成方式 | 大小 | sha256 | 风险 |
+| --- | --- | --- | --- | --- |
+| `lk-community-dualmode.bin` | `lk.yml` 重建（run `50209801913`，`dual_mode=true`，v168-ci `7984fe6`） | 327,680 B | `8a618d046125afa764f7a66388cf2f13083f74c75545f60a1e95d61295a603fc` | 重建版此前实机刷入反复重启、无 logo（板级差异），只作对比 |
+| `lk-patched-stock.img` | `lk-patch` 工作流（run `50208182139`，v168-ci `ca50e82`） | 524,288 B | `0bbdfe8bb220936943e1e7eaf8da139d2e851bfaf6acf124f4c46a657ee184c6` | 只改原机 LK 两处（`cmd_boot` hook + rodata 桩），推荐 |
+
+两份都在工作区 `lk_out/`（`lk_out/README.md` 有刷写/回滚命令）。
