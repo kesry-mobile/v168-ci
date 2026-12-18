@@ -9,6 +9,17 @@
 >   见 `docs/1-lk-boot-64bit.md` 末节）。
 > 下面的内容仅作历史记录保留。
 
+## 当前路线：`lk-patch`（patch 原机 LK，不重建）
+
+| 路径 | 内容 |
+| --- | --- |
+| `patch_stock_lk.py` | 给原机 `android/lk.img` 打最小二进制补丁：`cmd_boot` 里插入 Thumb 桩，按下载 boot.img 的 cmdline 第三段（`64`/`32`）设置 64 位标志 `0x41E581B0` |
+| `../artifacts/lk/lk-stock.img` | 原机 LK 输入副本（sha256 `e88f786b…7877`） |
+| `../.github/workflows/lk-patch.yml` | CI：校验输入 → 打补丁 → capstone 反汇编校验 → 上传 artifact `lk-patched` |
+
+补丁细节与刷写/回滚见 `docs/1-lk-boot-64bit.md` 末节「原机 LK 二进制补丁」。
+`fastboot flash boot`（boot 分区 cmdline `64N2`）**不需要**本补丁；它只为 `fastboot boot` 引导 arm64 服务。
+
 本目录负责「重新构建 V168（MT6737T，**64 位 SoC**；原厂 Android 6 为 32 位）能引导 AArch64 内核的 LK」：
 
 | 路径 | 内容 |

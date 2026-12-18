@@ -179,3 +179,60 @@ bootopt=64S3,32N2,64N2
 `boot_linux_fdt` 之前，用下载 header 的 cmdline（`r4+0x40`，第三段 `cmdline[0x12..0x13]`）
 判断 `"64"` 并把标志 `0x41E581B0` 置 1/0；因为原指令区没有空洞，需要找一处代码洞放
 Thumb 小桩并改一条 `bl`。`fastboot flash boot` 走 boot 分区 cmdline，**不需要 patch**。
+
+## 原机 LK 二进制补丁（`lk-patch` 工作流，2026-12-18）
+
+路线：**不重建 LK，直接 patch 原机 `android/lk.img`**（仓库内保存一份输入副本
+`artifacts/lk/lk-stock.img`，sha256 `e88f786b936743a1b9c0704b102b061b561c396d339a15cc52793d5024727877`）。
+
+- 脚本：`lk/patch_stock_lk.py`
+- 工作流：`.github/workflows/lk-patch.yml`（push 到 `lk/patch_stock_lk.py` / `artifacts/lk/**` /
+  该工作流文件时自动跑，也可 `workflow_dispatch`）
+- 产物（artifact `lk-patched`）：`lk-patched.img`（512 KiB，MTK 头不变）、`.sha256`、`.report.txt`
+
+补丁只改 2 处（body 偏移）：
+
+| 位置 | 原内容 | 改成 |
+| --- | --- | --- |
+| `0x1BAD6`（`cmd_boot` 里，`0x41E1BAD6`） | `mov.w r0,#0x260`（`4ff41870`） | `bl 0x41E3FBCE`（`24f07af8`） |
+| `0x3FBCE`（rodata 零填充区 `0x3FBCD..0x3FC0C` 共 63 字节，无引用） | 全零 | 38 字节 Thumb 桩（见下） |
+
+桩（`0x41E3FBCE`）：
+
+```
+ldrb.w r0,[r6,#0x52]   ; r6 = fastboot 下载的 boot_img_hdr；cmdline 在 +0x40
+cmp    r0,#'6'         ; cmdline[0x12] == '6' ?
+bne    not64
+ldrb.w r0,[r6,#0x53]   ; cmdline[0x13] == '4' ?
+cmp    r0,#'4'
+bne    not64
+movs   r0,#1
+b      store
+not64: movs r0,#0
+store: ldr r3,[pc,#8]  ; = 0x41E581B0（64 位标志）
+str    r0,[r3]
+movw   r0,#0x260       ; 还原被替换的指令
+bx     lr
+```
+
+行为：`fastboot boot` 的 boot.img cmdline 第三段是 `64` → 标志=1（arm64 路径，内核拷到
+`0x45000000` 再解压）；否则标志=0（32 位路径，和原机一致，Magisk 的 32 位 boot.img 仍可
+`fastboot boot`）。`fastboot flash boot` 走 boot 分区 cmdline，本来就不需要这个补丁。
+
+CI 校验（run `50208182139` 成功）：输入 sha256 必须是原机镜像；hook 原字节必须是
+`4ff41870`；桩区必须全零；capstone 反汇编断言 `hook = bl 0x41E3FBCE`、桩字面量
+`= 0x41E581B0`；产物只允许 hook+桩两处变化、MTK 头与大小不变。
+产物 sha256：`0bbdfe8bb220936943e1e7eaf8da139d2e851bfaf6acf124f4c46a657ee184c6`。
+
+刷写与回滚：
+
+```
+fastboot flash lk lk-patched.img      # 刷补丁版（只在 fastboot 可用时）
+fastboot reboot
+# 回滚：
+fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
+# 若 fastboot 不可用：SP Flash Tool 深刷原机 lk.img（preloader 未动）
+```
+
+注意：这是**改原机 LK**，刷错会导致无法进 fastboot（需 SP Flash Tool 深刷恢复）；
+`fastboot flash boot` 那条路不需要本补丁，可先用它验证 K64。
