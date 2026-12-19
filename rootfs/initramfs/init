@@ -32,14 +32,25 @@ mount -t devpts devpts /dev/pts 2>/dev/null
 # switch_root 前会拆掉这个 gadget，USB 交回给 rootfs 自己的 adb gadget。
 # ---------------------------------------------------------------------------
 load_early_mods() {
-	for m in /lib/modules/7.0.10/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko \
-		 /lib/modules/7.0.10/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
+	for m in /lib/modules/7.0.10/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" 2>/dev/null; then
 			echo ">>> early module: $(basename "$m") loaded"
 		else
 			echo ">>> early module: $(basename "$m") insmod failed"
 		fi
+		break
+	done
+	# 面板驱动带模块参数 enable（默认 0 = 不 probe、不碰显示），必须 enable=1 才点亮
+	# （Debian 侧是 /etc/modprobe.d/v168-panel.conf 里的 options panel_v168_nt35521 enable=1）
+	for m in /lib/modules/7.0.10/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
+		[ -f "$m" ] || continue
+		if insmod "$m" enable=1 2>/dev/null; then
+			echo ">>> early module: $(basename "$m") loaded (enable=1)"
+		else
+			echo ">>> early module: $(basename "$m") insmod enable=1 failed"
+		fi
+		break
 	done
 }
 
