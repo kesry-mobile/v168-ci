@@ -3,14 +3,13 @@ name: lk-patch
 # 给原机 LK（android/lk.img，仓库里存一份 artifacts/lk/lk-stock.img）打最小二进制补丁。
 # 不重建 LK（重建版实机反复重启，已弃用，见 lk/README.md 顶部）。
 #
-# 补丁内容（反汇编依据见 docs/1-lk-boot-64bit.md 末节）：
-#   原机 LK 的 cmd_boot（fastboot boot）只设 g_boot_hdr，从不设 64 位标志
-#   （0x41E581B0，唯一设置点是平台初始化解析 boot 分区 cmdline），
-#   所以 fastboot boot arm64 镜像会走 32 位路径。
-#   补丁在 cmd_boot 里插入一个 Thumb 桩，按下载 boot.img 的 cmdline 第三段
-#   （cmdline+0x12，"64"/"32"）设置该标志；32 位镜像行为不变。
+# 两种模式（互斥，都用同一块 63 字节 rodata 零填充区 0x3FBCD..0x3FC0C）：
+#   flag   ：cmd_boot（fastboot boot）按下载 boot.img 的 cmdline 第三段（64/32）设 64 位标志
+#            0x41E581B0，让 `fastboot boot` 能引导 arm64。
+#   marker ：屏幕颜色标记（无串口定位卡在哪一步）：K64 路径 0x41E19E74（进入 64 位路径）
+#            填橙色 0xE0、0x41E1A120（即将跳转）填蓝色 0x1F，framebuffer 物理 0x7F000000。
 #
-# 产物：lk-patched.img（512 KiB，可 fastboot flash lk）、sha256、report。
+# 产物：lk-patched.img（flag 模式）、lk-marker.img（marker 模式）、各自 sha256/report。
 # 回滚：fastboot flash lk artifacts/lk/lk-stock.img（或 SP Flash Tool 深刷原机 lk.img）。
 
 on:
@@ -37,36 +36,53 @@ jobs:
       - name: 安装 capstone（用于反汇编校验桩）
         run: pip install capstone
 
-      - name: 打补丁
+      - name: 打补丁（flag + marker 两种）
         run: |
           mkdir -p out
-          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-patched.img
-          echo '--- report ---'
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-patched.img --mode flag
+          echo '--- report (flag) ---'
           cat out/lk-patched.img.report.txt
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-marker.img --mode marker
+          echo '--- report (marker) ---'
+          cat out/lk-marker.img.report.txt
 
-      - name: 校验产物（只允许两处变化、文件头不变）
+      - name: 校验产物（MTK 头不变、只允许补丁区变化）
         run: |
           python3 - <<'PY'
           stock = open("artifacts/lk/lk-stock.img", "rb").read()
-          patched = open("out/lk-patched.img", "rb").read()
-          assert len(stock) == len(patched) == 524288, (len(stock), len(patched))
-          assert stock[:512] == patched[:512], "MTK 头被改了"
-          diff = [i for i in range(len(stock)) if stock[i] != patched[i]]
-          assert diff, "没有变化"
-          # 允许变化区：body 0x1BAD6..+4（hook）与 0x3FBCE..+38（桩），文件偏移 +512
-          ok = list(range(512 + 0x1BAD6, 512 + 0x1BAD6 + 4)) + list(range(512 + 0x3FBCE, 512 + 0x3FBCE + 38))
-          bad = [i for i in diff if i not in ok]
-          assert not bad, "补丁区之外被改了: %s" % [hex(x) for x in bad[:10]]
-          print("变化字节数:", len(diff), "全部落在 hook(0x1BAD6) 与桩(0x3FBCE) 内")
-          print("MTK 头未变，镜像大小未变")
+          assert len(stock) == 524288
+          allowed = {
+              "out/lk-patched.img": [range(512 + 0x1BAD6, 512 + 0x1BAD6 + 4),
+                                     range(512 + 0x3FBCE, 512 + 0x3FBCE + 38)],
+              "out/lk-marker.img": [range(512 + 0x19E74, 512 + 0x19E74 + 4),
+                                    range(512 + 0x1A120, 512 + 0x1A120 + 4),
+                                    range(512 + 0x3FBCE, 512 + 0x3FBCE + 56)],
+          }
+          for path, ranges in allowed.items():
+              img = open(path, "rb").read()
+              assert len(img) == 524288, path
+              assert stock[:512] == img[:512], path + ": MTK 头被改了"
+              ok = set()
+              for r in ranges:
+                  ok.update(r)
+              diff = [i for i in range(len(stock)) if stock[i] != img[i]]
+              assert diff, path + ": 没有变化"
+              bad = [i for i in diff if i not in ok]
+              assert not bad, path + ": 补丁区之外被改了 " + str([hex(x) for x in bad[:10]])
+              print(path, "变化字节数:", len(diff), "全部在允许区内；MTK 头/大小未变")
           PY
 
       - name: 写入 step summary
         run: |
           {
             echo "## lk-patch 产物"
+            echo "### flag 模式"
             echo '```'
             cat out/lk-patched.img.report.txt
+            echo '```'
+            echo "### marker 模式"
+            echo '```'
+            cat out/lk-marker.img.report.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -77,3 +93,6 @@ jobs:
             out/lk-patched.img
             out/lk-patched.img.sha256
             out/lk-patched.img.report.txt
+            out/lk-marker.img
+            out/lk-marker.img.sha256
+            out/lk-marker.img.report.txt

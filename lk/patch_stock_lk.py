@@ -1,42 +1,29 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""给 V168 原机 LK（android/lk.img）打最小二进制补丁：让 `fastboot boot` 也能引导 arm64。
+"""给 V168 原机 LK（android/lk.img）打最小二进制补丁。
 
-背景（详见 docs/1-lk-boot-64bit.md 末节，反汇编确认）：
-  - 原机 LK 自带 K64 路径：boot_linux_fdt(0x41E19960) 读全局标志 0x41E581B0
-    （GOT 槽 0x41E4C42C），非 0 走 64 位（解压 Image.gz 到 kernel_addr、对齐检查、
-    lk_jump64→SMC 0x82000200），为 0 走 32 位。
-  - 该标志只在平台初始化时由 platform_parse_bootopt(0x41E197B0) 按 **boot 分区**
-    cmdline（固定地址 0x45000000+0x40）的第三段（"64"/"32"）设置一次。
-  - cmd_boot(0x41E1BAC0)（fastboot boot）只设 g_boot_hdr(0x41E58198)，
-    **从不设这个标志** → `fastboot boot` 一个 arm64 boot.img 时仍走 32 位路径。
+两种模式（`--mode`）：
 
-补丁（只改 2 处，不改文件头、不改大小）：
-  1) 0x41E1BAD6（body 偏移 0x1BAD6）处原指令 `mov.w r0,#0x260`（malloc 参数）
-     改成 `bl 0x41E3FBCE` → 跳到我们放在 rodata 零填充里的 Thumb 小桩；
-  2) 桩（0x41E3FBCE，38 字节，落在 0x3FBCD..0x3FC0C 的 63 字节零填充区，无引用）：
-        ldrb.w r0,[r6,#0x52]   ; r6 = fastboot 下载的 boot_img_hdr；cmdline 在 +0x40
-        cmp    r0,#'6'         ; 第三段（cmdline[0x12..0x13]）== "64" ?
-        bne    not64
-        ldrb.w r0,[r6,#0x53]
-        cmp    r0,#'4'
-        bne    not64
-        movs   r0,#1
-        b      store
-     not64:
-        movs   r0,#0
-     store:
-        ldr    r3,=0x41E581B0  ; 64 位标志
-        str    r0,[r3]
-        movw   r0,#0x260       ; 还原被替换的指令
-        bx     lr
-  这样：cmdline 第三段是 "64" → 标志=1（arm64 路径，内核拷到 0x45000000 再解压）；
-  否则标志=0（32 位路径，行为与原机一致，Magisk 的 32 位 boot.img 仍可 fastboot boot）。
+  flag   （默认）让 `fastboot boot` 也能引导 arm64：
+    原机 LK 的 cmd_boot 只设 g_boot_hdr，不设 64 位标志（0x41E581B0，唯一设置点是
+    平台初始化解析 boot 分区 cmdline），所以 `fastboot boot` arm64 会走 32 位路径。
+    补丁在 cmd_boot（0x41E1BAD6）插 bl 到 rodata 零填充里的 Thumb 桩，按下载
+    boot.img 的 cmdline 第三段（cmdline+0x12，"64"/"32"）设置该标志。
 
-注意：`fastboot flash boot` 走 boot 分区 cmdline（64N2），本来就不需要这个补丁；
-这个补丁只为 `fastboot boot` 服务。刷错 LK 变砖可用 SP Flash Tool 深刷原机 lk.img 回滚。
+  marker  屏幕颜色标记（无串口定位卡在哪一步）：
+    在 K64 路径的两个点把 framebuffer（物理 0x7F000000）填成颜色：
+      * 0x41E19E74（flag≠0 进入 64 位路径时，原 bl 0x41e03eb4 返回 0x45000000）
+        → 橙色（0xE0 重复）
+      * 0x41E1A120（"lk finished --> jump to linux kernel" 打印处，即将跳转）
+        → 蓝色（0x1F 重复）
+    共用桩：0x41E3FBCE（同一块 63 字节 rodata 零填充区），先填 8 MiB framebuffer。
+
+两种模式都用同一块零填充区（0x3FBCD..0x3FC0C，63 字节），互斥。
+
+回滚：刷原机 lk.img（artifacts/lk/lk-stock.img）；fastboot 不可用时 SP Flash Tool 深刷。
 """
 
+import argparse
 import hashlib
 import struct
 import sys
@@ -44,54 +31,33 @@ import sys
 BASE = 0x41E00000
 HEADER_SIZE = 512
 
-# 原机 LK（android/lk.img）的 sha256，防止拿错镜像来打补丁
 STOCK_SHA256 = "e88f786b936743a1b9c0704b102b061b561c396d339a15cc52793d5024727877"
 
+# 共用的 rodata 零填充区（63 字节：0x3FBCD..0x3FC0C），两种模式的桩都放这里
+CAVE_OFF = 0x3FBCE
+CAVE_SPAN = (0x3FBCD, 0x3FC0C)
+
+# ---- flag 模式 ----
 HOOK_OFF = 0x1BAD6          # body 偏移；原指令 mov.w r0,#0x260（4 字节）
 HOOK_ORIG = bytes.fromhex("4ff41870")
-CAVE_OFF = 0x3FBCE          # body 偏移；rodata 零填充区（0x3FBCD..0x3FC0C 共 63 字节）
-CAVE_SPAN = (0x3FBCD, 0x3FC0C)
 FLAG_VAR = 0x41E581B0       # 64 位标志（BSS）
-BOOT_HDR_CMDLINE_OFF = 0x40  # boot_img_hdr 里 cmdline 的偏移
-BOOTOPT_THIRD_OFF = 0x12     # cmdline 里 bootopt 第三段的偏移（"64N2" 的 "64"）
+
+# ---- marker 模式 ----
+M_ENTER_OFF = 0x19E74       # bl 0x41e03eb4（进入 64 位路径，返回 r0=0x45000000）
+M_ENTER_ORIG = bytes.fromhex("eaf71ef8")
+M_JUMP_OFF = 0x1A120        # bl 0x41e1e744（打印 "lk finished --> jump to linux kernel"）
+M_JUMP_ORIG = bytes.fromhex("04f010fb")
+M_ENTER_COLOR = 0xE0        # 橙色
+M_JUMP_COLOR = 0x1F         # 蓝色
+FB_PA = 0x7F000000
+FB_FILL = 0x00800000        # 8 MiB
 
 
 def u16(h):
     return struct.pack("<H", h)
 
 
-def make_stub():
-    """生成 Thumb-2 桩字节（含字面量），返回 (bytes, 注释列表)。"""
-    # 目标地址：A = BASE + CAVE_OFF
-    A = BASE + CAVE_OFF
-    code = bytearray()
-
-    def emit(raw, note):
-        code.extend(raw)
-        notes.append(note)
-
-    notes = []
-    emit(bytes.fromhex("96f85200"), "ldrb.w r0,[r6,#0x52]  ; cmdline[0x12] (hdr+0x40+0x12)")
-    emit(u16(0x2836), "cmp r0,#'6'")
-    # bne -> not64（桩内偏移 20）
-    emit(u16(0xD105), "bne not64")
-    emit(bytes.fromhex("96f85300"), "ldrb.w r0,[r6,#0x53]  ; cmdline[0x13]")
-    emit(u16(0x2834), "cmp r0,#'4'")
-    emit(u16(0xD101), "bne not64")
-    emit(u16(0x2001), "movs r0,#1")
-    emit(u16(0xE000), "b store")
-    emit(u16(0x2000), "not64: movs r0,#0")
-    emit(u16(0x4B02), "store: ldr r3,[pc,#8]  ; = 0x41E581B0")
-    emit(u16(0x6018), "str r0,[r3]")
-    emit(bytes.fromhex("40f26020"), "movw r0,#0x260  ; 还原被替换的指令")
-    emit(u16(0x4770), "bx lr")
-    emit(u16(0xBF00), "nop (对齐)")
-    emit(struct.pack("<I", FLAG_VAR), ".word 0x%08X  ; 64 位标志" % FLAG_VAR)
-    return bytes(code), notes
-
-
 def make_bl(src_addr, dst_addr):
-    """Thumb-2 BL 编码。"""
     off = dst_addr - (src_addr + 4)
     if not (-0x1000000 <= off < 0x1000000):
         raise ValueError("bl 目标超出范围: %#x" % off)
@@ -107,11 +73,64 @@ def make_bl(src_addr, dst_addr):
     return struct.pack("<HH", h1, h2)
 
 
-def verify_with_capstone(img, report):
-    """用 capstone 反汇编校验补丁点（CI 里会 pip install capstone；没有就跳过）。"""
+def make_flag_stub():
+    """cmd_boot 里按下载 cmdline 第三段设 64 位标志的桩（38 字节）。"""
+    A = BASE + CAVE_OFF
+    code = bytearray()
+    code += bytes.fromhex("96f85200")      # ldrb.w r0,[r6,#0x52]
+    code += u16(0x2836)                    # cmp r0,#'6'
+    code += u16(0xD105)                    # bne not64
+    code += bytes.fromhex("96f85300")      # ldrb.w r0,[r6,#0x53]
+    code += u16(0x2834)                    # cmp r0,#'4'
+    code += u16(0xD101)                    # bne not64
+    code += u16(0x2001)                    # movs r0,#1
+    code += u16(0xE000)                    # b store
+    code += u16(0x2000)                    # not64: movs r0,#0
+    code += u16(0x4B02)                    # store: ldr r3,[pc,#8]
+    code += u16(0x6018)                    # str r0,[r3]
+    code += bytes.fromhex("40f26020")      # movw r0,#0x260
+    code += u16(0x4770)                    # bx lr
+    code += u16(0xBF00)                    # nop
+    code += struct.pack("<I", FLAG_VAR)    # literal
+    return bytes(code)
+
+
+def make_marker_stub():
+    """屏幕颜色标记桩（56 字节）：
+       0x00 paint:  r0 = 颜色字节；填 8 MiB @0x7F000000（破坏 r1-r4，保留 r5+、lr）
+       0x22 site_A: 橙色 + 返回 r0=0x45000000（替换 0x41E19E74 的 bl 0x41e03eb4）
+       0x34 site_B: 蓝色（替换 0x41E1A120 的 bl dprintf）
+    """
+    A = BASE + CAVE_OFF
+    code = bytearray()
+    code += struct.pack("<HH", 0xF8DF, 0x1018)          # off0  ldr.w r1,[pc,#24] -> FB_PA
+    code += struct.pack("<HH", 0xF8DF, 0x2018)          # off4  ldr.w r2,[pc,#24] -> FB_FILL
+    code += u16(0x0203)                                 # off8  lsls r3,r0,#8
+    code += u16(0x4303)                                 # off10 orrs r3,r0
+    code += u16(0x0400 | (16 << 6) | (3 << 3) | 4)      # off12 lsls r4,r3,#16
+    code += u16(0x4323)                                 # off14 orrs r3,r4
+    code += u16(0x600B)                                 # off16 str r3,[r1]
+    code += u16(0x3104)                                 # off18 adds r1,#4
+    code += u16(0x3A04)                                 # off20 subs r2,#4
+    code += u16(0xD1FB)                                 # off22 bne off16
+    code += u16(0x4770)                                 # off24 bx lr
+    code += struct.pack("<I", FB_PA)                    # off26 literal
+    code += struct.pack("<I", FB_FILL)                  # off30 literal
+    code += u16(0xB500)                                 # off34 site_A: push {lr}
+    code += u16(0x2000 | M_ENTER_COLOR)                 # off36 movs r0,#color
+    code += make_bl(A + 38, A)                          # off38 bl paint
+    code += struct.pack("<HH", 0xF240, 0x0000)          # off42 movw r0,#0
+    code += struct.pack("<HH", 0xF2C4, 0x5000)          # off46 movt r0,#0x4500
+    code += u16(0xBD00)                                 # off50 pop {pc}
+    code += u16(0x2000 | M_JUMP_COLOR)                  # off52 site_B: movs r0,#color
+    code += u16(0xE7E3)                                 # off54 b paint
+    return bytes(code)
+
+
+def verify_with_capstone(img, report, mode):
     try:
         from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
-    except Exception as exc:  # pragma: no cover
+    except Exception as exc:
         report.append("capstone 不可用，跳过反汇编校验: %s" % exc)
         return
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
@@ -124,79 +143,98 @@ def verify_with_capstone(img, report):
         for ins in md.disasm(body[off:off + n], addr):
             report.append("  %#x  %-8s %s" % (ins.address, ins.mnemonic, ins.op_str))
 
-    dump(BASE + HOOK_OFF, 8, "hook")
-    dump(BASE + CAVE_OFF, 38, "stub")
-    # 断言 hook 是 bl 到桩
-    hook = next(md.disasm(body[HOOK_OFF:HOOK_OFF + 4], BASE + HOOK_OFF))
-    assert hook.mnemonic == "bl", "hook 不是 bl: %s" % hook.mnemonic
-    assert hook.operands[0].imm == BASE + CAVE_OFF, \
-        "bl 目标不对: %#x" % hook.operands[0].imm
-    # 断言桩里的 ldr 字面量指向 0x41E581B0
-    insns = list(md.disasm(body[CAVE_OFF:CAVE_OFF + 38], BASE + CAVE_OFF))
-    ldr = [i for i in insns if i.mnemonic == "ldr"]
-    assert ldr, "桩里没有 ldr"
-    ldr = ldr[0]
-    lit_addr = ((ldr.address + 4) & ~3) + ldr.operands[1].mem.disp
-    lit = struct.unpack_from("<I", body, lit_addr - BASE)[0]
-    assert lit == FLAG_VAR, "字面量不对: %#x (应 %#x)" % (lit, FLAG_VAR)
-    report.append("capstone 校验通过：hook=bl %#x，桩字面量=%#x" % (BASE + CAVE_OFF, lit))
+    if mode == "flag":
+        dump(BASE + HOOK_OFF, 8, "hook")
+        dump(BASE + CAVE_OFF, 38, "stub")
+        hook = next(md.disasm(body[HOOK_OFF:HOOK_OFF + 4], BASE + HOOK_OFF))
+        assert hook.mnemonic == "bl" and hook.operands[0].imm == BASE + CAVE_OFF, \
+            "hook 不是 bl 到桩: %s %s" % (hook.mnemonic, hook.op_str)
+        insns = list(md.disasm(body[CAVE_OFF:CAVE_OFF + 38], BASE + CAVE_OFF))
+        ldr = [i for i in insns if i.mnemonic == "ldr"]
+        assert ldr, "桩里没有 ldr"
+        lit_addr = ((ldr[0].address + 4) & ~3) + ldr[0].operands[1].mem.disp
+        lit = struct.unpack_from("<I", body, lit_addr - BASE)[0]
+        assert lit == FLAG_VAR, "字面量不对: %#x (应 %#x)" % (lit, FLAG_VAR)
+        report.append("capstone 校验通过：hook=bl %#x，桩字面量=%#x" % (BASE + CAVE_OFF, lit))
+    else:
+        dump(BASE + M_ENTER_OFF, 8, "enter-K64 hook")
+        dump(BASE + M_JUMP_OFF, 8, "about-to-jump hook")
+        dump(BASE + CAVE_OFF, 56, "stub")
+        for off, want in ((M_ENTER_OFF, BASE + CAVE_OFF + 34),
+                          (M_JUMP_OFF, BASE + CAVE_OFF + 52)):
+            ins = next(md.disasm(body[off:off + 4], BASE + off))
+            assert ins.mnemonic == "bl" and ins.operands[0].imm == want, \
+                "%#x 不是 bl %#x: %s %s" % (BASE + off, want, ins.mnemonic, ins.op_str)
+        insns = list(md.disasm(body[CAVE_OFF:CAVE_OFF + 56], BASE + CAVE_OFF))
+        lits = [struct.unpack_from("<I", body, CAVE_OFF + 26)[0],
+                struct.unpack_from("<I", body, CAVE_OFF + 30)[0]]
+        assert lits == [FB_PA, FB_FILL], "桩字面量不对: %s" % [hex(x) for x in lits]
+        report.append("capstone 校验通过：hook1=bl %#x(橙) hook2=bl %#x(蓝) 桩字面量=%s"
+                      % (BASE + CAVE_OFF + 34, BASE + CAVE_OFF + 52,
+                         [hex(x) for x in lits]))
 
 
 def main(argv):
-    if len(argv) != 3:
-        print("用法: %s <原机 lk.img> <输出 patched lk.img>" % argv[0])
-        return 2
-    src, dst = argv[1], argv[2]
-    img = bytearray(open(src, "rb").read())
-    report = []
+    ap = argparse.ArgumentParser()
+    ap.add_argument("src")
+    ap.add_argument("dst")
+    ap.add_argument("--mode", choices=("flag", "marker"), default="flag")
+    args = ap.parse_args(argv[1:])
 
+    img = bytearray(open(args.src, "rb").read())
+    report = []
     sha = hashlib.sha256(img).hexdigest()
-    report.append("输入: %s  size=%d  sha256=%s" % (src, len(img), sha))
+    report.append("输入: %s  size=%d  sha256=%s" % (args.src, len(img), sha))
     if sha != STOCK_SHA256:
         report.append("!! 输入镜像 sha256 与原机 lk.img 不一致，拒绝打补丁")
         print("\n".join(report))
         return 1
 
     body = img[HEADER_SIZE:]
-    # 校验 hook 处原字节
-    if bytes(body[HOOK_OFF:HOOK_OFF + 4]) != HOOK_ORIG:
-        report.append("!! hook 处原字节不是 %s: %s" % (HOOK_ORIG.hex(), bytes(body[HOOK_OFF:HOOK_OFF + 4]).hex()))
-        print("\n".join(report))
-        return 1
-    # 校验 cave 是零填充
     lo, hi = CAVE_SPAN
-    cave = bytes(body[lo:hi])
-    if any(cave):
-        report.append("!! 桩区 0x%x..0x%x 不是全零（%d 字节）" % (lo, hi, len(cave)))
+    if any(body[lo:hi]):
+        report.append("!! 桩区 0x%x..0x%x 不是全零" % (lo, hi))
         print("\n".join(report))
         return 1
-    report.append("校验通过：hook 原字节 %s；桩区 0x%x..0x%x 全零（%d 字节）"
-                  % (HOOK_ORIG.hex(), lo, hi, len(cave)))
 
-    stub, notes = make_stub()
+    if args.mode == "flag":
+        if bytes(body[HOOK_OFF:HOOK_OFF + 4]) != HOOK_ORIG:
+            report.append("!! hook 原字节不符: %s" % bytes(body[HOOK_OFF:HOOK_OFF + 4]).hex())
+            print("\n".join(report))
+            return 1
+        stub = make_flag_stub()
+        img[HEADER_SIZE + HOOK_OFF:HEADER_SIZE + HOOK_OFF + 4] = make_bl(BASE + HOOK_OFF, BASE + CAVE_OFF)
+        img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
+        report.append("mode=flag 桩 %d 字节；hook=0x%x -> bl 0x%x" % (len(stub), HOOK_OFF, BASE + CAVE_OFF))
+    else:
+        for off, want, name in ((M_ENTER_OFF, M_ENTER_ORIG, "enter"),
+                                (M_JUMP_OFF, M_JUMP_ORIG, "jump")):
+            if bytes(body[off:off + 4]) != want:
+                report.append("!! %s 点原字节不符: %s (期望 %s)"
+                              % (name, bytes(body[off:off + 4]).hex(), want.hex()))
+                print("\n".join(report))
+                return 1
+        stub = make_marker_stub()
+        img[HEADER_SIZE + M_ENTER_OFF:HEADER_SIZE + M_ENTER_OFF + 4] = \
+            make_bl(BASE + M_ENTER_OFF, BASE + CAVE_OFF + 34)
+        img[HEADER_SIZE + M_JUMP_OFF:HEADER_SIZE + M_JUMP_OFF + 4] = \
+            make_bl(BASE + M_JUMP_OFF, BASE + CAVE_OFF + 52)
+        img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
+        report.append("mode=marker 桩 %d 字节；enter(0x%x,橙0x%02x) jump(0x%x,蓝0x%02x)"
+                      % (len(stub), M_ENTER_OFF, M_ENTER_COLOR, M_JUMP_OFF, M_JUMP_COLOR))
+
     if CAVE_OFF + len(stub) > hi:
-        report.append("!! 桩超出零填充区: 需要 %d 字节，可用 %d" % (len(stub), hi - CAVE_OFF))
+        report.append("!! 桩超出零填充区")
         print("\n".join(report))
         return 1
-    bl = make_bl(BASE + HOOK_OFF, BASE + CAVE_OFF)
-    report.append("桩大小 %d 字节，bl 编码 %s" % (len(stub), bl.hex()))
 
-    # 打补丁（body 偏移 -> 文件偏移 +512）
-    img[HEADER_SIZE + HOOK_OFF:HEADER_SIZE + HOOK_OFF + 4] = bl
-    img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
-
-    # 复核
-    body2 = img[HEADER_SIZE:]
-    assert bytes(body2[HOOK_OFF:HOOK_OFF + 4]) == bl
-    assert bytes(body2[CAVE_OFF:CAVE_OFF + len(stub)]) == stub
     verify_with_capstone(bytes(img), report)
-
-    open(dst, "wb").write(bytes(img))
+    open(args.dst, "wb").write(bytes(img))
     out_sha = hashlib.sha256(img).hexdigest()
-    report.append("输出: %s  size=%d  sha256=%s" % (dst, len(img), out_sha))
+    report.append("输出: %s  size=%d  sha256=%s" % (args.dst, len(img), out_sha))
     print("\n".join(report))
-    open(dst + ".sha256", "w").write("%s  %s\n" % (out_sha, dst.rsplit("/", 1)[-1]))
-    open(dst + ".report.txt", "w").write("\n".join(report) + "\n")
+    open(args.dst + ".sha256", "w").write("%s  %s\n" % (out_sha, args.dst.rsplit("/", 1)[-1]))
+    open(args.dst + ".report.txt", "w").write("\n".join(report) + "\n")
     return 0
 
 
