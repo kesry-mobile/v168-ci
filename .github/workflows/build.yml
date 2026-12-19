@@ -81,7 +81,7 @@ concurrency:
 
 jobs:
   build:
-    name: 内核 + shim + initramfs + boot.img + LK 补丁
+    name: 内核 + shim + initramfs + boot.img
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
