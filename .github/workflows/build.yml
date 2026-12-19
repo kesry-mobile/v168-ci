@@ -58,6 +58,7 @@ on:
       - 'tools/**'
       - 'artifacts/boot/header.json'
       - 'artifacts/tools/**'
+      - 'artifacts/busyboxconfig'
 
 env:
   KERNEL_REPO: kesry-mobile/kernel
@@ -229,10 +230,10 @@ jobs:
           echo "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4  busybox.tar.bz2" | sha256sum -c -
           tar xjf busybox.tar.bz2
           cd busybox-1.37.0
-          # Alpine 的 busybox 配置（aports main/busybox/busyboxconfig）；只改三处：
-          #   STATIC=y（Alpine 默认是动态 musl + PIE）、MKE2FS=y、MKFS_EXT2=y
-          curl -fsSL --retry 3 -o .config \
-            https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/main/busybox/busyboxconfig
+          # Alpine 的 busybox 配置（aports main/busybox/busyboxconfig，已存仓库
+          # artifacts/busyboxconfig —— gitlab.alpinelinux.org 对 CI 的 curl 回 418，别在线拉）；
+          # 只改四处：STATIC=y（Alpine 默认是动态 musl + PIE）、MKE2FS=y、MKFS_EXT2=y
+          cp "$GITHUB_WORKSPACE/artifacts/busyboxconfig" .config
           sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' \
                  -e 's/^CONFIG_PIE=y/# CONFIG_PIE is not set/' \
                  -e 's/^# CONFIG_MKE2FS is not set/CONFIG_MKE2FS=y/' \

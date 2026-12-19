@@ -28,3 +28,10 @@ CI（`build.yml` → `initfs/build-prod.sh --tools`）会把它们打进 initram
 
 `initfs/build-prod.sh --tools` 会把它们装成：`/sbin/resize2fs`、`/lib/ld-musl-aarch64.so.1`
 （+ `libc.musl-aarch64.so.1` 软链）、`/lib/libext2fs.so.2`、`/lib/libe2p.so.2`、`/lib/libcom_err.so.2`。
+
+---
+
+`artifacts/busyboxconfig` 是 Alpine aports `main/busybox/busyboxconfig` 的原样副本（1250 行）。
+CI 编译自用 busybox 时用它当 `.config`，只改四处：`CONFIG_STATIC=y`、`# CONFIG_PIE`、
+`CONFIG_MKE2FS=y`、`CONFIG_MKFS_EXT2=y`（`build.yml` 的「编译 busybox」步骤）。
+不放这里在线拉 gitlab.alpinelinux.org 的原因：它对 CI 的 curl 回 418。
