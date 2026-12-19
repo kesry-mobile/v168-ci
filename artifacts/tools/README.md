@@ -15,3 +15,16 @@ CI（`build.yml` → `initfs/build-prod.sh --tools`）会把它们打进 initram
 
 `mke2fs` 不在这里：由 CI 自己编的 busybox 提供（`Alpine 配置 + CONFIG_STATIC=y + CONFIG_MKE2FS=y`，见 `build.yml` 的「编译 busybox」步骤），initramfs 里只有**一个** busybox。
 不下载、不联网：文件就在仓库里（`artifacts/tools/`）。
+
+## resize2fs（Alpine e2fsprogs-extra 1.47.2-r2，动态链接）
+
+| 文件 | 大小 | 来源 apk | 说明 |
+| --- | --- | --- | --- |
+| `resize2fs` | 67,312 | `e2fsprogs-extra-1.47.2-r2.apk`（sha256 `44a4ea56…`）的 `usr/sbin/resize2fs` | 扩 rootfs 镜像用 |
+| `libext2fs.so.2.4` | 462,712 | `e2fsprogs-libs-1.47.2-r2.apk`（`43118bb2…`） | 依赖 |
+| `libe2p.so.2.3` | 69,136 | 同上 | 依赖 |
+| `libcom_err.so.2.1` | 67,320 | `libcom_err-1.47.2-r2.apk`（`f0f5ea8a…`） | 依赖 |
+| `ld-musl-aarch64.so.1` | 723,480 | `musl-1.2.5-r13.apk`（`d616c430…`） | 加载器（resize2fs 的 PT_INTERP） |
+
+`initfs/build-prod.sh --tools` 会把它们装成：`/sbin/resize2fs`、`/lib/ld-musl-aarch64.so.1`
+（+ `libc.musl-aarch64.so.1` 软链）、`/lib/libext2fs.so.2`、`/lib/libe2p.so.2`、`/lib/libcom_err.so.2`。

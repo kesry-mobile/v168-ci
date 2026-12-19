@@ -18,6 +18,9 @@ REQUIRED = [
     "sbin/wmtctl",
     # busybox 自带的 mke2fs（Alpine 配置 + 静态 + 打开 MKE2FS）
     "bin/mke2fs",
+    # 扩容：resize2fs（Alpine e2fsprogs-extra）+ musl 加载器
+    "sbin/resize2fs",
+    "lib/ld-musl-aarch64.so.1",
     "vendor/firmware/WMT_SOC.cfg",
 ]
 

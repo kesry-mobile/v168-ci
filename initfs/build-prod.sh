@@ -11,7 +11,7 @@
 #
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
-#   --tools DIR    把 parted / sgdisk 放进 /sbin（+ /bin 软链）
+#   --tools DIR    把 parted / sgdisk / resize2fs（+ musl 与 e2fsprogs 的 .so）放进 /sbin、/lib
 #   --busybox BIN  用自己编的 busybox（Alpine 配置 + 静态 + mke2fs）代替下载 Alpine busybox-static
 #                  （默认 $REPO/artifacts/tools，来自 mt6771 的 rescue-boot.img，见其 README）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
@@ -124,6 +124,18 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
             ln -sfn "../sbin/$t" "$ROOT/bin/$t"
         fi
     done
+    # resize2fs：Alpine e2fsprogs-extra 的动态二进制，配 musl 加载器 + libext2fs/libe2p/libcom_err
+    if [ -f "$TOOLS/resize2fs" ]; then
+        cp "$TOOLS/resize2fs" "$ROOT/sbin/resize2fs"; chmod 0755 "$ROOT/sbin/resize2fs"
+        mkdir -p "$ROOT/lib"
+        for f in ld-musl-aarch64.so.1 libext2fs.so.2.4 libe2p.so.2.3 libcom_err.so.2.1; do
+            if [ -f "$TOOLS/$f" ]; then cp "$TOOLS/$f" "$ROOT/lib/$f"; chmod 0755 "$ROOT/lib/$f"; fi
+        done
+        ln -sfn ld-musl-aarch64.so.1 "$ROOT/lib/libc.musl-aarch64.so.1"
+        ln -sfn libext2fs.so.2.4 "$ROOT/lib/libext2fs.so.2"
+        ln -sfn libe2p.so.2.3 "$ROOT/lib/libe2p.so.2"
+        ln -sfn libcom_err.so.2.1 "$ROOT/lib/libcom_err.so.2"
+    fi
     info "工具：$(ls "$ROOT/sbin" | tr '\n' ' ')"
 fi
 
@@ -167,7 +179,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
     echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
-    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs_applet=$(grep -c -a '^mke2fs$' "$ROOT/bin/busybox" 2>/dev/null || echo '?')"
+    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') libs=$(ls "$ROOT/lib" 2>/dev/null | tr '\n' ' ') mke2fs_applet=$(grep -c -a '^mke2fs$' "$ROOT/bin/busybox" 2>/dev/null || echo '?')"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"
