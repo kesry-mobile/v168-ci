@@ -536,10 +536,12 @@ trail_snap() {
 		echo "###V168-SNAP v1 src=initramfs phase=$1 uptime=$(cut -d' ' -f1 /proc/uptime) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 		echo "--- cmdline ---"
 		cat /proc/cmdline 2>/dev/null
-		# 2026-12-19: mtk-msdc 11240000.mmc（mmc1/SD 槽无卡）的探测重试把 dmesg 刷满，
-		# 48 KB 尾巴全是它，把有用的行都挤掉了 —— 这里过滤掉
-		echo "--- dmesg tail (mtk-msdc 11240000 已过滤) ---"
-		dmesg 2>/dev/null | grep -v 'mtk-msdc 11240000' | tail -c 48000
+		# 2026-12-19: ① busybox 的 dmesg 不带 -s 只拿一小段（全是后面的心跳行）；
+		# ② mtk-msdc 11240000.mmc（mmc1/TF 槽无卡）的探测重试、以及 watch 每秒的
+		# V168-WATCH-ALIVE 心跳会把启动时的日志挤掉 —— 都用 -s 262144 拿全再过滤
+		echo "--- dmesg tail (mtk-msdc 11240000 / V168-WATCH-ALIVE 已过滤) ---"
+		dmesg -s 262144 2>/dev/null | grep -v 'mtk-msdc 11240000' \
+			| grep -v 'V168-WATCH-ALIVE' | tail -c 48000
 		echo "--- init log ---"
 		cat /tmp/bootlog.txt 2>/dev/null | tail -c 8000
 		echo "--- early summary ---"
