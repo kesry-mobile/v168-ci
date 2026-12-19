@@ -11,6 +11,8 @@
 #
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
+#   --tools DIR    把 parted / sgdisk / busybox-mt6771(mke2fs) 放进 /sbin、/bin（来自
+#                  mt6771 的 rescue-boot.img，见 tools/extract_rescue_tools.py）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
 umask 022
@@ -19,6 +21,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
+TOOLS=""
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
 CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
 MIRROR=${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64}
@@ -34,6 +37,7 @@ while [ $# -gt 0 ]; do
         --cache) CACHE=$2; shift 2 ;;
         --mirror) MIRROR=$2; shift 2 ;;
         --modules) MODS=$2; shift 2 ;;
+        --tools) TOOLS=$2; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "未知参数：$1" ;;
     esac
@@ -101,6 +105,21 @@ if [ -d "$PROD/opt" ]; then
     chmod 0755 "$ROOT/opt" 2>/dev/null || true
 fi
 
+if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
+    mkdir -p "$ROOT/sbin" "$ROOT/bin"
+    for t in parted sgdisk; do
+        if [ -f "$TOOLS/$t" ]; then
+            cp "$TOOLS/$t" "$ROOT/sbin/$t"; chmod 0755 "$ROOT/sbin/$t"
+            ln -sfn "../sbin/$t" "$ROOT/bin/$t"
+        fi
+    done
+    if [ -f "$TOOLS/busybox-mt6771" ]; then
+        cp "$TOOLS/busybox-mt6771" "$ROOT/bin/busybox-mt6771"; chmod 0755 "$ROOT/bin/busybox-mt6771"
+        ln -sfn busybox-mt6771 "$ROOT/bin/mke2fs"
+    fi
+    info "工具：$(ls "$ROOT/sbin" | tr '\n' ' ') + /bin/mke2fs（busybox-mt6771）"
+fi
+
 if [ -n "$MODS" ] && [ -d "$MODS" ]; then
     mkdir -p "$ROOT/lib/modules/7.0.10"
     cp "$MODS"/*.ko "$ROOT/lib/modules/7.0.10/" 2>/dev/null || true
@@ -141,6 +160,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
     echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
+    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs=$([ -x "$ROOT/bin/busybox-mt6771" ] && echo yes || echo no)"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"

@@ -218,14 +218,26 @@ jobs:
           ls -l "$RUNNER_TEMP/wmtctl"
           echo "WMTCTL_BIN=$RUNNER_TEMP/wmtctl" >> "$GITHUB_ENV"
 
+      - name: 取 parted / sgdisk / mke2fs（mt6771 rescue-boot.img）
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          URL=https://github.com/kesry/mainline-linux-mt6771/releases/download/source/rescue-boot.img
+          SHA=9a3e1ded2a3a3969b0f84196eb6a3faff8ccdff951622a63abf7efbcd8f50560
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/rescue-boot.img "$URL"
+          echo "$SHA  /tmp/rescue-boot.img" | sha256sum -c -
+          python3 tools/extract_rescue_tools.py /tmp/rescue-boot.img out/rescue-tools
+          ls -l out/rescue-tools
+
       - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
         run: |
           set -euo pipefail
           if [ "$INITRAMFS_KIND" = "rescue" ]; then
             bash initfs/build.sh --out out
           else
-            # --modules：把面板 / usb-conn-gpio 模块打进 initramfs 的 /lib/modules/7.0.10/
-            bash initfs/build-prod.sh --out out --modules out/modules
+            # --modules：内核模块打进 initramfs 的 /lib/modules/7.0.10/
+            # --tools：parted / sgdisk / mke2fs（来自 mt6771 rescue-boot.img）
+            bash initfs/build-prod.sh --out out --modules out/modules --tools out/rescue-tools
           fi
           ls -l out/initramfs.cpio.gz
           # 确认模块/固件/wmtctl 真进去了（heredoc 在 if 里缩进会被 YAML 去掉块缩进后
