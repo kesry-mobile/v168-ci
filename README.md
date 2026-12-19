@@ -40,7 +40,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 ## 工具约定
 
 - `tools/` 只收验证通过的脚本；试验脚本放工作区 `temp/`，验证后再迁入。
-- 现有脚本：`bootimg.py`（boot.img 解包/打包/信息，已用回环打包验证字节一致）、`dtb2dts.py`（dtb → dts 反编译）。用法见 `tools/README.md`。
+- 现有脚本：`bootimg.py`（boot.img 解包/打包/信息，已用回环打包验证字节一致）、`dtb2dts.py`（dtb → dts 反编译）、`fastboot-mode/`（`v168_fastboot.ko` 源码：主线 Linux 里置 PMIC `RTC_PDN1` bit13，下次复位原厂 LK 直进 fastboot）。用法见 `tools/README.md` 与 `tools/fastboot-mode/README.md`。
 - 脚本带 `--help`、参数化输入输出、不硬编码路径与凭据；破坏性操作必须显式开关。
 
 ## 约定
