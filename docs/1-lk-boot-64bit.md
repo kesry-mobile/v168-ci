@@ -327,3 +327,25 @@ CI run `50473696271` 成功，产物在工作区 `lk_out/`。
    仍 15 s → 换 `lk-reset-k64.img`；
 3. `lk-reset-k64.img` → 立刻重启 = 进了 64 位路径（卡在解压或 dtb 检查）；仍 15 s → 换 `lk-reset-init.img`；
 4. `lk-reset-init.img` → 立刻重启 = 走到 platform init 的 ASSERT 检查；仍 15 s = 卡在它之前。
+
+## 第四轮（2026-12-19）：reset 探针实机结果
+
+| 测试 | LK | boot.img | 现象 | 结论 |
+| --- | --- | --- | --- | --- |
+| 1 | `lk-reset-jump.img`(0x41E1A120) | 原机 `android/boot.img` | logo → ~20 s 重启，不进 Android | 探针生效（**时间信号可用**）；logo 到「即将跳转」约 20 s |
+| 2 | `lk-reset-jump.img`(0x41E1A120) | 我们的 `kernel_out/boot.img` | logo → ~20 s 重启 | 同点被走到 → **LK 完成了整个 boot 流程，到了即将跳转** |
+| 3 | `lk-reset-k64.img`(0x41E19E74) | 我们的 | logo → ~20 s 重启 | 进入 64 位路径的点也走到 |
+| 4 | `lk-reset-init.img`(0x41E01DB6) | 我们的 | **不亮 logo**，USB 连接提示音一声，~26 s 重启，全黑 | platform init 的 ASSERT 检查点被走到，且它在**显示初始化之前**（所以没 logo） |
+
+顺带核实 `0x41E1A120` 确实两条路径共用：`0x41E1A10A-0x41E1A110` flag≠0 → `0x41E1A4D0`
+（设 r1="64Bit"）→ 跳回 `0x41E1A11A` → `0x41E1A120` dprintf → `0x41E1A12E` → `bl 0x41E1992C` (lk_jump64)；
+flag=0 直接落到 `0x41E1A114`（"32Bit"）→ 同一个 `0x41E1A120`。
+
+**结论**：用我们的 `boot.img` 时 LK 一路走到「即将跳转」（`0x41E1A120`）并执行了
+`smc 0x82000200`（`0x41E1A136` → `0x41E1992C` → `0x41E1841C`）。所以卡点在**跳转之后**：
+ATF 的 smc 处理，或内核最早期（`primary_entry` 之前/之中）。
+
+下一步（kernel `988845b8d`，CI run `50477368796`）：在 `primary_entry` **第一条指令**关 WDT
+（MMU 未开，直写物理 `0x10007000` 的 `WDT_MODE=0x22000014`）：
+- 内核真的开始执行 → WDT 被关 → 设备**不再 ~20 s 自动复位**（一直挂着，需手动重启）；
+- 内核根本没执行 → 仍 ~20 s 被 WDT 复位。
