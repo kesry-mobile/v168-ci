@@ -19,9 +19,11 @@
         → 蓝色（0x1F 重复）
     共用桩：0x41E3FBCE（同一块 63 字节 rodata 零填充区），先填 8 MiB framebuffer。
 
-  reset   「时间信号」标记（framebuffer 写不显示时用，见 2026-12-19 实机：写 0x7F000000 屏幕无变化）：
-    在 `--offset` 指定的 4 字节 bl 处插桩，桩里写 WDT_SWRST（0x10007014 = 0x1209）触发**立即复位**，
-    再把 WDT 关掉后死循环。效果：**该点被走到 → 立刻重启；没走到 → 仍是 ~15 s 后 WDT 复位**。
+  reset   「挂住」探针（framebuffer 写不显示时用；原机 cmdline 里 androidboot.bootreason=
+    wdt_by_pass_pwk 也印证复位源是 WDT）：在 `--offset` 指定的 4 字节 bl 处插桩，
+    桩里把 WDT 关掉（WDT_MODE=0x22000014）后 b . 。效果不依赖时间：
+      * 该点被走到 -> 设备**不再自动重启**（黑屏挂着，要手动重启）；
+      * 没走到     -> WDT 仍在 -> 仍 ~20 s 自动复位。
     用它按执行顺序逐点确认 LK 走到哪（0x41E01DB6 → 0x41E19E74 → 0x41E1A120）。
 
 两种模式都用同一块零填充区（0x3FBCD..0x3FC0C，63 字节），互斥。
@@ -153,19 +155,21 @@ def make_marker_stub():
 
 
 def make_reset_stub():
-    """时间信号桩（26 字节）：立即 SWRST，再关 WDT，然后 b . 。"""
+    """「挂住」桩（18 字节）：关 WDT（WDT_MODE=0x22000014，EN=0）后 b . 。
+
+    和早先的「SWRST 立即复位」版本相比，这个信号不依赖时间：
+      * 走到插桩点 -> WDT 被关、死循环 -> 设备**不再自动重启**（一直黑屏挂着，要手动重启）；
+      * 没走到     -> WDT 仍在 -> 仍 ~20 s 自动复位（`androidboot.bootreason=wdt_by_pass_pwk` 印证复位源就是 WDT）。
+    """
     A = BASE + CAVE_OFF
     code = bytearray()
-    code += struct.pack("<HH", 0xF8DF, 0x1014)          # off0  ldr.w r1,[pc,#0x14] -> WDT_BASE(off22)
-    code += struct.pack("<HH", 0xF241, 0x2209)          # off4  movw r2,#0x1209
-    code += u16(0x614A)                                 # off8  str r2,[r1,#0x14]  WDT_SWRST
-    code += u16(0x2222)                                 # off10 movs r2,#0x22
-    code += u16(0x0612)                                 # off12 lsls r2,r2,#24
-    code += u16(0x3214)                                 # off14 adds r2,#0x14
-    code += u16(0x600A)                                 # off16 str r2,[r1]  WDT_MODE=0x22000014
-    code += u16(0xE7FE)                                 # off18 b .
-    code += u16(0xBF00)                                 # off20 nop
-    code += struct.pack("<I", WDT_BASE)                 # off22 literal
+    code += struct.pack("<HH", 0xF8DF, 0x100C)          # off0  ldr.w r1,[pc,#0xC] -> WDT_BASE(off14)
+    code += u16(0x2222)                                 # off4  movs r2,#0x22
+    code += u16(0x0612)                                 # off6  lsls r2,r2,#24
+    code += u16(0x3214)                                 # off8  adds r2,#0x14
+    code += u16(0x600A)                                 # off10 str r2,[r1]  WDT_MODE=0x22000014
+    code += u16(0xE7FE)                                 # off12 b .
+    code += struct.pack("<I", WDT_BASE)                 # off14 literal
     return bytes(code)
 
 
@@ -199,14 +203,14 @@ def verify_with_capstone(img, report, mode, offset=None):
         assert lit == FLAG_VAR, "字面量不对: %#x (应 %#x)" % (lit, FLAG_VAR)
         report.append("capstone 校验通过：hook=bl %#x，桩字面量=%#x" % (BASE + CAVE_OFF, lit))
     elif mode == "reset":
-        dump(BASE + offset, 8, "reset hook")
-        dump(BASE + CAVE_OFF, 26, "stub")
+        dump(BASE + offset, 8, "hang-probe hook")
+        dump(BASE + CAVE_OFF, 18, "stub")
         ins = next(md.disasm(body[offset:offset + 4], BASE + offset))
         assert ins.mnemonic == "bl" and ins.operands[0].imm == BASE + CAVE_OFF, \
             "%#x 不是 bl 到桩: %s %s" % (BASE + offset, ins.mnemonic, ins.op_str)
-        lit = struct.unpack_from("<I", body, CAVE_OFF + 22)[0]
+        lit = struct.unpack_from("<I", body, CAVE_OFF + 14)[0]
         assert lit == WDT_BASE, "字面量不对: %#x" % lit
-        report.append("capstone 校验通过：%#x = bl %#x（立即 WDT_SWRST 复位），字面量=%#x"
+        report.append("capstone 校验通过：%#x = bl %#x（关 WDT 后 b . 挂住），字面量=%#x"
                       % (BASE + offset, BASE + CAVE_OFF, lit))
     else:
         dump(BASE + M_INIT_OFF, 8, "platform-init check hook")
@@ -280,7 +284,7 @@ def main(argv):
         stub = make_reset_stub()
         img[HEADER_SIZE + off:HEADER_SIZE + off + 4] = make_bl(BASE + off, BASE + CAVE_OFF)
         img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
-        report.append("mode=reset 桩 %d 字节；插桩 %#x（原字节 %s）→ 走到即 WDT_SWRST 立即复位"
+        report.append("mode=reset 桩 %d 字节；插桩 %#x（原字节 %s）→ 走到即关 WDT 挂住（不再自动重启）"
                       % (len(stub), off, orig))
     else:
         for off, want, name in ((M_INIT_OFF, M_INIT_ORIG, "init"),

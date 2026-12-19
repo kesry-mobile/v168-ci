@@ -8,9 +8,10 @@ name: lk-patch
 #            0x41E581B0，让 `fastboot boot` 能引导 arm64。
 #   marker ：屏幕颜色标记 v2（framebuffer 0x7F000000 填色）。2026-12-19 实机证明写这块内存
 #            屏幕没反应（原机 Android 也没有蓝闪），这条通道不可用，保留代码备查。
-#   reset  ：时间信号（新）：在指定 bl 处插桩，写 WDT_SWRST 立即复位 → 「走到该点就立刻重启，
-#            没走到就还是 ~15 s 后复位」。产出三个点：0x41E01DB6（platform init ASSERT 检查前）、
-#            0x41E19E74（进入 64 位路径）、0x41E1A120（即将跳转）。
+#   reset  ：挂住探针：在指定 bl 处插桩，把 WDT 关掉（WDT_MODE=0x22000014）后 b . →
+#            「走到该点设备就不再自动重启；没走到仍 ~20 s WDT 复位」。产出三个点：
+#            0x41E01DB6（platform init ASSERT 检查前）、0x41E19E74（进入 64 位路径）、
+#            0x41E1A120（即将跳转）。
 #
 # 产物：lk-patched.img（flag）、lk-marker.img（marker）、lk-reset-init/k64/jump.img（reset）。
 # 回滚：fastboot flash lk artifacts/lk/lk-stock.img（或 SP Flash Tool 深刷原机 lk.img）。
@@ -66,11 +67,11 @@ jobs:
                                     range(512 + 0x1A120, 512 + 0x1A120 + 4),
                                     range(512 + 0x3FBCE, 512 + 0x3FBCE + 56)],
               "out/lk-reset-init.img": [range(512 + 0x1DB6, 512 + 0x1DB6 + 4),
-                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
+                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 18)],
               "out/lk-reset-k64.img": [range(512 + 0x19E74, 512 + 0x19E74 + 4),
-                                       range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
+                                       range(512 + 0x3FBCE, 512 + 0x3FBCE + 18)],
               "out/lk-reset-jump.img": [range(512 + 0x1A120, 512 + 0x1A120 + 4),
-                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
+                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 18)],
           }
           for path, ranges in allowed.items():
               img = open(path, "rb").read()
