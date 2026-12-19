@@ -259,6 +259,11 @@ jobs:
           echo "initrd: start=$RD_START (0x$(printf %x $RD_START)) + size=$RD_SIZE -> end=$RD_END (0x$(printf %x $RD_END))"
           fdtput -t u out/v168.dtb /chosen linux,initrd-start 0 "$RD_START"
           fdtput -t u out/v168.dtb /chosen linux,initrd-end   0 "$RD_END"
+          # 2026-12-19（临时）：TF 卡槽 mmc1（mmc@11240000）没插卡时 broken-cd 一直轮询，
+          # `mtk-msdc 11240000.mmc: msdc_track_cmd_data … host->error=0x2` 把控制台/dmesg 刷满
+          # → 在 DTB 里先关掉这个控制器（要恢复 TF 卡就去掉这两行）
+          fdtput -t s out/v168.dtb /soc/mmc@11240000 status disabled
+          echo "mmc1(TF) status: $(fdtget out/v168.dtb /soc/mmc@11240000 status)"
           echo "chosen/zimage64,cmdline-override（DTS 自带，不改）: $(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
           echo "chosen/linux,initrd-start: $(fdtget -t u out/v168.dtb /chosen linux,initrd-start)"
           echo "chosen/linux,initrd-end:   $(fdtget -t u out/v168.dtb /chosen linux,initrd-end)"
@@ -436,6 +441,7 @@ jobs:
             echo "bootimg_tags_addr=${TAGS_ADDR}"
             echo "bootimg_page_size=2048"
             echo "bootimg_cmdline=bootopt=${BOOTOPT}"
+            echo "tf_mmc1_status=$(fdtget out/v168.dtb /soc/mmc@11240000 status 2>/dev/null || echo unknown)"
             echo "kernel_cmdline（DTB /chosen/zimage64,cmdline-override，DTS 自带）=$(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
             echo
             echo "# 产物"
