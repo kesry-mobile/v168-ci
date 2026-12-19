@@ -173,8 +173,17 @@ jobs:
             make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
             make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
             stat -c "%n %s bytes" "$KBUILD/arch/arm64/boot/Image"
+            # 模块：initramfs 要用两个（面板 → 屏幕能显示 fbcon 文字；usb-conn-gpio → OTG 角色切到
+            # device，USB 串口控制台才能绑上）
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
             ccache --show-stats
           } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
+          mkdir -p out/modules
+          for m in panel-v168-nt35521.ko usb-conn-gpio.ko; do
+            f=$(find "$KBUILD" -name "$m" 2>/dev/null | head -1)
+            if [ -n "$f" ]; then cp "$f" out/modules/; else echo "::warning::模块 $m 没编出来"; fi
+          done
+          ls -l out/modules
 
       - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
         run: |
@@ -182,9 +191,21 @@ jobs:
           if [ "$INITRAMFS_KIND" = "rescue" ]; then
             bash initfs/build.sh --out out
           else
-            bash initfs/build-prod.sh --out out
+            # --modules：把面板 / usb-conn-gpio 模块打进 initramfs 的 /lib/modules/7.0.10/
+            bash initfs/build-prod.sh --out out --modules out/modules
           fi
           ls -l out/initramfs.cpio.gz
+          # 确认模块真进去了
+          if [ "$INITRAMFS_KIND" != "rescue" ]; then
+            python3 - <<'PY'
+            import gzip, sys
+            data = gzip.open("out/initramfs.cpio.gz", "rb").read()
+            for name in (b"panel-v168-nt35521.ko", b"usb-conn-gpio.ko"):
+                ok = name in data
+                print("initramfs 里有 %s: %s" % (name.decode(), ok))
+                assert ok, name.decode() + " 不在 initramfs 里"
+            PY
+          fi
           cp out/initfs-prod-info.txt out/initfs-info.txt 2>/dev/null || true
 
       - name: 构建 zimage64 shim + mkzimage64

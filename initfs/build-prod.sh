@@ -9,7 +9,8 @@
 # 组件：Alpine busybox-static（版本 + sha256 与 initfs/build.sh 同一份，静态、不依赖 libc）
 #       + rootfs/initramfs/{init,opt/*}
 #
-# 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL]
+# 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
+#   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
 umask 022
@@ -17,6 +18,7 @@ umask 022
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
+MODS=""
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
 CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
 MIRROR=${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64}
@@ -31,6 +33,7 @@ while [ $# -gt 0 ]; do
         --work)  WORK=$2; shift 2 ;;
         --cache) CACHE=$2; shift 2 ;;
         --mirror) MIRROR=$2; shift 2 ;;
+        --modules) MODS=$2; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "未知参数：$1" ;;
     esac
@@ -98,6 +101,12 @@ if [ -d "$PROD/opt" ]; then
     chmod 0755 "$ROOT/opt" 2>/dev/null || true
 fi
 
+if [ -n "$MODS" ] && [ -d "$MODS" ]; then
+    mkdir -p "$ROOT/lib/modules/7.0.10"
+    cp "$MODS"/*.ko "$ROOT/lib/modules/7.0.10/" 2>/dev/null || true
+    info "模块：$(ls "$ROOT/lib/modules/7.0.10" | tr '\n' ' ') -> /lib/modules/7.0.10"
+fi
+
 info "打包 cpio newc + gzip -9 -n"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
 python3 "$HERE/mkcpio.py" "$ROOT" > "$OUT/initramfs.cpio"
@@ -112,6 +121,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "init=$PROD/init sha256=$(sha256_of "$PROD/init")"
     echo "opt_files=$(find "$PROD/opt" -type f 2>/dev/null | wc -l)"
     echo "applets=$(echo $APPLETS | wc -w)"
+    echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"

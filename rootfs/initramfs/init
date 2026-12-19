@@ -21,6 +21,78 @@ mkdir -p /dev/pts /dev/shm /newroot /tmp
 mount -t devpts devpts /dev/pts 2>/dev/null
 
 # ---------------------------------------------------------------------------
+# 2026-12-19: 让 initramfs 自己能出日志（不放 rootfs 时也看得到）。
+#
+# cmdline 是 `console=tty0 console=ttyGS0`，但 ttyGS0 只有绑了 configfs gadget
+# 才存在；屏幕又要 panel 模块（在 Debian rootfs 里）——所以没有 rootfs 时
+# initramfs 等于盲跑。这里做两件事：
+#   1) 把 CI 放进 /lib/modules 的 usb-conn-gpio / panel 模块 insmod 上（有就装）；
+#   2) 绑一个 acm.gs0 gadget → 主机出现 USB 串口（/dev/ttyACM* / COM 口），内核日志
+#      （loglevel=7）和本脚本的 echo 都从那儿出来。
+# switch_root 前会拆掉这个 gadget，USB 交回给 rootfs 自己的 adb gadget。
+# ---------------------------------------------------------------------------
+load_early_mods() {
+	for m in /lib/modules/7.0.10/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko \
+		 /lib/modules/7.0.10/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
+		[ -f "$m" ] || continue
+		if insmod "$m" 2>/dev/null; then
+			echo ">>> early module: $(basename "$m") loaded"
+		else
+			echo ">>> early module: $(basename "$m") insmod failed"
+		fi
+	done
+}
+
+USBSERIAL_BOUND=""
+setup_usbserial() {
+	mount -t configfs none /sys/kernel/config 2>/dev/null
+	[ -d /sys/kernel/config/usb_gadget ] || return 1
+	G=/sys/kernel/config/usb_gadget/v168ser
+	[ -d "$G" ] || mkdir -p "$G" 2>/dev/null || return 1
+	echo 0x1d6b > "$G/idVendor"
+	echo 0x0104 > "$G/idProduct"
+	mkdir -p "$G/strings/0x409"
+	echo "v168-initramfs" > "$G/strings/0x409/serialnumber"
+	echo "v168" > "$G/strings/0x409/manufacturer"
+	echo "v168 initramfs console" > "$G/strings/0x409/product"
+	echo 0x0100 > "$G/bcdDevice"
+	echo 0x0200 > "$G/bcdUSB"
+	mkdir -p "$G/configs/c.1/strings/0x409"
+	echo "acm" > "$G/configs/c.1/strings/0x409/configuration"
+	mkdir -p "$G/functions/acm.gs0"
+	ln -sfn "$G/functions/acm.gs0" "$G/configs/c.1/acm.gs0"
+	UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+	[ -n "$UDC" ] || return 1
+	echo "$UDC" > "$G/UDC" 2>/dev/null || return 1
+	USBSERIAL_BOUND=$UDC
+	return 0
+}
+
+teardown_usbserial() {
+	[ -n "$USBSERIAL_BOUND" ] || return 0
+	G=/sys/kernel/config/usb_gadget/v168ser
+	echo "" > "$G/UDC" 2>/dev/null
+	rm -f "$G/configs/c.1/acm.gs0" 2>/dev/null
+	rmdir "$G/functions/acm.gs0" "$G/configs/c.1/strings/0x409" "$G/configs/c.1" \
+		"$G/strings/0x409" "$G" 2>/dev/null
+	USBSERIAL_BOUND=""
+	echo ">>> usb serial: gadget removed (USB handed to the rootfs)"
+}
+
+load_early_mods
+_retry=0
+while [ "$_retry" -lt 12 ]; do
+	setup_usbserial && break
+	_retry=$((_retry + 1))
+	sleep 1
+done
+if [ -n "$USBSERIAL_BOUND" ]; then
+	echo ">>> usb serial console: bound to $USBSERIAL_BOUND (host /dev/ttyACM* , console=ttyGS0)"
+else
+	echo ">>> usb serial console: NOT bound (no UDC / no configfs)"
+fi
+
+# ---------------------------------------------------------------------------
 # PORT(v168) ROUND 41 -- "eyes": an evidence channel that survives a freeze.
 #
 # Why: the 2026-10-10/11 boot failures came back to Android ~20-40 s after
@@ -1466,6 +1538,7 @@ usb_diag() {
 
 if [ "$DEBIAN_MOUNTED" = "1" ] && [ -x /newroot/sbin/init ]; then
 	echo ">>> switching root to debian"
+	teardown_usbserial
 	debian_agent
 	debian_watch
 	usb_diag
@@ -1500,6 +1573,7 @@ for p in /dev/mmcblk0p19 /dev/mmcblk0p21 /dev/mmcblk1p1 /dev/mmcblk1p2; do
 	if mount -t ext4 -o ro "$p" /newroot 2>/dev/null; then
 		if [ -x /newroot/sbin/init ]; then
 			echo ">>> rootfs found on $p - switching root"
+			teardown_usbserial
 			load_disp_debug
 			dump_log
 			mount -o remount,rw /newroot 2>/dev/null
