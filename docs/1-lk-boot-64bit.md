@@ -406,3 +406,20 @@ CI run `50479284736` 成功，工作区 `lk_out/` 已更新：
 | `lk-reset-init.img` | `0x41E01DB6`（platform init ASSERT 检查前） | `57dad808…95ad` |
 | `lk-reset-k64.img` | `0x41E19E74`（进入 64 位路径） | `d696be8b…5da9` |
 | `lk-reset-jump.img` | `0x41E1A120`（即将跳转） | `c58fa34f…5bf6` |
+
+## 第七轮（2026-12-19）：内核探针仍 20 s 重启 + 第三方确认原机 LK 能引导 64 位
+
+- 实机：刷 `kernel_out/boot.img`（kernel `da73e59cd`，`primary_entry` 第一条指令关 WDT）后**依旧 logo → ~20 s 重启**。
+  → 内核的第一条指令没有起作用（要么内核根本没被跳进来，要么 ATF 是带着 MMU/页表进入内核、
+  写物理 `0x10007000` 触发异常，内核在第 5 条指令就挂了）。
+- 用户转述**第三方消息：原机 LK 可以引导 64 位系统（已经有人进入系统）**。
+  → LK 的 K64 路径 + `smc 0x82000200` + ATF 这条路是通的，问题在**我们的镜像/入口侧**
+  （boot.img 参数、cmdline、dtb、内核镜像本身，或入口时的 CPU 状态）。
+
+下一步（按优先级）：
+1. 向第三方要一份能启动的 64 位 `boot.img`（或至少：kernel_addr、cmdline、内核版本/类型、
+   是 `fastboot boot` 还是 `flash boot`），和我们的逐项对比；
+2. 用**挂住探针** `lk-reset-jump.img`（`0x41E1A120`，关 WDT + `b .`）+ 我们的 boot.img 复测：
+   设备不再自动重启 = LK 确实走到跳转点（不依赖时间）；仍 20 s = 没走到；
+3. 换一个不依赖设备寄存器写的内核探针（例如只在 `primary_entry` 里 `b .`，或在
+   `setup_arch` 之后再用 `of_iomap` 关 WDT）来排除「ATF 带 MMU 进入导致写 0x10007000 异常」。
