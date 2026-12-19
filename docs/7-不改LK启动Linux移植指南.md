@@ -487,3 +487,10 @@ b421465f3757913055896d0653e80947  artifacts/k830.img（实测可用镜像，头�
 | [20-多核打通-mcusys-ACINACTM-SPM](20-多核打通-mcusys-ACINACTM-SPM.md) | LK 每次启动置 `ACINACTM=1`，内核侧清 |
 | [01-移植历程](01-移植历程.md) / [04-构建部署与验收](04-构建部署与验收.md) | 整体移植与构建/部署流程 |
 | `https://gitlab.com/sleirsgoevy/zimage64` | shim 上游（Sonya Sireneva，GPL-2.0） |
+
+---
+
+> **本仓库补充（2026-12-19）**：`/chosen` 的 `linux,initrd-start` / `linux,initrd-end` 在 7.0.10 的
+> `mt6735-v168-min.dts` 里是 `<0 ADDR>`（**8 字节两个 cell**），用 `fdtput` 补的时候要写两个
+> 十进制 cell（`fdtput -t u dtb /chosen linux,initrd-start 0 <十进制地址>`）——`fdtput -t u`
+> 按十进制解析，写 `0x44000000` 会得到 0；写成 4 字节的 0 会让内核拿不到 initrd、initramfs 不跑。

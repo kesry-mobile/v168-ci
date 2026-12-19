@@ -70,8 +70,11 @@ env:
   TAGS_ADDR: '0x4e000000'
   # boot.img 头的 cmdline：只用来哄 LK（原厂那种，bootopt 第三段 32N2 → LK 按 32 位跳 shim）
   BOOTOPT: '64S3,32N2,32N2'
-  # 内核真正用的 cmdline（写进 DTB /chosen/zimage64,cmdline-override）
-  KERNEL_CMDLINE: 'console=tty0 ignore_loglevel loglevel=8 clk_ignore_unused pd_ignore_unused regulator_ignore_unused iommu.passthrough=1 mtk_wdt.nowayout=1 panic=10 AUTO_REBOOT=1800'
+  # 内核真正用的 cmdline 由内核分支的 DTS 自带（/chosen/zimage64,cmdline-override），
+  # 这里不再覆盖：7.0.10 的 mt6735-v168-min.dts 里是
+  #   console=tty0 console=ttyGS0 loglevel=7 keep_bootcon printk.time=0 panic=10
+  #   consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused
+  #   mtk_wdt.nowayout=1 AUTO_REBOOT=1800
 
 concurrency:
   group: build-${{ github.ref }}
@@ -209,15 +212,73 @@ jobs:
           echo "dtb=$(basename "$DTB")" >> "$GITHUB_OUTPUT"
 
           # initramfs 地址/大小写进 DTB（LK 不会把 ramdisk 地址告诉内核）
+          #
+          # 坑（2026-12-19 实测）：DTS 里 `linux,initrd-start = <0 RAMDISK_ADDR>;` 是**两个 cell
+          # （8 字节、大端：高 32 位 0 + 低 32 位地址）**，而且 `fdtput -t u` 的值按十进制解析
+          # （传 "0x44000000" 会写成 0）→ 之前写成了 4 字节的 0，内核拿不到 initrd，initramfs 根本没跑。
+          # 这里按「十进制 + 两个 cell」写，并自己解析 DTB 断言回读值。
           RD_SIZE=$(stat -c%s out/initramfs.cpio.gz)
-          RD_END=$(printf '0x%x' $(( RAMDISK_ADDR + RD_SIZE )))
-          echo "initrd: $RAMDISK_ADDR + $RD_SIZE = $RD_END"
-          fdtput -t s out/v168.dtb /chosen zimage64,cmdline-override "$KERNEL_CMDLINE"
-          fdtput -t u out/v168.dtb /chosen linux,initrd-start "$RAMDISK_ADDR"
-          fdtput -t u out/v168.dtb /chosen linux,initrd-end "$RD_END"
-          fdtget out/v168.dtb /chosen zimage64,cmdline-override
-          fdtget out/v168.dtb /chosen linux,initrd-start
-          fdtget out/v168.dtb /chosen linux,initrd-end
+          RD_START=$(( RAMDISK_ADDR ))
+          RD_END=$(( RAMDISK_ADDR + RD_SIZE ))
+          echo "initrd: start=$RD_START (0x$(printf %x $RD_START)) + size=$RD_SIZE -> end=$RD_END (0x$(printf %x $RD_END))"
+          fdtput -t u out/v168.dtb /chosen linux,initrd-start 0 "$RD_START"
+          fdtput -t u out/v168.dtb /chosen linux,initrd-end   0 "$RD_END"
+          echo "chosen/zimage64,cmdline-override（DTS 自带，不改）: $(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
+          echo "chosen/linux,initrd-start: $(fdtget -t u out/v168.dtb /chosen linux,initrd-start)"
+          echo "chosen/linux,initrd-end:   $(fdtget -t u out/v168.dtb /chosen linux,initrd-end)"
+          RD_START="$RD_START" RD_END="$RD_END" python3 - <<'PY'
+          import os, struct
+          d = open("out/v168.dtb", "rb").read()
+          magic, totalsize, off_struct, off_strings = struct.unpack(">4I", d[:16])
+          assert magic == 0xd00dfeed, hex(magic)
+          def getstr(o):
+              e = d.index(b"\0", off_strings + o)
+              return d[off_strings + o:e].decode()
+          pos = off_struct
+          depth = 0
+          chosen = None
+          def walk():
+              nonlocal pos, chosen
+              while True:
+                  tok = struct.unpack(">I", d[pos:pos + 4])[0]; pos += 4
+                  if tok == 1:
+                      e = d.index(b"\0", pos); name = d[pos:e].decode(); pos = (e + 4) & ~3
+                      is_chosen = (depth == 1 and name == "chosen")
+                      if is_chosen:
+                          chosen = {}
+                      depth += 1
+                      walk()
+                      if is_chosen:
+                          pass
+                      depth -= 1
+                  elif tok == 2:
+                      return
+                  elif tok == 3:
+                      plen, noff = struct.unpack(">II", d[pos:pos + 8]); pos += 8
+                      pname = getstr(noff); val = d[pos:pos + plen]; pos = (pos + plen + 3) & ~3
+                      if chosen is not None and depth == 2:
+                          chosen[pname] = val
+                  elif tok == 4:
+                      pass
+                  else:
+                      return
+          walk()
+          assert chosen is not None, "DTB 里没有 /chosen"
+          def cells(name):
+              v = chosen.get(name)
+              assert v is not None, "缺 " + name
+              assert len(v) % 4 == 0, (name, len(v))
+              return [int.from_bytes(v[i:i + 4], "big") for i in range(0, len(v), 4)]
+          st = cells("linux,initrd-start"); en = cells("linux,initrd-end")
+          want_s = int(os.environ["RD_START"]); want_e = int(os.environ["RD_END"])
+          print("DTB /chosen initrd-start cells:", [hex(x) for x in st], "end cells:", [hex(x) for x in en])
+          assert len(st) == 2 and st[0] == 0 and st[1] == want_s, ("initrd-start 不对", st, hex(want_s))
+          assert len(en) == 2 and en[0] == 0 and en[1] == want_e, ("initrd-end 不对", en, hex(want_e))
+          cmd = chosen.get("zimage64,cmdline-override", b"").decode(errors="replace").strip("\0")
+          print("DTB /chosen cmdline-override:", cmd)
+          assert cmd, "zimage64,cmdline-override 为空（内核会拿不到 cmdline）"
+          print("DTB /chosen 校验通过（initrd 8 字节两 cell + cmdline 非空）")
+          PY
 
           # shim 载荷 = shim + zlib(Image) + 追加 DTB（dtb_off 回填在头 0x2c）
           zimage64/mkzimage64 out/Image out/kernel.shim out/v168.dtb
@@ -345,7 +406,7 @@ jobs:
             echo "bootimg_tags_addr=${TAGS_ADDR}"
             echo "bootimg_page_size=2048"
             echo "bootimg_cmdline=bootopt=${BOOTOPT}"
-            echo "kernel_cmdline=${KERNEL_CMDLINE}"
+            echo "kernel_cmdline（DTB /chosen/zimage64,cmdline-override，DTS 自带）=$(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
             echo
             echo "# 产物"
             for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
