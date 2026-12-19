@@ -349,3 +349,21 @@ ATF 的 smc 处理，或内核最早期（`primary_entry` 之前/之中）。
 （MMU 未开，直写物理 `0x10007000` 的 `WDT_MODE=0x22000014`）：
 - 内核真的开始执行 → WDT 被关 → 设备**不再 ~20 s 自动复位**（一直挂着，需手动重启）；
 - 内核根本没执行 → 仍 ~20 s 被 WDT 复位。
+
+## 第五轮（2026-12-19）：内核侧「到底有没有开始执行」探针
+
+kernel `da73e59cd`（CI run `50477908765` 成功，`boot.img` sha256 `9764ad0c…6020`）在
+`arch/arm64/kernel/head.S` 的 `primary_entry` **第一条指令**关 WDT（MMU 未开，直写物理）：
+
+```
+0x413d1068  mov  x9, #0x7000
+0x413d106c  movk x9, #0x1000, lsl #16      ; x9 = 0x10007000 (TOPRGU)
+0x413d1070  mov  w10, #0x22000000
+0x413d1074  movk w10, #0x14                ; w10 = 0x22000014 (KEY | EXRST_EN | AUTO_START, EN=0)
+0x413d1078  str  w10, [x9]                 ; WDT_MODE
+0x413d107c  bl   record_mmu_state          ; 原来的第一条
+```
+
+判读（刷 `kernel_out/boot.img`，LK 用原机或 `lk-patched-stock.img` 都行）：
+- **设备不再 ~20 s 自动重启**（一直黑屏挂着，要手动重启）→ 内核**真的开始执行**了 → 卡点在内核早期；
+- **仍 ~20 s 复位** → 内核根本没执行 → 卡在 `smc 0x82000200`（ATF 那一侧）。
