@@ -6,11 +6,13 @@ name: lk-patch
 # 两种模式（互斥，都用同一块 63 字节 rodata 零填充区 0x3FBCD..0x3FC0C）：
 #   flag   ：cmd_boot（fastboot boot）按下载 boot.img 的 cmdline 第三段（64/32）设 64 位标志
 #            0x41E581B0，让 `fastboot boot` 能引导 arm64。
-#   marker ：屏幕颜色标记 v2（无串口定位卡在哪一步）：platform init 0x41E01DB6 填橙色 0xE0
-#            （ASSERT 检查前）、0x41E01DCA 填粉色 0xF8（ASSERT 死循环路径）、
-#            0x41E1A120 填蓝色 0x1F（即将跳转）；framebuffer 物理 0x7F000000。
+#   marker ：屏幕颜色标记 v2（framebuffer 0x7F000000 填色）。2026-12-19 实机证明写这块内存
+#            屏幕没反应（原机 Android 也没有蓝闪），这条通道不可用，保留代码备查。
+#   reset  ：时间信号（新）：在指定 bl 处插桩，写 WDT_SWRST 立即复位 → 「走到该点就立刻重启，
+#            没走到就还是 ~15 s 后复位」。产出三个点：0x41E01DB6（platform init ASSERT 检查前）、
+#            0x41E19E74（进入 64 位路径）、0x41E1A120（即将跳转）。
 #
-# 产物：lk-patched.img（flag 模式）、lk-marker.img（marker 模式）、各自 sha256/report。
+# 产物：lk-patched.img（flag）、lk-marker.img（marker）、lk-reset-init/k64/jump.img（reset）。
 # 回滚：fastboot flash lk artifacts/lk/lk-stock.img（或 SP Flash Tool 深刷原机 lk.img）。
 
 on:
@@ -46,6 +48,10 @@ jobs:
           python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-marker.img --mode marker
           echo '--- report (marker) ---'
           cat out/lk-marker.img.report.txt
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-reset-init.img --mode reset --offset 0x1DB6
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-reset-k64.img  --mode reset --offset 0x19E74
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-reset-jump.img --mode reset --offset 0x1A120
+          for f in out/lk-reset-*.report.txt; do echo "--- $f"; cat "$f"; done
 
       - name: 校验产物（MTK 头不变、只允许补丁区变化）
         run: |
@@ -59,6 +65,12 @@ jobs:
                                     range(512 + 0x1DCA, 512 + 0x1DCA + 4),
                                     range(512 + 0x1A120, 512 + 0x1A120 + 4),
                                     range(512 + 0x3FBCE, 512 + 0x3FBCE + 56)],
+              "out/lk-reset-init.img": [range(512 + 0x1DB6, 512 + 0x1DB6 + 4),
+                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
+              "out/lk-reset-k64.img": [range(512 + 0x19E74, 512 + 0x19E74 + 4),
+                                       range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
+              "out/lk-reset-jump.img": [range(512 + 0x1A120, 512 + 0x1A120 + 4),
+                                        range(512 + 0x3FBCE, 512 + 0x3FBCE + 26)],
           }
           for path, ranges in allowed.items():
               img = open(path, "rb").read()
@@ -86,6 +98,10 @@ jobs:
             echo '```'
             cat out/lk-marker.img.report.txt
             echo '```'
+            echo "### reset（时间信号）"
+            echo '```'
+            for f in out/lk-reset-*.report.txt; do cat "$f"; done
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
@@ -98,3 +114,12 @@ jobs:
             out/lk-marker.img
             out/lk-marker.img.sha256
             out/lk-marker.img.report.txt
+            out/lk-reset-init.img
+            out/lk-reset-init.img.sha256
+            out/lk-reset-init.img.report.txt
+            out/lk-reset-k64.img
+            out/lk-reset-k64.img.sha256
+            out/lk-reset-k64.img.report.txt
+            out/lk-reset-jump.img
+            out/lk-reset-jump.img.sha256
+            out/lk-reset-jump.img.report.txt

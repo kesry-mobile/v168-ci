@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """给 V168 原机 LK（android/lk.img）打最小二进制补丁。
 
-两种模式（`--mode`）：
+三种模式（`--mode`）：
 
   flag   （默认）让 `fastboot boot` 也能引导 arm64：
     原机 LK 的 cmd_boot 只设 g_boot_hdr，不设 64 位标志（0x41E581B0，唯一设置点是
@@ -18,6 +18,11 @@
       * 0x41E1A120（"lk finished --> jump to linux kernel" 打印处，即将跳转）
         → 蓝色（0x1F 重复）
     共用桩：0x41E3FBCE（同一块 63 字节 rodata 零填充区），先填 8 MiB framebuffer。
+
+  reset   「时间信号」标记（framebuffer 写不显示时用，见 2026-12-19 实机：写 0x7F000000 屏幕无变化）：
+    在 `--offset` 指定的 4 字节 bl 处插桩，桩里写 WDT_SWRST（0x10007014 = 0x1209）触发**立即复位**，
+    再把 WDT 关掉后死循环。效果：**该点被走到 → 立刻重启；没走到 → 仍是 ~15 s 后 WDT 复位**。
+    用它按执行顺序逐点确认 LK 走到哪（0x41E01DB6 → 0x41E19E74 → 0x41E1A120）。
 
 两种模式都用同一块零填充区（0x3FBCD..0x3FC0C，63 字节），互斥。
 
@@ -56,6 +61,19 @@ M_ASSERT_COLOR = 0xF8       # 粉
 M_JUMP_COLOR = 0x1F         # 蓝
 FB_PA = 0x7F000000
 FB_FILL = 0x00800000        # 8 MiB
+
+# ---- reset 模式（时间信号）----
+WDT_BASE = 0x10007000       # mt6735/mt6737 TOPRGU
+WDT_MODE_OFF = 0x00
+WDT_SWRST_OFF = 0x14
+WDT_SWRST_KEY = 0x1209
+WDT_MODE_DIS = 0x22000014   # KEY(0x22000000) | EXRST_EN | AUTO_START，EN=0
+# 按执行顺序的几个探测点（都是 4 字节 bl）
+RESET_POINTS = {
+    0x1DB6: "platform-init ASSERT 检查前 (bl 0x41e1663c)",
+    0x19E74: "进入 64 位路径 (bl 0x41e03eb4)",
+    0x1A120: "即将跳转 (bl dprintf 'lk finished')",
+}
 
 
 def u16(h):
@@ -134,7 +152,24 @@ def make_marker_stub():
     return bytes(code)
 
 
-def verify_with_capstone(img, report, mode):
+def make_reset_stub():
+    """时间信号桩（26 字节）：立即 SWRST，再关 WDT，然后 b . 。"""
+    A = BASE + CAVE_OFF
+    code = bytearray()
+    code += struct.pack("<HH", 0xF8DF, 0x1014)          # off0  ldr.w r1,[pc,#0x14] -> WDT_BASE(off22)
+    code += struct.pack("<HH", 0xF241, 0x2209)          # off4  movw r2,#0x1209
+    code += u16(0x614A)                                 # off8  str r2,[r1,#0x14]  WDT_SWRST
+    code += u16(0x2222)                                 # off10 movs r2,#0x22
+    code += u16(0x0612)                                 # off12 lsls r2,r2,#24
+    code += u16(0x3214)                                 # off14 adds r2,#0x14
+    code += u16(0x600A)                                 # off16 str r2,[r1]  WDT_MODE=0x22000014
+    code += u16(0xE7FE)                                 # off18 b .
+    code += u16(0xBF00)                                 # off20 nop
+    code += struct.pack("<I", WDT_BASE)                 # off22 literal
+    return bytes(code)
+
+
+def verify_with_capstone(img, report, mode, offset=None):
     try:
         from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
     except Exception as exc:
@@ -163,6 +198,16 @@ def verify_with_capstone(img, report, mode):
         lit = struct.unpack_from("<I", body, lit_addr - BASE)[0]
         assert lit == FLAG_VAR, "字面量不对: %#x (应 %#x)" % (lit, FLAG_VAR)
         report.append("capstone 校验通过：hook=bl %#x，桩字面量=%#x" % (BASE + CAVE_OFF, lit))
+    elif mode == "reset":
+        dump(BASE + offset, 8, "reset hook")
+        dump(BASE + CAVE_OFF, 26, "stub")
+        ins = next(md.disasm(body[offset:offset + 4], BASE + offset))
+        assert ins.mnemonic == "bl" and ins.operands[0].imm == BASE + CAVE_OFF, \
+            "%#x 不是 bl 到桩: %s %s" % (BASE + offset, ins.mnemonic, ins.op_str)
+        lit = struct.unpack_from("<I", body, CAVE_OFF + 22)[0]
+        assert lit == WDT_BASE, "字面量不对: %#x" % lit
+        report.append("capstone 校验通过：%#x = bl %#x（立即 WDT_SWRST 复位），字面量=%#x"
+                      % (BASE + offset, BASE + CAVE_OFF, lit))
     else:
         dump(BASE + M_INIT_OFF, 8, "platform-init check hook")
         dump(BASE + M_ASSERT_OFF, 8, "ASSERT path hook")
@@ -190,7 +235,9 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("src")
     ap.add_argument("dst")
-    ap.add_argument("--mode", choices=("flag", "marker"), default="flag")
+    ap.add_argument("--mode", choices=("flag", "marker", "reset"), default="flag")
+    ap.add_argument("--offset", type=lambda x: int(x, 0), default=None,
+                    help="reset 模式：要插桩的 body 偏移（如 0x1A120）")
     args = ap.parse_args(argv[1:])
 
     img = bytearray(open(args.src, "rb").read())
@@ -218,6 +265,22 @@ def main(argv):
         img[HEADER_SIZE + HOOK_OFF:HEADER_SIZE + HOOK_OFF + 4] = make_bl(BASE + HOOK_OFF, BASE + CAVE_OFF)
         img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
         report.append("mode=flag 桩 %d 字节；hook=0x%x -> bl 0x%x" % (len(stub), HOOK_OFF, BASE + CAVE_OFF))
+    elif args.mode == "reset":
+        if args.offset is None:
+            report.append("!! reset 模式需要 --offset")
+            print("\n".join(report))
+            return 1
+        off = args.offset
+        if bytes(body[off:off + 4])[0:2] == b"\x00\x00" or not (body[off] & 0x80):
+            report.append("!! %#x 看起来不是 Thumb-2 32 位指令" % off)
+            print("\n".join(report))
+            return 1
+        orig = bytes(body[off:off + 4]).hex()
+        stub = make_reset_stub()
+        img[HEADER_SIZE + off:HEADER_SIZE + off + 4] = make_bl(BASE + off, BASE + CAVE_OFF)
+        img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
+        report.append("mode=reset 桩 %d 字节；插桩 %#x（原字节 %s）→ 走到即 WDT_SWRST 立即复位"
+                      % (len(stub), off, orig))
     else:
         for off, want, name in ((M_INIT_OFF, M_INIT_ORIG, "init"),
                                 (M_ASSERT_OFF, M_ASSERT_ORIG, "assert"),
@@ -242,7 +305,7 @@ def main(argv):
         print("\n".join(report))
         return 1
 
-    verify_with_capstone(bytes(img), report, args.mode)
+    verify_with_capstone(bytes(img), report, args.mode, args.offset)
     open(args.dst, "wb").write(bytes(img))
     out_sha = hashlib.sha256(img).hexdigest()
     report.append("输出: %s  size=%d  sha256=%s" % (args.dst, len(img), out_sha))
