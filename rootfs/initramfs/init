@@ -46,7 +46,9 @@ load_early_mods() {
 	# 2026-12-19: 电池/充电/按键模块也要在 initramfs 里加载 —— 否则停在 initramfs 的这 30 分钟
 	# 里没人管充电，电量掉到 LK 的门槛以下后，AUTO_REBOOT 的复位会被 LK 判成
 	# 「Kernel Low Battery Power Off Charging Mode」（MTK 充电 UI）而不是正常回 Android。
-	for m in ncp1854_charger mt6328_battery mtk-pmic-keys goodix_ts mtk-kpd-mt6735; do
+	# 2026-12-20: 触屏 goodix_ts 不在 initramfs 里加载了（它会打一行
+	# `input: Goodix Capacitive TouchScreen as …`，而 initramfs 阶段用不到触屏）。
+	for m in ncp1854_charger mt6328_battery mtk-pmic-keys mtk-kpd-mt6735; do
 		for f in /lib/modules/7.0.10/$m.ko /lib/modules/$m.ko; do
 			[ -f "$f" ] || continue
 			if insmod "$f" 2>/dev/null; then
