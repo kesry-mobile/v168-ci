@@ -256,3 +256,27 @@ fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
 - 下一步：内核已把 WDT 关闭提前到 `early_initcall`（kernel `465dd033b`，run `50315283579`，`kernel_out/boot.img`），
   刷入后看「是否还重启」；有串口（921600 8N1）就能直接看 `[LK]jump to K64` / `decompress kernel image fail!!!` /
   内核 earlycon，详见 `docs/4-watchdog.md` 末节。
+
+## LK 侧颜色标记（marker 模式，2026-12-19）
+
+内核侧颜色标记在实机上没变色（logo → 20 s → 黑屏重启），说明内核很可能没跑到 `setup_arch`
+（或者 framebuffer 地址不对）。为了定位 LK 卡在哪，`lk/patch_stock_lk.py` 增加 `--mode marker`：
+
+| 点 | 原指令 | 改成 | 颜色 |
+| --- | --- | --- | --- |
+| `0x41E19E74`（flag≠0 进入 64 位路径时，原 `bl 0x41e03eb4` 返回 `r0=0x45000000`） | `bl 0x41e03eb4` | `bl site_A`：填橙（字节 `0xE0` 重复）+ 返回 `r0=0x45000000` | **橙色** |
+| `0x41E1A120`（打印 `lk finished --> jump to linux kernel` 处，即将跳转） | `bl 0x41e1e744`（dprintf） | `bl site_B`：填蓝（字节 `0x1F` 重复） | **蓝色** |
+
+桩在 `0x41E3FBCE`（56 字节，同一块 rodata 零填充区）：先填 8 MiB framebuffer（`0x7F000000`），
+再按点设色。`0x41E1A120` 在 32 位和 64 位路径都会经过，所以**用 marker 版 LK 引导原机 Android
+时应能看到一闪蓝色**——这同时验证了 framebuffer 地址 `0x7F000000` 是对的。
+
+产物：`lk-marker.img`，sha256 `329386eb5c0f15fde23c41910e68c64547e57ff0e4c75e5b6513548528a9bf8a`
+（CI run `50471500331`，工作区 `lk_out/lk-marker-stock.img`）。flag 模式与 marker 模式互斥
+（共用同一块 63 字节零填充区），marker 版不含 fastboot-boot 标志补丁。
+
+判读：刷 `lk-marker-stock.img` + `kernel_out/boot.img`（内核颜色标记版）后看屏幕最终颜色：
+- **一直是原机 logo** → LK 没到 `0x41E19E74`（还没进 64 位路径就挂了，或 fb 地址不对；用原机 Android 验证蓝闪可排除后者）；
+- **橙色** → 进了 64 位路径（`64N2` 生效），但没到 `0x41E1A120` → 卡在解压或 dtb 检查；
+- **蓝色** → 解压 + dtb 检查都过、即将跳转 → 卡在 SMC/ATF 或内核最早期；
+- **白/红/绿/蓝/黄**（内核侧颜色）→ 内核已启动，按 `docs/3-64bit-chain.md` 的颜色表判读。
