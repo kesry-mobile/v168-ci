@@ -183,6 +183,19 @@ else
 fi
 kmsg "udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') ; usb_gadget dir: $([ -d /sys/kernel/config/usb_gadget ] && echo yes || echo no) ; /dev/ttyGS0: $([ -e /dev/ttyGS0 ] && echo yes || echo no)"
 kmsg "udc state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ') ; gadget UDC: $(cat /sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null) ; gadget configs: $(ls /sys/kernel/config/usb_gadget/v168ser/configs 2>/dev/null | tr '\n' ' ') ; funcs: $(ls /sys/kernel/config/usb_gadget/v168ser/functions 2>/dev/null | tr '\n' ' ')"
+
+# 2026-12-20: USB 串口上给一个交互 shell。内核侧 console=ttyGS0 需要 CONFIG_U_SERIAL_CONSOLE
+# （已在 v168_defconfig 打开，ttyGS 控制台才会注册）；这里再兜一层：/dev/ttyGS0 一出现
+# 就起一个 respawn 的 shell，主机端打开 /dev/ttyACM*（或 COM 口）就能敲命令。
+if [ -e /dev/ttyGS0 ]; then
+	( while :; do
+		setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+		sleep 1
+	done ) &
+	echo "v168-init: shell spawned on /dev/ttyGS0 (USB serial)" > /dev/kmsg 2>/dev/null
+else
+	echo "v168-init: /dev/ttyGS0 not present yet (shell not spawned)" > /dev/kmsg 2>/dev/null
+fi
 kmsg "modules loaded: $(grep -c . /proc/modules 2>/dev/null) ; panel initstate: $(cat /sys/module/panel_v168_nt35521/initstate 2>/dev/null || echo none) ; /dev/fb0: $([ -e /dev/fb0 ] && echo yes || echo no)"
 kmsg "battery: $(for b in /sys/class/power_supply/*; do [ -d "$b" ] && echo "$(basename $b)=$(cat $b/capacity 2>/dev/null)%/$(cat $b/status 2>/dev/null)/$(cat $b/voltage_now 2>/dev/null)uV"; done | tr '\n' ' ')"
 # UDC / 角色切换可能晚到：后台继续重试绑定（成功后 teardown 也会照做）
