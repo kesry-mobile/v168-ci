@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# 构建 V168 生产 initramfs（rootfs/initramfs：/init + /opt/* + busybox）
+#
+# 与 initfs/build.sh（Alpine rescue initramfs）的区别：这里装的是设备出机时真正用的
+# 第一阶段 initramfs（rootfs/initramfs/README.md）——`init` 负责挂 userdata、loop 挂
+# rootfs 镜像、供给后 switch_root 到 Debian systemd。这里只做「下载 + 组装 + 打包」，
+# 不编译任何代码，也不需要交叉工具链。
+#
+# 组件：Alpine busybox-static（版本 + sha256 与 initfs/build.sh 同一份，静态、不依赖 libc）
+#       + rootfs/initramfs/{init,opt/*}
+#
+# 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL]
+# 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
+set -euo pipefail
+umask 022
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+OUT=$REPO/out
+WORK=${TMPDIR:-/tmp}/v168-initfs-prod
+CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
+MIRROR=${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64}
+PROD=$REPO/rootfs/initramfs
+
+die()  { printf 'build-prod.sh: 错误：%s\n' "$*" >&2; exit 1; }
+info() { printf '[initfs-prod] %s\n' "$*"; }
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --out)   OUT=$2; shift 2 ;;
+        --work)  WORK=$2; shift 2 ;;
+        --cache) CACHE=$2; shift 2 ;;
+        --mirror) MIRROR=$2; shift 2 ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "未知参数：$1" ;;
+    esac
+done
+
+PKG_BUSYBOX=busybox-static-1.37.0-r21
+SHA_BUSYBOX=0abd6363fa000084690b08e3df5500c3ea890a641d6807666c06ad2b0fa60541
+
+# 生产 init 用到的 applet（grep 出来的）加上常用的一整套
+APPLETS="sh ash ls cat cp mv rm mkdir rmdir ln echo printf sleep sync mount umount \
+df du ps kill killall dmesg free uname uptime date id ifconfig ip udhcpc route ping \
+vi sed awk grep find xargs head tail wc sort cut tr tar gzip gunzip zcat dd mdev \
+blkid fdisk sfdisk lsblk insmod rmmod modprobe lsmod switch_root setsid getty clear \
+hexdump od stat touch chmod chown mknod mountpoint pivot_root more less wget nc \
+reboot poweroff halt losetup tee seq basename dirname readlink realpath env printenv \
+test true false yes which timeout watch sha256sum md5sum du"
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    else die "找不到 sha256sum / shasum"; fi
+}
+
+fetch_apk() { # $1=pkg $2=sha256
+    local pkg=$1 want=$2 apk=$CACHE/$1.apk url=$MIRROR/$1.apk attempt
+    mkdir -p "$CACHE"
+    if [ -s "$apk" ] && [ "$(sha256_of "$apk")" = "$want" ]; then
+        info "缓存命中：$pkg"; return 0
+    fi
+    rm -f "$apk"
+    for attempt in 1 2 3; do
+        info "下载 $url（第 $attempt 次）"
+        if curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$apk.part" "$url"; then
+            mv "$apk.part" "$apk"; break
+        fi
+        rm -f "$apk.part"; sleep 3
+    done
+    [ -s "$apk" ] || die "下载失败：$url"
+    local got; got=$(sha256_of "$apk")
+    [ "$got" = "$want" ] || die "sha256 校验失败：$pkg 期望 $want 实际 $got"
+}
+
+[ -f "$PROD/init" ] || die "缺少 $PROD/init（rootfs/initramfs）"
+
+rm -rf "$WORK"; EX=$WORK/extract; ROOT=$WORK/rootfs
+mkdir -p "$EX" "$ROOT" "$OUT"
+
+fetch_apk "$PKG_BUSYBOX" "$SHA_BUSYBOX"
+mkdir -p "$EX/busybox"
+tar -xzf "$CACHE/$PKG_BUSYBOX.apk" -C "$EX/busybox" 2>/dev/null || die "解包 busybox 失败"
+[ -f "$EX/busybox/bin/busybox.static" ] || die "busybox apk 里没有 bin/busybox.static"
+
+info "组装生产 initramfs：$ROOT"
+mkdir -p "$ROOT"/{bin,sbin,lib,usr/bin,usr/sbin,usr/lib,etc,proc,sys,dev,tmp,run,mnt,root,dev/pts,opt}
+cp "$EX/busybox/bin/busybox.static" "$ROOT/bin/busybox"
+chmod 0755 "$ROOT/bin/busybox"
+for a in $APPLETS; do ln -sfn busybox "$ROOT/bin/$a"; done
+
+cp "$PROD/init" "$ROOT/init"
+chmod 0755 "$ROOT/init"
+if [ -d "$PROD/opt" ]; then
+    cp -a "$PROD/opt/." "$ROOT/opt/"
+    find "$ROOT/opt" -name '*.sh' -exec chmod 0755 {} +
+    find "$ROOT/opt" -type f ! -name '*.sh' -exec chmod 0644 {} +
+    chmod 0755 "$ROOT/opt" 2>/dev/null || true
+fi
+
+info "打包 cpio newc + gzip -9 -n"
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
+python3 "$HERE/mkcpio.py" "$ROOT" > "$OUT/initramfs.cpio"
+gzip -9 -n -c "$OUT/initramfs.cpio" > "$OUT/initramfs.cpio.gz"
+rm -f "$OUT/initramfs.cpio"
+[ -s "$OUT/initramfs.cpio.gz" ] || die "initramfs.cpio.gz 生成失败"
+
+{
+    echo "# V168 生产 initramfs 构建信息"
+    echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "busybox=$PKG_BUSYBOX sha256=$SHA_BUSYBOX"
+    echo "init=$PROD/init sha256=$(sha256_of "$PROD/init")"
+    echo "opt_files=$(find "$PROD/opt" -type f 2>/dev/null | wc -l)"
+    echo "applets=$(echo $APPLETS | wc -w)"
+    echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
+} > "$OUT/initfs-prod-info.txt"
+cat "$OUT/initfs-prod-info.txt"

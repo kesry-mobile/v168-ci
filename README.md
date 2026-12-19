@@ -25,9 +25,13 @@ wmt/             WMT/WiFi 用户态 wmtctl（Go，替代原厂 bionic wmt_loader
 zimage64/        zimage64 shim（GPL-2.0，上游 + 我们改的 main.c）：不改 LK 的 64 位引导
 rootfs/          7.0.10 用户态集成包（源码/单元/配置、生产 initramfs、包清单 + 包集）
 workflows/       可执行的操作流程（刷机、构建、回滚）
-.github/         CI 工作流：kernel.yml（内核 + initramfs + boot.img）、shim.yml（zimage64 shim）、
-                 lk.yml（重建 LK_64，已弃用）、lk-patch.yml（原机 LK 二进制补丁 + 探针）、bootimg-check.yml
+.github/         CI 工作流：**只有 build.yml 一个** —— 内核 + zimage64 shim + initramfs（prod/rescue）
+                 + boot.img（tools/bootimg.py）+ 原机 LK 补丁/探针 + 打包脚本校验，产物 artifact `v168-build`
 ```
+
+> CI 入口只有 `.github/workflows/build.yml`（2026-12-19 把原来的 kernel.yml / shim.yml / lk.yml /
+> lk-patch.yml / bootimg-check.yml 合并进来）。dispatch 输入：`kernel_branch`（默认 `v168-7.0.10`）、
+> `defconfig`（默认 `v168_defconfig`）、`initramfs`（`prod` 默认 / `rescue`）、`use_proxy`、`upload_release`。
 
 `docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
 

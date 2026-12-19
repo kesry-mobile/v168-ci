@@ -1,61 +1,89 @@
-# V168 zimage64 shim 引导：不改 LK，用 32 位入口的 shim 拉起 64 位主线内核
+# V168 唯一的构建工作流：从内核源码一路出包（boot.img + 内核 + dtb + initramfs + LK 补丁）
 #
-# 依据 v168-linux-port 的实测方案（docs/7-不改LK启动Linux移植指南.md）：
-#   * 原厂 LK 按 32 位协议跳到 boot.img 的 kernel_addr（它自己注入 bootopt=64S3,32N2,32N2，
-#     改 boot.img 头的 cmdline 无效），所以 kernel 段放 32 位入口的 zimage64 shim
-#     （_start 链接在 0x40200000），shim 用 smc 0x82000200 切 AArch64 再解压/跳转 64 位内核；
-#   * DTB 用镜像自带的（mkzimage64 追加，dtb_off 回填在头 0x2c），cmdline 走
-#     /chosen/zimage64,cmdline-override，initramfs 走 /chosen/linux,initrd-start/end；
-#   * shim 跳转前把 TOPRGU 看门狗（0x10212000）arm 成 120 s。
+# 出包路线（2026-12-19 定，见 docs/7-不改LK启动Linux移植指南.md）：
+#   * 原厂 LK **不改**：LK 永远按 32 位协议跳 kernel_addr，所以 boot.img 的 kernel 段放
+#     **zimage64 shim**（32 位入口，`_start` 链接在 0x40200000；smc 0x82000200 切 AArch64
+#     后 arm 120 s 看门狗、开 MMU 解压 64 位 Image、关 MMU/清 cache、跳内核）；
+#   * 内核 cmdline 走 DTB `/chosen/zimage64,cmdline-override`，initramfs 走
+#     `/chosen/linux,initrd-start/end`（LK 不把 ramdisk 地址告诉内核）；
+#   * 打包脚本：`tools/bootimg.py`（本仓库自己的 packer，带黄金回环 + AOSP mkbootimg 交叉校验）；
+#     shim 载荷由 `zimage64/mkzimage64` 生成（shim + zlib(Image) + 追加 DTB）。
 #
-# 产物：kernel.shim（shim+zlib(Image)+dtb）、boot.img（kernel_addr 0x40200000）、
-#       v168.dtb（已补 /chosen 属性）、Image、initramfs.cpio.gz，artifact `v168-shim`。
+# 产物（artifact `v168-build`）：
+#   boot.img（kernel_addr 0x40200000）、kernel.shim、Image、v168.dtb、initramfs.cpio.gz、
+#   lk-patched.img（原机 LK flag 补丁）、lk-marker.img / lk-reset-*.img（诊断探针）、
+#   build-info.txt、SHA256SUMS
+#
+# 输入（workflow_dispatch）：
+#   kernel_branch  内核仓分支（默认 v168-7.0.10，实机跑通的分支）
+#   defconfig      内核配置（默认 v168_defconfig）
+#   initramfs      prod = rootfs/initramfs 生产 initramfs（默认）；rescue = initfs/ 的 Alpine rescue
+#   use_proxy      克隆内核仓是否走 gh-proxy
+#   upload_release 同时传 Release（tag = build-<sha7>）
 
-name: shim
+name: build
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/shim.yml'
-      - 'zimage64/**'
-      - 'initfs/**'
-      - 'tools/bootimg.py'
   workflow_dispatch:
     inputs:
       kernel_branch:
         description: '内核仓分支'
         required: false
-        default: 'v168-7.3.9'
+        default: 'v168-7.0.10'
       defconfig:
         description: 'arm64 defconfig 名'
         required: false
-        default: 'v168_bringup_defconfig'
+        default: 'v168_defconfig'
+      initramfs:
+        description: 'initramfs 用哪个（prod = rootfs/initramfs 生产版；rescue = initfs/ Alpine rescue）'
+        type: choice
+        options: [prod, rescue]
+        default: prod
       use_proxy:
         description: '经 gh-proxy 克隆内核仓'
         type: boolean
         default: true
+      upload_release:
+        description: '同时上传 Release（tag = build-<sha7>）'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'zimage64/**'
+      - 'initfs/**'
+      - 'rootfs/initramfs/**'
+      - 'tools/**'
+      - 'lk/**'
+      - 'artifacts/boot/header.json'
+      - 'artifacts/lk/**'
 
 env:
   KERNEL_REPO: kesry-mobile/kernel
-  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
-  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_bringup_defconfig' }}
-  # shim 的链接入口（zimage64/link.x：. = 0x401ff000，.text 按 0x10000 对齐落在 0x40200000）
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.0.10' }}
+  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_defconfig' }}
+  INITRAMFS_KIND: ${{ inputs.initramfs || 'prod' }}
+  # zimage64 shim 的链接入口（zimage64/link.x：.text 按 0x10000 对齐落在 0x40200000）
   KERNEL_ADDR: '0x40200000'
   RAMDISK_ADDR: '0x44000000'
   TAGS_ADDR: '0x4e000000'
+  # boot.img 头的 cmdline：只用来哄 LK（原厂那种，bootopt 第三段 32N2 → LK 按 32 位跳 shim）
+  BOOTOPT: '64S3,32N2,32N2'
   # 内核真正用的 cmdline（写进 DTB /chosen/zimage64,cmdline-override）
   KERNEL_CMDLINE: 'console=tty0 ignore_loglevel loglevel=8 clk_ignore_unused pd_ignore_unused regulator_ignore_unused iommu.passthrough=1 mtk_wdt.nowayout=1 panic=10 AUTO_REBOOT=1800'
 
 concurrency:
-  group: shim-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: shim + boot.img（不改 LK）
+    name: 内核 + shim + initramfs + boot.img + LK 补丁
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: write
     steps:
       - name: 检出 v168-ci
         uses: actions/checkout@v4
@@ -75,9 +103,10 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu ccache \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
-            gcc zlib1g-dev
+            gcc zlib1g-dev curl
           aarch64-linux-gnu-gcc --version | head -1
           ccache --version | head -1
+          pip install --quiet capstone
 
       - name: 克隆内核源码
         id: kernel
@@ -146,11 +175,16 @@ jobs:
             ccache --show-stats
           } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
 
-      - name: 构建 rescue initramfs
+      - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
         run: |
           set -euo pipefail
-          bash initfs/build.sh --out out
+          if [ "$INITRAMFS_KIND" = "rescue" ]; then
+            bash initfs/build.sh --out out
+          else
+            bash initfs/build-prod.sh --out out
+          fi
           ls -l out/initramfs.cpio.gz
+          cp out/initfs-prod-info.txt out/initfs-info.txt 2>/dev/null || true
 
       - name: 构建 zimage64 shim + mkzimage64
         run: |
@@ -193,7 +227,7 @@ jobs:
           d = open("out/kernel.shim", "rb").read()
           h = struct.unpack_from("<10Q", d, 0)
           dtb_off = h[5] >> 32
-          print("shim 头: word0=%#x word1=%#x image_size=%#x flags=%#x dtb_off=%#x magic=%#x compressed=%#x uncompressed=%#x"
+          print("shim 头: word0=%#x text_offset=%#x image_size=%#x flags=%#x dtb_off=%#x magic=%#x compressed=%#x uncompressed=%#x"
                 % (h[0], h[1], h[2], h[3], dtb_off, h[7], h[8], h[9]))
           assert h[7] == 0x644d5241, "magic 不是 ARMd"
           assert dtb_off != 0, "dtb_off=0（DTB 没追加进去）"
@@ -206,7 +240,6 @@ jobs:
           set -euo pipefail
           mkdir -p out/bootdir
           cp artifacts/boot/header.json out/bootdir/header.json
-          # cmdline 保持原厂那种（bootopt=64S3,32N2,32N2）——它只用来哄 LK，内核 cmdline 走 DTB
           python3 - <<'PY'
           import json
           p = "out/bootdir/header.json"
@@ -217,7 +250,7 @@ jobs:
           cp out/kernel.shim out/bootdir/kernel.zImage
           cp out/initramfs.cpio.gz out/bootdir/ramdisk.bin
           python3 tools/bootimg.py pack out/bootdir out/boot.img \
-            --kernel-addr "$KERNEL_ADDR" --bootopt "64S3,32N2,32N2"
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
           python3 tools/bootimg.py info out/boot.img | head -20
           python3 - <<'PY'
           import json, subprocess, sys
@@ -231,54 +264,123 @@ jobs:
           PY
           SIZE=$(stat -c%s out/boot.img)
           echo "boot.img = $SIZE 字节（boot 分区上限 16777216）"
-          if [ "$SIZE" -gt 16777216 ]; then
-            echo "::warning::boot.img 超过 16 MiB"
-          fi
+          if [ "$SIZE" -gt 16777216 ]; then echo "::warning::boot.img 超过 16 MiB"; fi
+
+      - name: 校验打包脚本（原机黄金回环 + AOSP mkbootimg 交叉）
+        run: |
+          set -euo pipefail
+          # 1) 黄金回环：原机 boot.img 解包件重打包 == 原机前 7,688,192 字节（逐字节）
+          python3 tools/bootimg.py pack artifacts/boot out/stock-repacked.img
+          python3 - <<'PY'
+          import hashlib
+          h = hashlib.sha256(open("out/stock-repacked.img", "rb").read()).hexdigest()
+          want = "38870e76625706529cbfc0b3e1b1c826ce700e40e332be6fcd4b7cae30478ce3"
+          print("stock repack sha256:", h)
+          assert h == want, "重打包结果与原机 boot.img 不一致！"
+          print("OK：重打包 == 原机 android/boot.img 前 7,688,192 字节")
+          PY
+          # 2) AOSP mkbootimg 交叉校验（LineageOS 镜像）
+          BASE=https://raw.githubusercontent.com/LineageOS/android_system_tools_mkbootimg/lineage-22.2
+          mkdir -p /tmp/aosp-mkbootimg/gki
+          curl -fsSL "$BASE/mkbootimg.py" -o /tmp/aosp-mkbootimg/mkbootimg.py
+          curl -fsSL "$BASE/gki/generate_gki_certificate.py" -o /tmp/aosp-mkbootimg/gki/generate_gki_certificate.py
+          cp -r artifacts/boot out/aospbootdir
+          python3 tools/bootimg.py pack out/aospbootdir out/ours.img \
+            --kernel-addr 0x40080000 --bootopt 64S3,32N2,64N2
+          python3 /tmp/aosp-mkbootimg/mkbootimg.py \
+            --kernel out/aospbootdir/kernel.zImage --ramdisk out/aospbootdir/ramdisk.bin \
+            --cmdline "bootopt=64S3,32N2,64N2" \
+            --base 0x40000000 --kernel_offset 0x00080000 --ramdisk_offset 0x04000000 \
+            --second_offset 0x00f00000 --tags_offset 0x0e000000 --pagesize 2048 \
+            --header_version 0 --board "1505127327" -o out/aosp.img
+          python3 - <<'PY'
+          import json, subprocess, sys
+          def info(p):
+              return json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", p]))["header"]
+          a, b = info("out/ours.img"), info("out/aosp.img")
+          ignore = {"id"}
+          if a["second_size"] == 0 and b["second_size"] == 0:
+              ignore.add("second_addr")
+          bad = [(k, a.get(k), b.get(k)) for k in sorted(set(a) | set(b))
+                 if k not in ignore and a.get(k) != b.get(k)]
+          assert not bad, bad
+          print("头部字段一致（除 id/second_addr）")
+          PY
+          rm -f out/ours.img out/aosp.img out/stock-repacked.img
+
+      - name: 生成原机 LK 补丁（flag + 诊断探针）
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-patched.img --mode flag
+          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-marker.img --mode marker
+          for off in 0x1DB6 0x19E74 0x1A120; do
+            case $off in
+              0x1DB6)  name=init ;;
+              0x19E74) name=k64 ;;
+              0x1A120) name=jump ;;
+            esac
+            python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img "out/lk-reset-$name.img" --mode reset --offset $off
+          done
+          for f in out/lk-*.report.txt; do echo "--- $f"; cat "$f"; done
+          sha256sum out/lk-*.img
 
       - name: 生成 build-info.txt 与 SHA256SUMS
         run: |
           set -euo pipefail
           {
-            echo "# V168 zimage64-shim build info"
+            echo "# V168 build info"
             echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "ci_run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "v168_ci_commit=${GITHUB_SHA}"
             echo "kernel_branch=${KERNEL_BRANCH}"
             echo "kernel_commit=${{ steps.kernel.outputs.sha }}"
             echo "defconfig=${{ steps.kernel.outputs.defconfig }}"
+            echo "initramfs_kind=${INITRAMFS_KIND}"
             echo "dtb=${{ steps.payload.outputs.dtb }}"
             echo
-            echo "# boot.img 参数"
+            echo "# boot.img 参数（zimage64 shim 路线）"
             echo "bootimg_kernel_addr=${KERNEL_ADDR}"
             echo "bootimg_ramdisk_addr=${RAMDISK_ADDR}"
             echo "bootimg_tags_addr=${TAGS_ADDR}"
             echo "bootimg_page_size=2048"
-            echo "bootimg_cmdline=bootopt=64S3,32N2,32N2"
+            echo "bootimg_cmdline=bootopt=${BOOTOPT}"
             echo "kernel_cmdline=${KERNEL_CMDLINE}"
             echo
             echo "# 产物"
-            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img; do
+            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
+                     lk-patched.img lk-marker.img lk-reset-init.img lk-reset-k64.img lk-reset-jump.img; do
               [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
             done
           } > out/build-info.txt
           ( cd out && : > SHA256SUMS
-            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img build-info.txt; do
+            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
+                     lk-patched.img lk-marker.img lk-reset-init.img lk-reset-k64.img lk-reset-jump.img \
+                     build-info.txt initfs-info.txt initfs-prod-info.txt; do
               [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
             done )
           cat out/build-info.txt
 
-      - name: 上传 artifact v168-shim
+      - name: 上传 artifact v168-build
         uses: actions/upload-artifact@v4
         with:
-          name: v168-shim
+          name: v168-build
           path: |
             out/Image
             out/v168.dtb
             out/kernel.shim
             out/initramfs.cpio.gz
+            out/initfs-info.txt
+            out/initfs-prod-info.txt
             out/boot.img
+            out/lk-patched.img
+            out/lk-marker.img
+            out/lk-reset-init.img
+            out/lk-reset-k64.img
+            out/lk-reset-jump.img
             out/build-info.txt
             out/SHA256SUMS
+            kernel-build.log
           if-no-files-found: warn
           retention-days: 30
 
@@ -289,13 +391,37 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
 
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ steps.kernel.outputs.short }}
+          name: build ${{ steps.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            自动构建：内核 `${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`
+            boot.img：kernel_addr `0x40200000`（zimage64 shim），cmdline 走 DTB，initramfs = `${{ env.INITRAMFS_KIND }}`
+            用法：`fastboot boot boot.img`（原厂 LK，不改 LK、不写分区）
+          files: |
+            out/boot.img
+            out/kernel.shim
+            out/Image
+            out/v168.dtb
+            out/initramfs.cpio.gz
+            out/build-info.txt
+            out/SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: 写入 job summary
         if: always()
         run: |
           {
-            echo "## V168 zimage64 shim"
-            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`；dtb：\`${{ steps.payload.outputs.dtb }}\`"
-            echo "- boot.img：$( [ -f out/boot.img ] && stat -c%s out/boot.img || echo 未生成 )（kernel_addr 0x40200000）"
+            echo "## V168 build"
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`；defconfig：\`${{ steps.kernel.outputs.defconfig }}\`；initramfs：\`$INITRAMFS_KIND\`"
+            echo "- boot.img：$( [ -f out/boot.img ] && stat -c%s out/boot.img || echo 未生成 )（kernel_addr 0x40200000，zimage64 shim）"
             echo '```'
             [ -f out/SHA256SUMS ] && cat out/SHA256SUMS || echo "（没有 SHA256SUMS）"
             echo '```'
