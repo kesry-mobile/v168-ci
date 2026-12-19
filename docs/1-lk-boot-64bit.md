@@ -423,3 +423,32 @@ CI run `50479284736` 成功，工作区 `lk_out/` 已更新：
    设备不再自动重启 = LK 确实走到跳转点（不依赖时间）；仍 20 s = 没走到；
 3. 换一个不依赖设备寄存器写的内核探针（例如只在 `primary_entry` 里 `b .`，或在
    `setup_arch` 之后再用 `of_iomap` 关 WDT）来排除「ATF 带 MMU 进入导致写 0x10007000 异常」。
+
+## 第八轮（2026-12-19）：第三方方案到手 —— 不改 LK，用 zimage64 shim
+
+用户转来第三方（v168-linux-port，已进入 64 位系统）的文档 `docs/7-不改LK启动Linux移植指南.md`。
+要点（**修正我们前面的几处判断**）：
+
+1. **原厂 LK 永远按 32 位协议跳进 `kernel_addr`**：LK 自己合成 cmdline 并注入
+   `bootopt=64S3,32N2,32N2`，**改 boot.img 头里的 cmdline 无效**（对方 k85/k86 实测）。
+   → 我们前面「boot.img cmdline 第三段写 64N2 让 LK 走 K64 路径」不成立；我们的 arm64
+   `Image` 在 `0x40080000` 被当 32 位代码执行 → 跑飞 → WDT 复位，这解释了「logo → 20 s 重启」。
+2. **可行路线**：kernel 段放 **zimage64 shim** 的 boot.img（`fastboot boot` 或 flash boot 都行）。
+   shim 是 32 位入口（`_start` 链接在 `0x40200000`），用 `smc 0x82000200`（r4=1）切 AArch64，
+   再用 DTB 的 cmdline、arm 120 s 看门狗、开 MMU 解压 64 位 Image、关 MMU/清 cache、跳 AArch64 内核。
+3. **`kernel_addr` 必须 = shim 入口 `0x40200000`**（不是 0x40080000）；ramdisk `0x44000000`、
+   tags `0x4e000000`、page 2048 不变。
+4. **cmdline 走 DTB**：`/chosen/zimage64,cmdline-override`（shim 改名成 bootargs）；
+   **initramfs 地址走 DTB**：`/chosen/linux,initrd-start/end`（LK 不告诉内核 ramdisk 地址）。
+5. **看门狗基址是 `0x10212000`**（TOPRGU），不是我们探针里写的 `0x10007000` → 我们之前的
+   「关 WDT / SWRST」探针全打在空地址上，所以既没关掉 WDT 也没立即复位（20 s 复位一直是 WDT）。
+   内核 `mtk_wdt` 用的是 DT 节点（`0x10212000`，正确），但 head.S 探针和 LK 探针写错了地址。
+6. **LK 的帧缓冲在 `0xbf330000`（行距 2944）**，不是我们填的 `0x7F000000` → 颜色标记写错了地方。
+7. 对方安全红线：只用 `fastboot boot`，不 `fastboot flash`；`fastboot boot` 路径 LK 不 arm 看门狗，
+   由 shim 自己 arm 120 s。
+
+已落地到本仓库：
+- `v168-ci/zimage64/`：上游 zimage64（GPL-2.0）+ uzlib/udt + 我们的 `main.c` 改动
+  （`dtb_off` 用自带 DTB、`wdt_arm(120)`@`0x10212000`、两段 `disable_mmu` 清 cache）+ `README-V168.md`；
+- `v168-ci/.github/workflows/shim.yml`：编 Image + dtbs → `fdtput` 补 `/chosen` 三属性 →
+  `mkzimage64` 出 `kernel.shim` → `tools/bootimg.py` 以 `kernel_addr=0x40200000` 打 boot.img。
