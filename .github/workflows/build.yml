@@ -191,6 +191,16 @@ jobs:
           for m in panel-v168-nt35521.ko usb-conn-gpio.ko; do
             [ -f "$GITHUB_WORKSPACE/out/modules/$m" ] || echo "::warning::模块 $m 没挑出来"
           done
+          # 树外模块 v168_fastboot.ko（tools/fastboot-mode）：initramfs 复位前用它清 PMIC
+          # RTC_PDN1 的 KPOC(bit14)/FAST_BOOT(bit13)，否则原厂 LK 会进「充电 UI」再关机
+          make -C "$KBUILD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            M="$GITHUB_WORKSPACE/tools/fastboot-mode" modules \
+            >> "$GITHUB_WORKSPACE/kernel-build.log" 2>&1 \
+            || echo "::warning::v168_fastboot 树外模块编译失败（initramfs 里就没有 KPOC 清理）"
+          if [ -f "$GITHUB_WORKSPACE/tools/fastboot-mode/v168_fastboot.ko" ]; then
+            cp "$GITHUB_WORKSPACE/tools/fastboot-mode/v168_fastboot.ko" "$GITHUB_WORKSPACE/out/modules/"
+            ls -l "$GITHUB_WORKSPACE/out/modules/v168_fastboot.ko"
+          fi
 
       - name: 安装 Go（构建 WMT 用户态 wmtctl）
         uses: actions/setup-go@v5

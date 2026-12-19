@@ -23,6 +23,9 @@
  *   dry=1    - only read/print RTC_PDN1 (zero side effects)
  *   now=1    - kernel_restart() after programming the bit
  *   clear=1  - clear the FAST_BOOT bit instead of setting it
+ *   normal=1 - clear FAST_BOOT (bit13) AND KPOC (bit14): next reset boots Android
+ *              normally.  KPOC is what makes the stock LK enter its
+ *              "Kernel Power Off Charging" UI (and then power off) instead.
  *   unlock=1 - also run the LK RTC_PROT unlock sequence (0x586a/0x9136)
  */
 #include <linux/module.h>
@@ -38,6 +41,7 @@
 #define RTC_PROT_REG	0x4036	/* RTC_BASE+0x36 (write protect)     */
 #define RTC_WRTGR_REG	0x403c	/* RTC_BASE+0x3c: write 1 to commit  */
 #define RTC_FAST_BOOT	BIT(13)	/* RTC_PDN1 bit13 "FAST_BOOT"       */
+#define RTC_PDN1_KPOC	BIT(14)	/* RTC_PDN1 bit14 "KPOC" (vendor mtk_rtc_hw.h: RTC_PDN1_KPOC) */
 
 static bool dry;
 module_param(dry, bool, 0644);
@@ -54,6 +58,10 @@ MODULE_PARM_DESC(clear, "Clear the FAST_BOOT bit instead of setting it");
 static bool unlock;
 module_param(unlock, bool, 0644);
 MODULE_PARM_DESC(unlock, "Run the RTC_PROT unlock sequence before writing");
+
+static bool normal;
+module_param(normal, bool, 0644);
+MODULE_PARM_DESC(normal, "Clear FAST_BOOT(bit13) and KPOC(bit14) -> next reset boots Android normally (not fastboot, not the charging UI)");
 
 static int rtc_trigger(struct regmap *map)
 {
@@ -127,7 +135,12 @@ static int __init v168_fastboot_init(void)
 	if (dry)
 		return 0;
 
-	want = clear ? (v & ~RTC_FAST_BOOT) : (v | RTC_FAST_BOOT);
+	if (normal)
+		want = v & ~(RTC_FAST_BOOT | RTC_PDN1_KPOC);
+	else if (clear)
+		want = v & ~RTC_FAST_BOOT;
+	else
+		want = v | RTC_FAST_BOOT;
 
 	if (unlock) {
 		ret = rtc_prot_unlock(map);
@@ -161,8 +174,9 @@ static int __init v168_fastboot_init(void)
 		pr_err("v168_fastboot: readback failed: %d\n", ret);
 		return ret;
 	}
-	pr_info("v168_fastboot: RTC_PDN1 now=0x%04x (%s FAST_BOOT)\n",
-		v, (v & RTC_FAST_BOOT) ? "SET" : "clear");
+	pr_info("v168_fastboot: RTC_PDN1 now=0x%04x (FAST_BOOT=%s KPOC=%s)\n",
+		v, (v & RTC_FAST_BOOT) ? "SET" : "clear",
+		(v & RTC_PDN1_KPOC) ? "SET" : "clear");
 	if ((v & RTC_FAST_BOOT) != (want & RTC_FAST_BOOT))
 		pr_warn("v168_fastboot: WARNING: bit did not change - try unlock=1\n");
 

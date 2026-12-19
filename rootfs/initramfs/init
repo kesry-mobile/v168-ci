@@ -153,6 +153,20 @@ kmsg() {
 	echo ">>> $*"
 }
 
+# 2026-12-20: 复位前把 PMIC RTC_PDN1 的 KPOC(bit14)/FAST_BOOT(bit13) 清掉，否则原厂 LK
+# 会进 "Kernel Power Off Charging"（MTK 充电 UI，然后关机）而不是正常回 Android。
+# 用的是 CI 一起编的 v168_fastboot.ko（tools/fastboot-mode，normal=1 = 清这两位）。
+# 厂商定义见 mtk_rtc_hw.h：RTC_PDN1_KPOC (1U << 14)、RTC_PDN1_FAST_BOOT (1U << 13)。
+v168_normal_boot() {
+	for m in /lib/modules/7.0.10/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
+		[ -f "$m" ] || continue
+		if insmod "$m" normal=1 2>/dev/null; then
+			echo "v168-init: RTC_PDN1 KPOC/FAST_BOOT cleared -> next reset boots Android" > /dev/kmsg 2>/dev/null
+		fi
+		break
+	done
+}
+
 load_early_mods
 load_wmt_mods
 setup_wmt
@@ -239,11 +253,14 @@ boot_watchdog() {
 	# userspace exists means nobody ever arms or feeds mtk_wdt, so the
 	# hardware watchdog cannot bring it back (k99 did exactly that).
 	[ -n "$BW_DONE" ] && return 0
+	# 2026-12-20: 没有 rootfs 时我们是有意停在 initramfs（等 AUTO_REBOOT），别在 150 s 把会话掐掉
+	[ -e /tmp/v168-stay ] && { BW_DONE="ok"; return 0; }
 	boot_ok_seen && { BW_DONE="ok"; return 0; }
 	_up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
 	[ "$_up" -ge "$BOOT_OK_DEADLINE" ] || return 0
 	BW_DONE="reset"
 	echo "<6>V168-BOOT-DEADLINE no V168-BOOT-OK by ${_up}s -> sysrq-b (back to Android)" > /dev/kmsg 2>/dev/null
+	v168_normal_boot
 	echo 1 > /proc/sys/kernel/sysrq 2>/dev/null
 	sync
 	echo b > /proc/sysrq-trigger 2>/dev/null
@@ -1691,6 +1708,9 @@ for p in /dev/mmcblk0p19 /dev/mmcblk0p21 /dev/mmcblk1p1 /dev/mmcblk1p2; do
 done
 
 echo ""
+# 没有 rootfs：有意停在 initramfs，打上 stay 标记（boot_watchdog 就不在 150 s 复位了）
+: > /tmp/v168-stay
+
 echo "===== V168: KERNEL REACHED USERSPACE (initramfs) ====="
 echo "--- last 34 kernel messages ---"
 dmesg 2>/dev/null | tail -n 34
@@ -1716,6 +1736,6 @@ if [ "$AUTO_REBOOT" = "0" ]; then
 fi
 
 echo ">>> staying in initramfs; log re-dump + reboot in ${AUTO_REBOOT}s"
-( sleep "$AUTO_REBOOT"; echo ">>> auto reboot now"; sync; reboot -f ) &
+( sleep "$AUTO_REBOOT"; echo ">>> auto reboot now"; v168_normal_boot; sync; reboot -f ) &
 
 exec /bin/sh
