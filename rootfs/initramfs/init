@@ -1,0 +1,1545 @@
+#!/bin/busybox sh
+# V168 (MT6737T) mainline Linux bring-up initramfs
+#
+# Goals:
+#   1. prove the mainline aarch64 kernel reached userspace,
+#   2. make the result readable afterwards through independent channels:
+#        - the LK framebuffer console (visible on the phone screen),
+#        - a raw dump of the kernel ring buffer into the "cache" partition,
+#        - pstore/ramoops,
+#   3. hand over to a real rootfs when one is present, otherwise stay alive
+#      for a while (telnet over USB) and reboot so the log can be picked up
+#      from Android.
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+busybox --install -s /bin >/dev/null 2>&1
+
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm /newroot /tmp
+mount -t devpts devpts /dev/pts 2>/dev/null
+
+# ---------------------------------------------------------------------------
+# PORT(v168) ROUND 41 -- "eyes": an evidence channel that survives a freeze.
+#
+# Why: the 2026-10-10/11 boot failures came back to Android ~20-40 s after
+# `fastboot boot` with nothing written down.  Both older channels are weak:
+#   * the trail files live on p21 through an ext4 mount and contain
+#     systemctl/journalctl/sync calls -- and they were observed to stop
+#     updating ~26-60 s into a session while the machine kept running for
+#     another 500 s.  So "the trail stopped at 16 s" does NOT prove "the
+#     machine hung at 16 s"; that inference has to be retired.
+#   * the v168-klog cache mirror only starts at multi-user time.
+#
+# This one is deliberately dumb: once a second, write a self-describing record
+# (heartbeat counter + uptime + loadavg + /proc/interrupts + the last 24 KiB of
+# the kernel log) straight to the raw *cache* partition, alternating between
+# two 1 MiB slots so that a torn write always leaves a complete previous
+# record.  Raw block writes need no filesystem, no systemd and no D-Bus: the
+# counters say unambiguously whether the kernel timer was still ticking.
+#
+# Layout (nothing else uses these offsets; v168-klog owns +16 MiB):
+#   initramfs half : p20 +32 MiB / +33 MiB   (slots A/B)
+#   userspace half : p20 +34 MiB / +35 MiB   (v168-watch, see debian_watch())
+# Read back from Android:
+#   adb shell su -c "dd if=/dev/block/mmcblk0p20 bs=1024 skip=32768 count=2048 | strings | tail -90"
+#   adb shell su -c "dd if=/dev/block/mmcblk0p20 bs=1024 skip=34816 count=2048 | strings | tail -90"
+# ---------------------------------------------------------------------------
+WATCH_DEV=""
+WATCH_SLOT_A=32768
+WATCH_SLOT_B=33792
+WATCH_SEQ=0
+
+# ---- Round 42: SMP bring-up after the display is up -------------------------
+# docs/22 section 5: the same image + the same module load order either brings
+# the display up cleanly or times the first commit out, and the k90 control
+# (maxcpus=1) never timed out.  So the kernel now boots on one CPU and the
+# remaining three are onlined once panel_v168_nt35521's init has returned -
+# that is the moment the component bind (and with it the racy first commit) is
+# over.  The deadline is only a fallback for "the panel never loads at all".
+SMP_UP_DEADLINE=60		# fallback: online the cores even if no marker shows up
+BOOT_OK_DEADLINE=150		# reset the phone if the boot never completes
+SMP_UP_DONE=""
+BW_DONE=""
+BOOT_OK_SEEN=""
+
+boot_ok_seen() {
+	# The Debian-side watcher writes this marker once systemd reports
+	# running/degraded.  Remember it: it is only in the log for a moment.
+	[ -n "$BOOT_OK_SEEN" ] && return 0
+	dmesg -s 131072 2>/dev/null | grep -q "V168-BOOT-OK" || return 1
+	BOOT_OK_SEEN=yes
+	return 0
+}
+
+boot_watchdog() {
+	# Round 42b: never leave the phone stranded.  A wedge before Debian
+	# userspace exists means nobody ever arms or feeds mtk_wdt, so the
+	# hardware watchdog cannot bring it back (k99 did exactly that).
+	[ -n "$BW_DONE" ] && return 0
+	boot_ok_seen && { BW_DONE="ok"; return 0; }
+	_up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+	[ "$_up" -ge "$BOOT_OK_DEADLINE" ] || return 0
+	BW_DONE="reset"
+	echo "<6>V168-BOOT-DEADLINE no V168-BOOT-OK by ${_up}s -> sysrq-b (back to Android)" > /dev/kmsg 2>/dev/null
+	echo 1 > /proc/sys/kernel/sysrq 2>/dev/null
+	sync
+	echo b > /proc/sysrq-trigger 2>/dev/null
+}
+DP_OVL_PREV=""
+DP_DUMPED=""
+
+load_disp_debug() {
+	# Round 42: load the display register peek tool as early as the Debian
+	# rootfs allows, i.e. before any Debian module is loaded, so that (a) it
+	# cannot perturb the module-load order the display race lives in and (b)
+	# /sys/kernel/debug/v168-disp/regs already exists when the watcher needs it
+	# in a failing boot.  Its init only ioremaps and registers debugfs - it
+	# never touches a display register.  Called from both hand-over paths.
+	for m in /newroot/lib/modules/7.0.10/v168-disp-debug.ko \
+		 /newroot/lib/modules/v168-disp-debug.ko; do
+		[ -f "$m" ] || continue
+		insmod "$m" 2>/dev/null && echo ">>> v168-disp-debug: loaded from $m"
+		break
+	done
+}
+
+irq_count() {	# $1 = name as it appears in /proc/interrupts
+	grep -F "$1" /proc/interrupts 2>/dev/null | head -1 | cut -d: -f2 |
+		tr -s ' ' | cut -d' ' -f2
+}
+
+disp_pm_state() {
+	# Round 43: whether the display block clocks are on.  A user-space read of
+	# an MM register whose clock gate is off hangs the AXI bus and freezes the
+	# whole SoC (k99 did that), so the register dump is only allowed in the
+	# state in which the driver itself reads those registers.
+	# The DRM device is the child platform device that the mmsys driver
+	# registers ("mediatek-drm.N.auto", drivers/soc/mediatek/mtk-mmsys.c),
+	# not the mmsys node itself - measured on a healthy boot:
+	#   mediatek-drm.1.auto -> active, 14000000.syscon -> unsupported.
+	# mtk_crtc_ddp_hw_init() takes the runtime-PM reference on that child
+	# (mtk_crtc_ddp_hw_fini() drops it), so "active" means the DDP clocks
+	# are on and a register read cannot hang the AXI bus.
+	for _dpp in /sys/bus/platform/devices/mediatek-drm* \
+		    /sys/devices/platform/*/mediatek-drm*; do
+		[ -r "$_dpp/power/runtime_status" ] || continue
+		cat "$_dpp/power/runtime_status" 2>/dev/null
+		return 0
+	done
+	return 1
+}
+
+smp_up() {
+	[ -n "$SMP_UP_DONE" ] && return 0
+	[ -w /sys/devices/system/cpu/cpu1/online ] || { SMP_UP_DONE="no-sysfs"; return 0; }
+	[ "$(cat /sys/devices/system/cpu/online 2>/dev/null)" = "0-3" ] &&
+		{ SMP_UP_DONE="already"; return 0; }
+
+	why=""
+	if boot_ok_seen; then
+		why="boot-ok"
+	elif [ "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)" -ge "$SMP_UP_DEADLINE" ]; then
+		why="deadline"
+	fi
+	[ -n "$why" ] || return 0
+
+	SMP_UP_DONE="$why"
+	echo 1 > /sys/devices/system/cpu/cpu1/online 2>/dev/null
+	echo 1 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
+	echo 1 > /sys/devices/system/cpu/cpu3/online 2>/dev/null
+	echo "<6>V168-SMP-UP reason=$why online=$(cat /sys/devices/system/cpu/online 2>/dev/null) uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" > /dev/kmsg 2>/dev/null
+}
+
+watch_pick_dev() {
+	for p in /dev/mmcblk0p20 /dev/mmcblk0p10; do
+		[ -b "$p" ] && { WATCH_DEV=$p; return 0; }
+	done
+	return 1
+}
+
+watch_emit() {	# $1 = src tag, $2 = slot offset in KiB
+	# A: prove the printk path is still alive.  If the next record's dmesg
+	# tail does not contain this marker, the kernel log path is wedged, which
+	# is a completely different failure from "the boot is quiet".
+	echo "<6>V168-WATCH-ALIVE src=$1 seq=$WATCH_SEQ uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" > /dev/kmsg 2>/dev/null
+	{
+		echo "###V168-WATCH v1 src=$1 seq=$WATCH_SEQ uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
+		echo "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) pid1=$(cat /proc/1/comm 2>/dev/null) cpus=$(cat /sys/devices/system/cpu/online 2>/dev/null)"
+		echo "load=$(cat /proc/loadavg 2>/dev/null)"
+		grep -E 'MemTotal|MemFree|MemAvailable' /proc/meminfo 2>/dev/null
+		echo "--- per-cpu jiffies (user nice system idle iowait irq softirq) ---"
+		grep -E '^cpu[0-9] ' /proc/stat 2>/dev/null
+		echo "--- tasks in D state (comm pid state wchan) + kernel stack ---"
+		for d in /proc/[0-9]*; do
+			st=$(cut -d' ' -f3 "$d/stat" 2>/dev/null)
+			[ "$st" = "D" ] || continue
+			echo "* $(cat $d/comm 2>/dev/null) pid=${d#/proc/} state=$st wchan=$(cat $d/wchan 2>/dev/null)"
+			cat "$d/stack" 2>/dev/null | head -12
+		done
+		echo "--- smp/display ---"
+		echo "online=$(cat /sys/devices/system/cpu/online 2>/dev/null) panel_init=$(cat /sys/module/panel_v168_nt35521/initstate 2>/dev/null) smp_up=${SMP_UP_DONE:-} ovl=$(irq_count 14007000.ovl) dsi=$(irq_count 14011000.dsi) drmpm=$(disp_pm_state 2>/dev/null || echo none)"
+		# Round 43: the user-space display-register dump that used to live here
+		# is gone on purpose.
+		#   * It sat inside the "watch_emit | dd" pipeline subshell, so its
+		#     DP_OVL_PREV/DP_DUMPED bookkeeping never survived an iteration and
+		#     the "counter frozen" test could never be true - it was dead code.
+		#   * It was also the wrong idea: reading an MM block whose clock gate
+		#     is off hangs the AXI bus and freezes the SoC (k99), and the failing
+		#     boot is precisely a state where some display clocks may be off.
+		# The same evidence now comes from inside the DRM driver, where the
+		# clocks are held by the code that owns them:
+		#   V168-DDP-FLIP n=.. msecs=..     (OVL frame-done callback)
+		#   V168-DDP-HW-INIT / -ENABLE      (did hw_init/the CRTC come up)
+		#   V168-DDP-DISVBLANK flip_n=..    (the counter when the wait expired)
+		# Search the dmesg sections below for those markers.
+		_dp_ovl=$(irq_count 14007000.ovl)
+		_dp_pm=$(disp_pm_state 2>/dev/null || echo none)
+		DP_OVL_PREV="$_dp_ovl"
+		DP_DUMPED="${DP_DUMPED:-}"
+		# Round 43f: the one safe read of the display registers, only in the
+		# failing state (CRTC enabled by hw_init, pipeline up but never
+		# produced a frame).  See the block comment above for why the clocks
+		# are provably on there.  It repeats while the condition holds, so the
+		# last record before the reset always carries it.
+		if [ "$_dp_pm" = "active" ] && [ "${_dp_ovl:-0}" -le 4 ]; then
+			_dp_log=$(dmesg 2>/dev/null)
+			case "$_dp_log" in
+			*"V168-DDP-HW-INIT ok"*)
+				if [ "$(printf '%s\n' "$_dp_log" | grep -c 'V168-DDP-FLIP')" = "0" ] &&
+				   printf '%s\n' "$_dp_log" | grep -qE "vblank wait timed out|flip_done timed out"; then
+					echo "--- display registers (drmpm=$_dp_pm ovl=$_dp_ovl no frame-done) ---"
+					mount -t debugfs none /sys/kernel/debug 2>/dev/null
+					cat /sys/kernel/debug/v168-disp/regs 2>&1
+					echo "--- display registers end ---"
+				fi
+				;;
+			esac
+		fi
+		echo "--- interrupts ---"
+		cat /proc/interrupts 2>/dev/null
+		echo "--- display markers (whole ring) ---"
+		dmesg 2>/dev/null | grep -aE "V168-DDP|V168-DSI|vblank wait timed out|flip_done|Call trace|WARNING|mtk_crtc_atomic" | tail -c 32768
+		echo "--- dmesg (whole ring) ---"
+		dmesg 2>/dev/null
+		echo "###V168-WATCH-END###"
+	} | dd of=$WATCH_DEV bs=1024 seek=$2 conv=notrunc,fsync 2>/dev/null
+	return 0
+}
+
+watch_loop() {
+	while :; do
+		WATCH_SEQ=$((WATCH_SEQ + 1))
+		boot_watchdog
+		smp_up
+		if [ $((WATCH_SEQ % 2)) = 1 ]; then
+			watch_emit "$1" $WATCH_SLOT_A
+		else
+			watch_emit "$1" $WATCH_SLOT_B
+		fi
+		sleep 1
+	done
+}
+
+watch_start() {
+	watch_pick_dev || { echo ">>> watch: no block device, channel disabled"; return 0; }
+	echo ">>> watch: $WATCH_DEV slots +${WATCH_SLOT_A}KiB/+${WATCH_SLOT_B}KiB, 1 s heartbeat"
+	WATCH_SEQ=0
+	watch_emit "$1" $WATCH_SLOT_A
+	WATCH_SEQ=1
+	watch_loop "$1" &
+}
+
+# A stall must leave evidence instead of silence.  hung_task reports a task
+# stuck in D state (uninterruptible sleep, e.g. a block-layer stall) with its
+# full stack; the softlockup detector reports a CPU spinning in the kernel and
+# (all_cpu_backtrace=1) dumps every CPU's stack; WQ_WATCHDOG (enabled in
+# .config for this round) reports a workqueue that stops making progress.
+# None of them panic: a reboot would throw away the screen and the cache
+# record we are trying to collect.
+echo 1  > /proc/sys/kernel/sysrq 2>/dev/null
+echo 8  > /proc/sys/kernel/hung_task_timeout_secs 2>/dev/null
+# A stuck CPU must be reported before the 30 s hardware watchdog resets
+# the SoC: watchdog_thresh 5 -> softlockup report after ~10 s.
+echo 5  > /proc/sys/kernel/watchdog_thresh 2>/dev/null
+echo 20 > /proc/sys/kernel/hung_task_warnings 2>/dev/null
+echo 0  > /proc/sys/kernel/hung_task_panic 2>/dev/null
+echo 0  > /proc/sys/kernel/softlockup_panic 2>/dev/null
+echo 1  > /proc/sys/kernel/softlockup_all_cpu_backtrace 2>/dev/null
+echo ">>> stall detectors: hung_task=20s(+stack) softlockup(all_cpu_backtrace) wq_watchdog"
+watch_start initramfs
+
+# Round 41: make the display bring-up talk.  Every V168-TRACE site in the mtk
+# DRM files is a pr_debug (docs/15), so switching them on costs nothing in the
+# shipped configuration but prints the exact DSI/CRTC/mutex steps here: which
+# command transfer timed out, whether the DSI was restarted after a transfer,
+# whether the CRTC really got enabled.  The interrupt counters in the watcher
+# record say whether the OVL frame-done kept running; these two together pin
+# down the step where the pipeline stops.
+mount -t debugfs none /sys/kernel/debug 2>/dev/null
+DD=/sys/kernel/debug/dynamic_debug/control
+if [ -w "$DD" ]; then
+	# Round 43e: mtk_dsi.c is deliberately NOT in this list.  Its
+	# per-transfer traces print ~900 lines during the panel init
+	# and drowned the ring; the V168-DSI-* pr_info markers say the
+	# same thing (mode written, start/stop counts, transfer
+	# entering/leaving streaming) and are not gated by dyndbg.
+	for f in mtk_crtc.c mtk_drm_drv.c mtk_ddp_comp.c; do
+		echo "file drivers/gpu/drm/mediatek/$f +p" > "$DD" 2>/dev/null
+	done
+	echo ">>> dyndbg: DRM bring-up traces enabled ($(grep -c '=p' "$DD" 2>/dev/null) sites)"
+else
+	echo ">>> dyndbg: $DD not writable, bring-up stays quiet"
+fi
+
+exec >/dev/console 2>&1
+
+AUTO_REBOOT=$(sed -n 's/.*AUTO_REBOOT=\([0-9][0-9]*\).*/\1/p' /proc/cmdline 2>/dev/null)
+[ -n "$AUTO_REBOOT" ] || AUTO_REBOOT=120
+[ "$AUTO_REBOOT" = "0" ] && echo ">>> AUTO_REBOOT=0: the initramfs will not reboot on its own"
+
+LOG=/tmp/bootlog.txt
+
+echo ""
+echo "############################################################"
+echo "#   LINUX IS ALIVE ON V168  (mainline arm64 + initramfs)   #"
+echo "############################################################"
+{
+echo "############################################################"
+echo "#   LINUX IS ALIVE ON V168  (mainline arm64 + initramfs)   #"
+echo "############################################################"
+echo "age      : $(cut -d. -f1 /proc/uptime) s after kernel start"
+echo "arch     : $(uname -m)"
+echo "kernel   : $(uname -r)"
+echo "cmdline  : $(cat /proc/cmdline)"
+echo "model    : $(cat /proc/device-tree/model 2>/dev/null)"
+echo "compat   : $(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)"
+echo "cpu      : $(cat /proc/cpuinfo | grep -c processor) online=$(cat /sys/devices/system/cpu/online 2>/dev/null)"
+echo "$(grep -E 'MemTotal|MemAvailable' /proc/meminfo)"
+echo "--- partitions ---"
+cat /proc/partitions
+echo "--- mmc hosts ---"
+for h in /sys/class/mmc_host/mmc*; do
+	echo "$(basename $h): type=$(cat $h/device/type 2>/dev/null) name=$(cat $h/device/name 2>/dev/null)"
+done
+echo "--- framebuffer ---"
+ls -l /dev/fb* 2>/dev/null
+echo "fb0 size: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null) stride=$(cat /sys/class/graphics/fb0/stride 2>/dev/null)"
+echo "--- regulator ---"
+grep -c . /sys/kernel/debug/regulator/regulator_summary 2>/dev/null
+echo "--- usb udc ---"
+ls /sys/class/udc 2>/dev/null
+echo "--- thermal/clk ---"
+ls /sys/class/thermal/ 2>/dev/null | tr '\n' ' '; echo
+echo "------------------------------------------------------------"
+} | tee -a $LOG
+
+# ---------------------------------------------------------------------------
+# Log persistence: dump the kernel ring buffer into the raw "cache"
+# partition (index 20, 400 MB, disposable, backed up in the factory image).
+# Read it back from Android with:
+#   dd if=/dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/cache \
+#      bs=4096 count=64 2>/dev/null | strings
+# ---------------------------------------------------------------------------
+dump_log() {
+	# Capture the kernel ring buffer with fallbacks.  A plain `dmesg` here
+	# silently produced an empty file (busybox applet + buffer limits), so
+	# "no log from the failed boot" was self-inflicted for a whole round.
+	dmesg -s 262144 > $LOG.dmesg 2>/dev/null
+	[ -s $LOG.dmesg ] || busybox dmesg -s 262144 > $LOG.dmesg 2>/dev/null
+	[ -s $LOG.dmesg ] || echo "!!! dmesg capture produced 0 bytes" > $LOG.dmesg
+	cat $LOG > $LOG.all 2>/dev/null
+	echo "dmesg bytes: $(stat -c %s $LOG.dmesg 2>/dev/null)" >> $LOG.all
+	cat $LOG.dmesg >> $LOG.all 2>/dev/null
+	if [ -f /tmp/debian-boot.log ]; then
+		echo "###DEBIAN-PREVIOUS-BOOT-LOG###" >> $LOG.all
+		cat /tmp/debian-boot.log >> $LOG.all 2>/dev/null
+	fi
+	echo "###V168-LOG-END###" >> $LOG.all
+	sync
+	# Only disposable log areas: cache (p20, 400 MB, also MTK's last_kmsg
+	# target) and expdb (p10, MTK's exception log).  The old list ended with
+	# p21 (userdata/ext4 - it holds the Debian rootfs image!) and p19 (system):
+	# a single failed write attempts there could have destroyed a filesystem.
+	for p in /dev/mmcblk0p20 /dev/mmcblk0p10; do
+		[ -b "$p" ] || continue
+		if dd if=$LOG.all of=$p bs=4096 conv=notrunc,fsync 2>/dev/null; then
+			echo ">>> boot log dumped to $p ($(stat -c %s $LOG.all) bytes)"
+			return 0
+		fi
+	done
+	echo ">>> could not dump boot log (no usable block device)"
+	return 1
+}
+
+# ---------------------------------------------------------------------------
+# Crash trail: the *last* state of the machine, in a file Android can read.
+#
+# Why this exists: enabling the MT6328 power key (k71/k72) hung the machine in
+# early userspace; the systemd watchdog handed it back to Android ~30 s later
+# with nothing written down.  The appended kernel log (v168-klog) only starts
+# at multi-user time and the ramoops console was too sparse, so exactly the
+# window that mattered was blind.  This writes a self-describing snapshot at
+# every phase change and then every 3 s to a file on the userdata partition,
+# which Android mounts at /data:
+#   adb shell su -c "cat /data/v168-trail-initramfs.txt"
+# The previous boot's file is rotated, so the state at the moment of a hang
+# survives the next boot (as ...-prev.txt).
+# ---------------------------------------------------------------------------
+TRAIL_DIR=""
+
+trail_snap() {
+	[ -n "$TRAIL_DIR" ] || return 0
+	{
+		echo "###V168-SNAP v1 src=initramfs phase=$1 uptime=$(cut -d' ' -f1 /proc/uptime) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
+		echo "--- cmdline ---"
+		cat /proc/cmdline 2>/dev/null
+		echo "--- dmesg tail ---"
+		dmesg 2>/dev/null | tail -c 48000
+		echo "###V168-SNAP-END###"
+	} > $TRAIL.new 2>/dev/null
+	mv $TRAIL.new $TRAIL 2>/dev/null
+	sync
+}
+
+trail_start() {
+	[ -d /mnt/data ] || return 0
+	if touch /mnt/data/.v168-trail-w 2>/dev/null; then
+		rm -f /mnt/data/.v168-trail-w 2>/dev/null
+		TRAIL_DIR=/mnt/data
+	fi
+	[ -n "$TRAIL_DIR" ] || { echo ">>> no writable trail directory"; return 0; }
+	TRAIL=$TRAIL_DIR/v168-trail-initramfs.txt
+	[ -f "$TRAIL" ] && mv -f "$TRAIL" $TRAIL_DIR/v168-trail-initramfs-prev.txt 2>/dev/null
+	trail_snap "initramfs_start"
+	( while :; do sleep 3; trail_snap "initramfs"; done ) &
+	echo ">>> crash trail: $TRAIL"
+}
+
+dump_log
+
+# ---------------------------------------------------------------------------
+# USB gadget networking (interactive channel).  Non fatal.
+# ---------------------------------------------------------------------------
+setup_usb() {
+	mount -t configfs none /sys/kernel/config 2>/dev/null
+	[ -d /sys/kernel/config/usb_gadget ] || { echo "no configfs usb_gadget"; return 0; }
+	G=/sys/kernel/config/usb_gadget/v168
+	mkdir -p $G 2>/dev/null || { echo "cannot create gadget"; return 0; }
+	echo 0x1d6b > $G/idVendor
+	echo 0x0104 > $G/idProduct
+	mkdir -p $G/strings/0x409
+	echo "v168"              > $G/strings/0x409/serialnumber
+	echo "v168"              > $G/strings/0x409/manufacturer
+	echo "v168 debian rndis" > $G/strings/0x409/product
+	echo 0x0100 > $G/bcdDevice
+	echo 0x0200 > $G/bcdUSB
+	mkdir -p $G/configs/c.1/strings/0x409
+	echo "RNDIS"             > $G/configs/c.1/strings/0x409/configuration
+
+	# RNDIS only: Windows has no ECM driver, and the RNDIS+ECM composite
+	# this used to export was left unbound ("unknown device" in Windows).
+	mkdir -p $G/functions/rndis.usb0
+	ln -s $G/functions/rndis.usb0 $G/configs/c.1/ 2>/dev/null
+
+	# Microsoft OS descriptors: without them Windows does not pick its
+	# RNDIS driver for the interface either.
+	if [ -d $G/os_desc ]; then
+		echo 1         > $G/os_desc/use
+		echo 0xcd      > $G/os_desc/b_vendor_code
+		echo "MSFT100" > $G/os_desc/qw_sign
+		ln -sf $G/configs/c.1 $G/os_desc/ 2>/dev/null
+	fi
+	UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+	if [ -n "$UDC" ]; then
+		echo "$UDC" > $G/UDC 2>/dev/null || echo "UDC bind failed"
+		sleep 3
+		ip link set usb0 up 2>/dev/null
+		ip addr add 172.16.42.1/24 dev usb0 2>/dev/null
+		ip addr show usb0 2>/dev/null
+		cat > /tmp/udhcpd.conf <<-EOF
+		start 172.16.42.10
+		end 172.16.42.100
+		interface usb0
+		option subnet 255.255.255.0
+		option router 172.16.42.1
+		option lease 86400
+		EOF
+		udhcpd /tmp/udhcpd.conf 2>/dev/null
+		telnetd -l /bin/sh -p 23 2>/dev/null && echo ">>> telnetd listening on 172.16.42.1:23"
+	else
+		echo ">>> no UDC registered (musb did not probe)"
+	fi
+}
+# USB is handed over to the adb (FunctionFS) gadget that Debian starts; making
+# a gadget here as well would only fight over the UDC.
+#setup_usb 2>&1 | tee -a $LOG
+
+# ---------------------------------------------------------------------------
+# Debian root filesystem: an ext4 image inside Android's /data.  No flash
+# partition is modified, so Android stays usable as rescue and log channel.
+# ---------------------------------------------------------------------------
+DEBIAN_MOUNTED=0
+mkdir -p /mnt/data /newroot
+if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null || \
+   mount -t ext4 -o ro /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
+	trail_start
+	trail_snap "after_userdata_mount"
+	for IMG in /mnt/data/v168/rootfs.img \
+		   /mnt/data/local/tmp/v168-rootfs.img \
+		   /mnt/data/local/tmp/rootfs.img; do
+		IMG_SIZE=$(stat -c %s "$IMG" 2>/dev/null)
+		[ -n "$IMG_SIZE" ] && [ "$IMG_SIZE" -gt 1048576 ] && break
+		IMG=""
+	done
+	if [ -n "$IMG" ]; then
+		LOOP=$(losetup -f 2>/dev/null)
+		[ -n "$LOOP" ] || LOOP=/dev/loop0
+		if losetup "$LOOP" "$IMG" 2>/dev/null; then
+			if mount -t ext4 -o rw "$LOOP" /newroot 2>/dev/null; then
+				DEBIAN_MOUNTED=1
+				echo ">>> debian rootfs: $LOOP (from /mnt/data/v168/rootfs.img)"
+				if [ -f /newroot/var/log/v168-boot.log ]; then
+					cp /newroot/var/log/v168-boot.log /tmp/debian-boot.log 2>/dev/null
+				fi
+			else
+				echo ">>> the debian rootfs image could not be mounted"
+				losetup -d "$LOOP" 2>/dev/null
+			fi
+		else
+			echo ">>> could not set up a loop device for the debian rootfs"
+		fi
+	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Agent installed into the Debian rootfs on every boot (so the 1.3 GB image
+# never has to be rebuilt): dump this boot's log where Android can read it,
+# execute the command file Android may have left, and reboot after a while so
+# the phone is never left on a static screen forever.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# PORT(v168) ROUND 41 -- userspace half of the "eyes" channel (see the
+# initramfs half at the top of this file, which owns p20 +32/+33 MiB).
+#
+# The record is written straight to the raw cache partition (+34/+35 MiB) so it
+# does not depend on the loop-mounted ext4 rootfs staying responsive, which is
+# exactly what the old trail needed (and what we suspect can stall).  The
+# systemd job state is kept because that is what proved the 2026-10-10
+# "stopping weston forever" wedge, but it is only sampled every 5th round to
+# keep the D-Bus traffic and the cost low.
+# ---------------------------------------------------------------------------
+debian_watch() {
+	R=/newroot
+	mkdir -p $R/usr/local/sbin $R/etc/systemd/system/sysinit.target.wants
+	cat > $R/usr/local/sbin/v168-watch <<'WATCHSH'
+#!/bin/sh
+# v168-watch: 2 s heartbeat + kernel log straight into the cache partition.
+set -u
+DEV=""
+for d in /dev/mmcblk0p20 /dev/mmcblk0p10; do
+	[ -b "$d" ] && { DEV=$d; break; }
+done
+[ -n "$DEV" ] || exit 0
+SLOT_A=34816
+SLOT_B=35840
+i=0
+
+# Round 42: online the secondary CPUs once the panel module has loaded (see the
+# initramfs half of this patch); a deadline covers "the panel never loads".
+SMP_UP_DONE=""
+BOOT_OK_EMITTED=""
+smp_up() {
+	[ -n "$SMP_UP_DONE" ] && return 0
+	[ -w /sys/devices/system/cpu/cpu1/online ] || return 0
+	[ "$(cat /sys/devices/system/cpu/online 2>/dev/null)" = "0-3" ] &&
+		{ SMP_UP_DONE="already"; return 0; }
+
+	why=""
+	if [ -n "$BOOT_OK_EMITTED" ]; then
+		why="boot-ok"
+	elif [ "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)" -ge 60 ]; then
+		why="deadline"
+	fi
+	[ -n "$why" ] || return 0
+
+	SMP_UP_DONE="$why"
+	echo 1 > /sys/devices/system/cpu/cpu1/online 2>/dev/null
+	echo 1 > /sys/devices/system/cpu/cpu2/online 2>/dev/null
+	echo 1 > /sys/devices/system/cpu/cpu3/online 2>/dev/null
+	echo "<6>V168-SMP-UP src=debian reason=$why online=$(cat /sys/devices/system/cpu/online 2>/dev/null) uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" > /dev/kmsg 2>/dev/null
+}
+
+while :; do
+	i=$((i + 1))
+	if [ -z "$BOOT_OK_EMITTED" ]; then
+		_state=$(systemctl is-system-running 2>/dev/null)
+		case "$_state" in
+		running|degraded)
+			BOOT_OK_EMITTED="$_state"
+			echo "<6>V168-BOOT-OK state=$_state uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) online=$(cat /sys/devices/system/cpu/online 2>/dev/null)" > /dev/kmsg 2>/dev/null
+			;;
+		esac
+	fi
+	smp_up
+	{
+		echo "###V168-WATCH v1 src=debian seq=$i uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
+		echo "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) pid1=$(cat /proc/1/comm 2>/dev/null) cpus=$(cat /sys/devices/system/cpu/online 2>/dev/null)"
+		echo "system=$(systemctl is-system-running 2>/dev/null) load=$(cat /proc/loadavg 2>/dev/null)"
+		grep -E 'MemTotal|MemFree|MemAvailable' /proc/meminfo 2>/dev/null
+		echo "--- per-cpu jiffies (user nice system idle iowait irq softirq) ---"
+		grep -E '^cpu[0-9] ' /proc/stat 2>/dev/null
+		echo "--- tasks in D state (comm pid state wchan) + kernel stack ---"
+		for dd in /proc/[0-9]*; do
+			st=$(cut -d' ' -f3 "$dd/stat" 2>/dev/null)
+			[ "$st" = "D" ] || continue
+			echo "* $(cat $dd/comm 2>/dev/null) pid=${dd#/proc/} state=$st wchan=$(cat $dd/wchan 2>/dev/null)"
+			cat "$dd/stack" 2>/dev/null | head -12
+		done
+		if [ $((i % 5)) = 1 ]; then
+			echo "--- jobs still pending ---"
+			systemctl list-jobs --no-legend --no-pager 2>/dev/null | head -8
+			echo "--- units activating ---"
+			systemctl list-units --state=activating --no-legend --no-pager 2>/dev/null | head -8
+		fi
+		echo "--- interrupts ---"
+		cat /proc/interrupts 2>/dev/null
+		echo "--- display markers (whole ring) ---"
+		dmesg 2>/dev/null | grep -aE "V168-DDP|V168-DSI|vblank wait timed out|flip_done|Call trace|WARNING|mtk_crtc_atomic" | tail -c 32768
+		echo "--- dmesg (whole ring) ---"
+		dmesg 2>/dev/null
+		echo "###V168-WATCH-END###"
+	} | dd of=$DEV bs=1024 seek=$([ $((i % 2)) = 1 ] && echo $SLOT_A || echo $SLOT_B) conv=notrunc,fsync 2>/dev/null
+	sleep 2
+done
+WATCHSH
+	chmod 755 $R/usr/local/sbin/v168-watch
+
+	cat > $R/etc/systemd/system/v168-watch.service <<'WATCHU'
+[Unit]
+Description=V168 evidence watcher (2 s heartbeat + kernel log into the cache partition)
+# Must be up during the window that keeps failing (systemd-modules-load), so it
+# is ordered before that unit rather than after sysinit.target - same reasoning
+# as v168-session-guard.  DefaultDependencies=no keeps it alive through the
+# unit-stop phase.
+DefaultDependencies=no
+After=systemd-journald.socket
+Wants=systemd-journald.socket
+Before=systemd-modules-load.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-watch
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
+WATCHU
+	chmod 644 $R/etc/systemd/system/v168-watch.service
+	ln -sf /etc/systemd/system/v168-watch.service \
+		$R/etc/systemd/system/sysinit.target.wants/v168-watch.service
+	# Round 41: let the panel module trace its own prepare()/init table.
+	# k&&z name must sort after v168-panel.conf, because modprobe uses the
+	# last "options" line for a module rather than merging them.
+	mkdir -p $R/etc/modprobe.d
+	printf '%s\n' \
+	# A zz- prefix sorts after v168-panel.conf, because modprobe uses the
+		'options panel_v168_nt35521 enable=1 dyndbg=+p' \
+		> $R/etc/modprobe.d/zz-v168-round41-trace.conf
+	chmod 644 $R/etc/modprobe.d/zz-v168-round41-trace.conf
+	echo "v168-watch: installed (cache +34/+35 MiB heartbeat)" > /dev/console
+}
+
+debian_agent() {
+	R=/newroot
+	mkdir -p $R/usr/local/sbin $R/etc/systemd/system/multi-user.target.wants \
+		$R/etc/systemd/system/timers.target.wants $R/mnt/userdata
+
+	# --- hardware watchdog: never let it be disarmed (Round 36) ----------
+	# /dev/watchdog is owned by systemd.  The watchdog core *disables* the
+	# SoC watchdog when the last user closes the device unless the "nowayout"
+	# flag is set - and systemd closes it during its own shutdown, i.e. right
+	# before the reboot hand-off.  That left the window between "systemd
+	# stopped everything" and "LK/Android early boot" completely unguarded,
+	# which is how the phone got stranded on 2026-10-10.
+	# First line of defence is compile time (CONFIG_WATCHDOG_NOWAYOUT=y); the
+	# kernel command line also carries mtk_wdt.nowayout=1.  This file makes
+	# systemd keep feeding the watchdog during runtime *and* across
+	# shutdown/reboot, so a hang anywhere in that path self-heals.
+	# mtk_wdt is a 31 s hardware timer (WDT_MAX_TIMEOUT = 31), so 30 s is the
+	# largest window the driver accepts; a larger value is simply refused and
+	# the previous timeout stays in force.
+	#
+	# Written with echo rather than a heredoc on purpose: the strings contain
+	# nothing that needs expansion, and $/` must stay literal.
+	mkdir -p $R/etc/systemd/system.conf.d
+	{
+		echo '# PORT(v168): keep the hardware watchdog armed across the reboot hand-off.'
+		echo '# Installed on every boot by the initramfs (/root/v168/init, debian_agent());'
+		echo '# edit it there, not in the installed copy.'
+		echo '# mtk_wdt is a 31 s timer (WDT_MAX_TIMEOUT), so 30 s is the largest'
+		echo '# window the driver accepts.'
+		echo '[Manager]'
+		echo 'RuntimeWatchdogSec=30s'
+		echo 'ShutdownWatchdogSec=30s'
+		echo 'RebootWatchdogSec=30s'
+	} > $R/etc/systemd/system.conf.d/v168-watchdog.conf
+	chmod 644 $R/etc/systemd/system.conf.d/v168-watchdog.conf
+
+	# --- session guard: keep "being in Linux" bounded (Round 37) ----------
+	# Failure modes seen in the field:
+	#   * a shutdown that never finishes because a unit will not stop
+	#     (2026-10-10: v168-weston.service's stop job never completed while PID1
+	#      stayed alive and kept feeding the watchdog -> the hardware watchdog
+	#      could never fire, and the phone sat there until it was power-cycled);
+	#   * an unattended / abandoned session that simply never ends.
+	# The guard therefore survives the unit-stop phase (DefaultDependencies=no
+	# => systemd does not add the implicit Conflicts=shutdown.target) and hard
+	# resets the SoC when either the session bound expires or the system has
+	# been "stopping" for too long.  It is SIGKILLed only in the final
+	# systemd-shutdown phase, where mtk_wdt (nowayout=1) takes over.
+	mkdir -p $R/usr/local/sbin
+	cat > $R/usr/local/sbin/v168-session-guard <<'GUARDSH'
+#!/bin/sh
+# v168-session-guard - make every "boot into Linux" bounded.
+#
+# Defence in depth:
+#   layer 1  this guard : session bound reached, or "stopping" for too long
+#   layer 2  mtk_wdt    : nowayout=1 + systemd feeds it, so it fires when the
+#                         pings stop (kernel dead / systemd-shutdown stuck)
+#   layer 3  panic=10   : a panicking oops reboots by itself after 10 s
+#
+# It must survive the unit-stop phase, hence DefaultDependencies=no in the unit
+# (which removes the implicit Conflicts=shutdown.target) and no ordering with
+# weston.  Escape hatch for a deliberately long session: touch /run/v168-stay
+set -u
+BOUND=${V168_SESSION_BOUND:-600}   # seconds of uptime before returning to Android
+STOP_LIMIT=45                      # seconds of "stopping" tolerated
+BOOT_LIMIT=${V168_BOOT_LIMIT:-180} # seconds a boot may stay unfinished (~15 s normally)
+LOG=/mnt/userdata/v168-guard.log
+
+log() {
+	printf '%s uptime=%s %s\n' "$(date -u +%H:%M:%S 2>/dev/null)" \
+		"$(cut -d. -f1 /proc/uptime 2>/dev/null)" "$*" >> $LOG 2>/dev/null
+	echo "v168-guard: $*" > /dev/console 2>/dev/null
+}
+
+reset() {
+	log "$1 -> hard reset (sync + sysrq-b)"
+	echo 1 > /proc/sys/kernel/sysrq 2>/dev/null
+	sync
+	echo s > /proc/sysrq-trigger 2>/dev/null
+	echo b > /proc/sysrq-trigger 2>/dev/null
+	sleep 30
+}
+
+stuck=0
+while :; do
+	up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+	if [ ! -e /run/v168-stay ] && [ "$up" -ge "$BOUND" ]; then
+		reset "session bound ${BOUND}s reached"
+	fi
+
+	state=$(systemctl is-system-running 2>/dev/null)
+	case "$state" in
+	stopping|maintenance)
+		stuck=$((stuck + 5))
+		if [ "$stuck" -ge "$STOP_LIMIT" ]; then
+			reset "system '$state' for ${stuck}s"
+		fi
+		;;
+	starting|initializing)
+		# 2026-10-10: a boot can wedge inside systemd-modules-load while the DRM
+		# bring-up races and never completes.  Nothing is "stopping" in that
+		# case, so bound the boot itself (a healthy boot finishes in ~15 s,
+		# hence a very generous 180 s).
+		if [ "$up" -ge "$BOOT_LIMIT" ]; then
+			reset "boot stuck in '$state' (uptime ${up}s >= ${BOOT_LIMIT}s)"
+		fi
+		stuck=0
+		;;
+	*)
+		stuck=0
+		;;
+	esac
+	sleep 5
+done
+GUARDSH
+	chmod 755 $R/usr/local/sbin/v168-session-guard
+	cat > $R/etc/systemd/system/v168-session-guard.service <<'GUARDU'
+[Unit]
+Description=V168 session guard (bounded session + shutdown deadman)
+# DefaultDependencies=no: we must keep running *during* shutdown, otherwise we
+# could never notice a shutdown that will not finish.  The hardware watchdog
+# covers the phase after this process is killed.
+DefaultDependencies=no
+# Start *before* systemd-modules-load: that is where the 2026-10-10 boot wedge
+# happened (the display bring-up never completed).  Deliberately NOT ordered
+# after sysinit.target - if a sysinit unit hangs, sysinit.target never
+# completes and this guard would never get to run.
+Before=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-session-guard
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=sysinit.target
+GUARDU
+	chmod 644 $R/etc/systemd/system/v168-session-guard.service
+	ln -sf /etc/systemd/system/v168-session-guard.service \
+		$R/etc/systemd/system/sysinit.target.wants/v168-session-guard.service
+
+	# --- weston: bound its stop time (Round 37) --------------------------
+	# The 2026-10-10 freeze was systemd waiting forever for weston's stop job.
+	# SIGKILL cannot fix a process stuck in D state, but a merely slow or
+	# SIGTERM-ignoring weston must not hold the shutdown open for the default
+	# 90 s either.
+	mkdir -p $R/etc/systemd/system/v168-weston.service.d
+	cat > $R/etc/systemd/system/v168-weston.service.d/v168-stop.conf <<'WSTOP'
+[Service]
+TimeoutStopSec=15
+WSTOP
+	chmod 644 $R/etc/systemd/system/v168-weston.service.d/v168-stop.conf
+
+	# --- crash trail (Debian side) ----------------------------------------
+	# Starts at sysinit.target, i.e. before logind, udev or weston can be
+	# blamed, and rewrites a self-describing snapshot every 2 s.  If the
+	# machine hangs (the systemd watchdog resets it ~30 s later) the snapshot
+	# still holds the last thing it was doing - including which unit was stuck
+	# in "activating".  Read it back from Android with:
+	#   adb shell su -c "cat /data/v168-trail-debian.txt"
+	#   adb shell su -c "cat /data/v168-trail-debian-prev.txt"  (previous boot)
+	mkdir -p $R/etc/systemd/system/sysinit.target.wants
+	cat > $R/usr/local/sbin/v168-trail <<'TRAILSH'
+#!/bin/sh
+# v168-trail: keep the last machine state where Android can read it.
+#
+# Channels:
+#   /mnt/userdata/v168-trail-debian.txt       this boot (Android: /data/...)
+#   /mnt/userdata/v168-trail-debian-prev.txt  previous boot, rotated at start
+#   cache partition +16 MiB                   raw log mirror (v168-klog)
+#
+# The snapshot deliberately records what is still *starting*: a hang in early
+# userspace shows up as a unit stuck in "activating" or a pending job.
+set -u
+
+TRAIL=""
+for d in /mnt/userdata /mnt/data; do
+	[ -d "$d" ] || continue
+	if touch "$d/.v168-trail-w" 2>/dev/null; then
+		rm -f "$d/.v168-trail-w" 2>/dev/null
+		TRAIL="$d/v168-trail-debian.txt"
+		break
+	fi
+done
+[ -n "$TRAIL" ] || { echo "v168-trail: no writable trail directory" > /dev/console; exit 0; }
+
+snap() {
+	{
+		echo "###V168-SNAP v1 src=debian phase=$1 uptime=$(cut -d' ' -f1 /proc/uptime) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null) boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+		echo "--- loadavg / memory ---"
+		cat /proc/loadavg 2>/dev/null
+		grep -E 'MemTotal|MemFree|MemAvailable' /proc/meminfo 2>/dev/null
+		echo "--- systemd jobs still pending ---"
+		systemctl list-jobs --no-legend --no-pager 2>/dev/null | head -20
+		echo "--- units activating ---"
+		systemctl list-units --state=activating --no-legend --no-pager 2>/dev/null | head -20
+		echo "--- journal tail ---"
+		journalctl -b -n 25 --no-pager 2>/dev/null
+		echo "--- dmesg tail ---"
+		dmesg 2>/dev/null | tail -c 48000
+		echo "###V168-SNAP-END###"
+	} > "$TRAIL.new" 2>/dev/null
+	mv "$TRAIL.new" "$TRAIL" 2>/dev/null
+	sync
+}
+
+# Keep the previous boot's final snapshot: after a hang that file holds the
+# state at the moment of the hang, this one gets overwritten immediately.
+[ -f "$TRAIL" ] && mv -f "$TRAIL" "${TRAIL%.txt}-prev.txt" 2>/dev/null
+snap "userspace_start"
+while :; do
+	sleep 2
+	snap "userspace"
+done
+TRAILSH
+	chmod 755 $R/usr/local/sbin/v168-trail
+
+	cat > $R/etc/systemd/system/v168-trail.service <<'TRAILU'
+[Unit]
+Description=V168 crash trail (last machine state before a hang)
+DefaultDependencies=no
+After=systemd-journald.socket
+Wants=systemd-journald.socket
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-trail
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target
+TRAILU
+	chmod 644 $R/etc/systemd/system/v168-trail.service
+	ln -sf /etc/systemd/system/v168-trail.service \
+		$R/etc/systemd/system/sysinit.target.wants/v168-trail.service
+
+	# The Android-readable copy of the previous kernel log: v168-klog keeps the
+	# append-only log and the cache mirror, but it starts at multi-user time.
+
+	# --- PMIC power key (MT6328) ------------------------------------------
+	# PORT(v168): load the key driver LATE, on purpose.
+	#
+	# Built into the kernel (=y) it hung the machine in early userspace on
+	# both earlier attempts (k71 home+reset enabled, k72 power only); those
+	# boots only came back because the systemd watchdog reset the phone.  As a
+	# module probed at userspace time the same configuration is completely
+	# clean (k74), verified end to end:
+	#   * input: mtk-pmic-keys as .../mt6328-keys/input/input2  -> /dev/input/event1
+	#   * mt-eint 206 counts 0 -> 2 for one short press
+	#   * "(pressed)/(released) key =116 using PMIC" in dmesg
+	#   * INT_CON0 = 0x0001, INT_MISC_CON = 0x0004 armed the PMIC,
+	#     INT_STATUS0 acked back to 0, TOP_RST_MISC untouched (0x1205)
+	# So the shippped configuration is module + late load, not built-in.
+	cat > $R/usr/local/sbin/v168-keys <<'KEYSH'
+#!/bin/sh
+# v168-keys: bring the MT6328 power key up - late, on purpose.
+#
+# The trail service (v168-trail) runs from sysinit, so this load happening
+# after graphical.target means /data/v168-trail-*.txt still has the state at
+# the moment of any hang, instead of a mystery.
+set -u
+M=/lib/modules/7.0.10/mtk-pmic-keys.ko
+[ -f "$M" ] || { echo "v168-keys: $M is missing, no power key" > /dev/console; exit 0; }
+if [ -e /sys/bus/platform/devices/mt6328-keys/driver ]; then
+	echo "v168-keys: driver already bound to mt6328-keys, nothing to do" > /dev/console
+	exit 0
+fi
+if lsmod 2>/dev/null | grep -q '^mtk_pmic_keys'; then
+	echo "v168-keys: module already loaded, nothing to do" > /dev/console
+	exit 0
+fi
+echo "v168-keys: insmod $M at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+insmod "$M"
+echo "v168-keys: insmod rc=$? at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+KEYSH
+	chmod 755 $R/usr/local/sbin/v168-keys
+
+	cat > $R/etc/systemd/system/v168-keys.service <<'KEYUNIT'
+[Unit]
+Description=V168 PMIC power key (late-load the MT6328 key driver)
+After=graphical.target v168-weston.service
+Wants=v168-weston.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-keys
+
+[Install]
+WantedBy=graphical.target
+KEYUNIT
+	chmod 644 $R/etc/systemd/system/v168-keys.service
+	mkdir -p $R/etc/systemd/system/graphical.target.wants
+	ln -sf /etc/systemd/system/v168-keys.service \
+		$R/etc/systemd/system/graphical.target.wants/v168-keys.service
+
+	# --- one-shot diagnostic: the same load, but at sysinit ----------------
+	# Only ever runs when the kernel command line asks for it (a dedicated
+	# test DTB - never the shipped one), and it loads the driver exactly the
+	# way a built-in probe would happen from userspace's point of view.  The
+	# crash trail is the safety net: a hang here leaves evidence instead of a
+	# mystery.
+	cat > $R/usr/local/sbin/v168-keys-test <<'KEYTEST'
+#!/bin/sh
+# v168-keys-test: reproduce the k71/k72 early-probe hang on purpose.
+set -u
+grep -q 'v168_keys_test=1' /proc/cmdline 2>/dev/null || exit 0
+M=/lib/modules/7.0.10/mtk-pmic-keys.ko
+[ -f "$M" ] || { echo "v168-keys-test: $M missing" > /dev/console; exit 0; }
+echo "v168-keys-test: EARLY load test at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+echo "file drivers/mfd/mt6397-irq.c +p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
+echo "v168-keys-test: insmod $M dyndbg=+p" > /dev/console
+insmod "$M" dyndbg=+p
+echo "v168-keys-test: insmod rc=$? at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+KEYTEST
+	chmod 755 $R/usr/local/sbin/v168-keys-test
+
+	cat > $R/etc/systemd/system/v168-keys-test.service <<'KEYTESTUNIT'
+[Unit]
+Description=V168 PMIC key early-load diagnostic (kernel command line gated)
+DefaultDependencies=no
+After=v168-trail.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-keys-test
+
+[Install]
+WantedBy=sysinit.target
+KEYTESTUNIT
+	chmod 644 $R/etc/systemd/system/v168-keys-test.service
+	ln -sf /etc/systemd/system/v168-keys-test.service \
+		$R/etc/systemd/system/sysinit.target.wants/v168-keys-test.service
+
+	# Keep the module where a freshly built rootfs can pick it up again, and
+	# install it if this rootfs has none (the shipped image carries a copy).
+	if [ -f /mnt/data/local/tmp/mtk-pmic-keys.ko ]; then
+		mkdir -p $R/lib/modules/$(uname -r)
+		cp /mnt/data/local/tmp/mtk-pmic-keys.ko $R/lib/modules/$(uname -r)/ 2>/dev/null
+	fi
+
+	# --- legacy MTK keypad (the volume keys) ------------------------------
+	# PORT(v168): the volume rocker is not a PMIC key.  It hangs off the legacy
+	# 16-bit KPD block at 0x10003000, which upstream never got a driver for
+	# (only the newer 32-bit mt6779-keypad exists, and it decodes this block
+	# wrongly), so v168 carries drivers/input/keyboard/mtk-kpd-mt6735.c.
+	#
+	# Discovered on hardware, not assumed:
+	#   * one press reports the pressed position *plus* the same column of the
+	#     other rows (exactly why the vendor table has 72 entries and only two
+	#     non-zero ones - the phantom positions must be 0 so they are dropped);
+	#   * hw index 0 (r0c0) is the *lower* volume switch (KEY_VOLUMEDOWN) and
+	#     hw index 1 (r0c1) is the left-hand side key - the vendor table's
+	#     0x72/0x58 slots - while the *upper* volume switch is not in the keypad
+	#     matrix at all: it is the MT6328 FCHRKEY input (see the PMIC keys
+	#     section above, which remaps that child to KEY_VOLUMEUP);
+	#   * /sys/kernel/debug/mtk-kpd-mt6735/{state,map,unmapped_*} shows all of
+	#     this live, which is how a key that no table mentions is found.
+	if [ -f /mnt/data/local/tmp/mtk-kpd-mt6735.ko ]; then
+		mkdir -p $R/lib/modules/$(uname -r)
+		cp /mnt/data/local/tmp/mtk-kpd-mt6735.ko $R/lib/modules/$(uname -r)/ 2>/dev/null
+	fi
+	cat > $R/usr/local/sbin/v168-kpd <<'KPD'
+#!/bin/sh
+# v168-kpd: load the legacy keypad driver (volume keys), late like the PMIC
+# key driver so that the crash trail always has the state leading up to a hang.
+set -u
+M=/lib/modules/7.0.10/mtk-kpd-mt6735.ko
+[ -f "$M" ] || { echo "v168-kpd: $M is missing, no volume keys" > /dev/console; exit 0; }
+if [ -e /sys/bus/platform/devices/10003000.keypad/driver ]; then
+	echo "v168-kpd: driver already bound" > /dev/console
+	exit 0
+fi
+if lsmod 2>/dev/null | grep -q '^mtk_kpd_mt6735'; then
+	echo "v168-kpd: module already loaded" > /dev/console
+	exit 0
+fi
+echo "v168-kpd: insmod $M at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+insmod "$M"
+echo "v168-kpd: insmod rc=$? at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
+KPD
+	chmod 755 $R/usr/local/sbin/v168-kpd
+
+	cat > $R/etc/systemd/system/v168-kpd.service <<'KPDU'
+[Unit]
+Description=V168 volume keys (legacy MTK KPD driver)
+After=v168-keys.service graphical.target
+Wants=v168-keys.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-kpd
+
+[Install]
+WantedBy=graphical.target
+KPDU
+	chmod 644 $R/etc/systemd/system/v168-kpd.service
+	ln -sf /etc/systemd/system/v168-kpd.service \
+		$R/etc/systemd/system/graphical.target.wants/v168-kpd.service
+
+	# --- module refresh ---------------------------------------------------
+	# PORT(v168) ROUND 34: keep the rootfs modules in step with whatever we
+	# push through Android into /mnt/data/local/tmp.  Without this a rebuilt
+	# .ko (battery, charger, panel, touch, ...) would be shadowed by the copy
+	# baked into the image, which quietly wastes a boot cycle every time.
+	for ko in /mnt/data/local/tmp/*.ko; do
+		[ -f "$ko" ] || continue
+		mkdir -p $R/lib/modules/$(uname -r)
+		if cp -f "$ko" $R/lib/modules/$(uname -r)/ 2>/dev/null; then
+			echo "v168-modules: refreshed $(basename "$ko")" > /dev/console
+		fi
+	done
+
+	# --- keys -> actions daemon -------------------------------------------
+	# PORT(v168) ROUND 33: the drivers deliver the events, but a plain Debian
+	# image has nothing that consumes EV_KEY, so the keys appeared dead.  The
+	# daemon maps the rocker to the panel backlight (there is no audio stack
+	# ported yet) and the left-hand side key to an optional hook.  It is also
+	# the oracle for the direction question: watching the screen get brighter
+	# or darker is what settled which switch Linux calls KEY_VOLUMEUP.
+	#
+	# Source: userspace/keys/v168-keyd.c, built static for aarch64 and carried
+	# in the initramfs so that the image stays self-contained.
+	KDSRC=""
+	if [ -x /usr/local/bin/v168-keyd ]; then
+		KDSRC=/usr/local/bin/v168-keyd
+	elif [ -x /mnt/data/local/tmp/v168-keyd ]; then
+		KDSRC=/mnt/data/local/tmp/v168-keyd
+	fi
+	if [ -n "$KDSRC" ]; then
+		mkdir -p $R/usr/local/bin
+		cp -f $KDSRC $R/usr/local/bin/v168-keyd
+		chmod 755 $R/usr/local/bin/v168-keyd
+		echo "v168-keyd: installed from $KDSRC" > /dev/console
+	else
+		echo "v168-keyd: no binary found (the keys stay inert)" > /dev/console
+	fi
+
+	cat > $R/etc/systemd/system/v168-keyd.service <<'KDUNIT'
+[Unit]
+Description=V168 keys -> event logging + action hooks
+After=v168-kpd.service v168-keys.service graphical.target
+Wants=v168-kpd.service v168-keys.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/v168-keyd
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical.target
+KDUNIT
+	chmod 644 $R/etc/systemd/system/v168-keyd.service
+	ln -sf /etc/systemd/system/v168-keyd.service \
+		$R/etc/systemd/system/graphical.target.wants/v168-keyd.service
+
+
+
+	# (The old RNDIS "v168-usb" service is gone: a leftover copy in the image
+	#  kept the unit in "start running" forever because `busybox udhcpd &`
+	#  inherited stdout. Remove every trace from the image.)
+	rm -f $R/etc/systemd/system/v168-usb.service \
+		$R/etc/systemd/system/multi-user.target.wants/v168-usb.service \
+		$R/usr/local/sbin/v168-usb $R/etc/v168-udhcpd.conf
+	# The per-boot bootstrap this init used to install (v168-agent + the
+	# /mnt/userdata/local/tmp/v168-cmd.sh command channel) is retired: it cost
+	# ~23 s of the ~40 s userspace boot and only existed to run a script inside
+	# Debian without USB or network.  SSH over usb0 replaced it, so remove every
+	# trace - an older rootfs still carries the unit and its wants symlink.
+	rm -f $R/etc/systemd/system/v168-agent.service 		$R/etc/systemd/system/multi-user.target.wants/v168-agent.service 		$R/root/v168-disabled/v168-agent.service 		$R/usr/local/sbin/v168-agent
+
+	# Keep the previous Debian boot's adbd trace where Android can read it:
+	# it is the only record of what adbd's service layer complained about.
+	cp $R/var/log/v168-adbd.log /mnt/data/local/tmp/v168-adbd-prev-boot.log 2>/dev/null
+	# adbd's "shell" service execs /system/bin/sh; give it one.
+	mkdir -p $R/system/bin
+	ln -sf /bin/sh $R/system/bin/sh
+	mkdir -p $R/etc/ssh/sshd_config.d
+	cat > $R/etc/ssh/sshd_config.d/v168.conf <<'SSHD'
+PermitRootLogin yes
+PasswordAuthentication yes
+SSHD
+
+	# Second, independent way in: the ACM function exposes /dev/ttyGS0 and
+	# this drop-in turns it into a passwordless root shell, so the USB link
+	# stays debuggable even while adb is not cooperating.
+	mkdir -p $R/etc/systemd/system/serial-getty@ttyGS0.service.d \
+		$R/etc/systemd/system/getty.target.wants
+	cat > $R/etc/systemd/system/serial-getty@ttyGS0.service.d/autologin.conf <<'GS0'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin root --keep-baud 115200,57600,38400,9600 %I $TERM
+GS0
+	ln -sf /lib/systemd/system/serial-getty@.service \
+		$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service
+
+	# --- adb over USB (FunctionFS) ----------------------------------------
+	# gc and adbd are pushed by Android into /data/local/tmp; install them
+	# and start the gadget from a service, so the host's `adb devices` lists
+	# Debian without anyone having to touch the phone.
+	# Source of the binaries: a copy bundled inside this initramfs wins, so a
+	# rebuilt adbd can be tested without touching the phone's Android side.
+	# adbd and gc come from Android's /data/local/tmp so a rebuilt binary can
+	# be tested without touching the boot image.  The copies inside the
+	# initramfs are only a fallback and must NOT win: the older adbd kept
+	# there re-announced on every USB enumeration, which kept the write path
+	# busy and starved the host's OPEN - the symptom was
+	# `adb shell` -> "error: closed" while `adb devices` looked fine.
+	ADBD_SRC=/mnt/data/local/tmp/adbd
+	GC_SRC=/mnt/data/local/tmp/gc
+	# R182: the distro (android-tools 34.x) adbd is the one that works with
+	# the modern host's 24-byte-header + payload framing; keep the old
+	# android-tools 4.x binary only as the last resort.
+	[ -f "$ADBD_SRC" ] || ADBD_SRC=/opt/adbd-debian34
+	[ -f "$ADBD_SRC" ] || ADBD_SRC=/opt/adbd-fallback
+	[ -f "$GC_SRC" ] || GC_SRC=/opt/gc-fallback
+	if [ -f $GC_SRC ] && [ -f $ADBD_SRC ]; then
+		mkdir -p $R/usr/local/sbin $R/usr/local/bin
+		cp $GC_SRC $R/usr/local/sbin/gc
+		cp $ADBD_SRC $R/usr/local/bin/adbd
+		chmod 755 $R/usr/local/sbin/gc $R/usr/local/bin/adbd
+		# The 410 project's adbd (the one the user's other device runs
+		# successfully with the same host adb) needs the old libcrypto.
+		if [ -f /opt/libcrypto.so.1.1 ]; then
+			mkdir -p $R/usr/lib/aarch64-linux-gnu
+			cp /opt/libcrypto.so.1.1 $R/usr/lib/aarch64-linux-gnu/
+			chmod 644 $R/usr/lib/aarch64-linux-gnu/libcrypto.so.1.1
+		fi
+
+		cat > $R/usr/local/sbin/v168-adb <<'ADBS'
+#!/bin/sh
+# FunctionFS adb bring-up.  The order below is forced by this kernel:
+#   * "functionfs" is registered lazily in _ffs_alloc_dev(), i.e. only after a
+#     configfs function instance exists -> create the function FIRST; mounting
+#     before that fails with "unknown filesystem type 'functionfs'".
+#   * adbd must own ep0 and have written the descriptors before the gadget is
+#     bound to the UDC;
+#   * `gc -a` only creates + links the function, `gc -e` writes the UDC file.
+# Every step lands in a report file next to Android's /data/local/tmp.
+RPT=/var/log/v168-adbd.log
+mkdir -p /mnt/userdata/local/tmp 2>/dev/null
+grep -q ' /mnt/userdata ' /proc/mounts 2>/dev/null || \
+	mount -t ext4 /dev/mmcblk0p21 /mnt/userdata 2>/dev/null
+RPT2=/mnt/userdata/local/tmp/v168-adb-report.txt
+# A restart (e.g. from the cable-pull watchdog) must not tear down anything
+# the kernel still has work queued for: drop adbd, then let gc clean the
+# gadget.  Never `umount /dev/usb-ffs/adb` here - the kernel panics in
+# ffs_fs_kill_sb -> cancel_work_sync when functionfs is unmounted while the
+# ffs function is bound (the 410 project only ever does gc -c + restart).
+if [ -d /sys/kernel/config/usb_gadget/g1 ]; then
+	pkill adbd 2>/dev/null
+	sleep 1
+	/usr/local/sbin/gc -c >> $RPT 2>&1
+fi
+: > $RPT
+say() {
+	echo "$*" >> $RPT
+	echo "$*" > /dev/console 2>/dev/null
+}
+copy_report() {
+	cp $RPT $RPT2 2>/dev/null
+	chmod 666 $RPT2 2>/dev/null
+	sync
+}
+say "=== v168-adb start $(date -u 2>/dev/null) ==="
+say "udc list: [$(ls /sys/class/udc 2>&1)]"
+for f in /sys/class/udc/*/state; do
+	[ -e "$f" ] && say "$f: $(cat $f 2>&1)"
+done
+dmesg 2>/dev/null | grep -iE 'musb|udc|gadget|usb|phy' | tail -n 40 >> $RPT
+say "-- step 0: clean any previous gadget --"
+[ -d /sys/kernel/config/usb_gadget/g1 ] && /usr/local/sbin/gc -c >> $RPT 2>&1
+say "gc -c (clean) done"
+say "-- step 1: gc -a ffs (creates the function, registers the ffs fs type) --"
+/usr/local/sbin/gc -a ffs >> $RPT 2>&1
+say "gc -a ffs rc=$?"
+say "-- step 2: mount functionfs --"
+mkdir -p /dev/usb-ffs/adb
+i=1
+while [ $i -le 5 ]; do
+	if mount -t functionfs adb /dev/usb-ffs/adb >> $RPT 2>&1; then
+		say "functionfs mounted on /dev/usb-ffs/adb (try $i)"
+		break
+	fi
+	say "mount try $i failed"
+	sleep 1
+	i=$((i + 1))
+done
+[ -c /dev/usb-ffs/adb/ep0 ] && say "ep0 present" || say "WARN: no ep0"
+say "-- step 3: start adbd (owns ep0, writes the descriptors) --"
+# The 410 project's adbd is started with -D there; match that usage.
+/usr/local/bin/adbd -D >> $RPT 2>&1 &
+APID=$!
+i=1
+while [ $i -le 10 ]; do
+	[ -c /dev/usb-ffs/adb/ep1 ] && break
+	sleep 1
+	i=$((i + 1))
+done
+say "after ${i}s ep dir: $(ls /dev/usb-ffs/adb 2>&1 | tr '\n' ' ')"
+kill -0 $APID 2>/dev/null && say "adbd running (pid $APID)" || say "WARN: adbd exited"
+say "-- step 4: gc -a acm (second channel: serial console on /dev/ttyGS0) --"
+/usr/local/sbin/gc -a acm >> $RPT 2>&1
+say "gc -a acm rc=$?"
+say "-- step 5: gc -e (bind the gadget to the UDC) --"
+i=1
+while [ $i -le 3 ]; do
+	/usr/local/sbin/gc -e >> $RPT 2>&1
+	rc=$?
+	say "gc -e try $i rc=$rc"
+	[ $rc -eq 0 ] && break
+	sleep 2
+	i=$((i + 1))
+done
+sleep 3
+say "-- resulting state --"
+say "g1/UDC: [$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>&1)]"
+say "udc state: [$(cat /sys/class/udc/*/state 2>&1)]"
+say "udc speed: [$(cat /sys/class/udc/*/current_speed 2>&1)]"
+say "g1 functions: $(ls /sys/kernel/config/usb_gadget/g1/functions 2>&1)"
+say "ttyGS: [$(ls /dev/ttyGS* 2>&1 | tr '\n' ' ')]"
+say "adbd alive: $(kill -0 $APID 2>/dev/null && echo yes || echo no)"
+say "-- dmesg tail --"
+dmesg 2>/dev/null | tail -n 25 >> $RPT
+/usr/local/sbin/gc -l >> $RPT 2>&1
+copy_report
+# While the USB link is being brought up, come back to Android on our own so
+# the report file can be read without anyone touching the phone.
+say "=== report at $RPT2 (no auto reboot; this script is disabled) ==="
+# The old (sleep 300; reboot -f) is gone: it turned a live debug session back
+# into Android behind our back.  Reboot manually when you want to leave.
+wait $APID
+ADBS
+		chmod 755 $R/usr/local/sbin/v168-adb
+
+		cat > $R/etc/systemd/system/v168-adb.service <<'ADBU'
+[Unit]
+Description=V168 adb over USB (FunctionFS)
+After=local-fs.target
+
+[Service]
+Type=simple
+RemainAfterExit=yes
+Restart=on-failure
+ExecStart=/usr/local/sbin/v168-adb
+
+[Install]
+WantedBy=multi-user.target
+ADBU
+	# The USB bring-up must NOT depend on the one-shot command file:
+	# /mnt/data/local/tmp/v168-cmd.sh is renamed to .done the first time it runs,
+	# so a later boot used to come up with no USB at all - that is exactly what
+	# happened with k26 (the phone ran fine, the gadget was simply never built).
+	# Install the live scripts here and enable them, so every boot builds the
+	# gadget by itself, with or without a command file.
+	# The old v168-adb / v168-usb-watch pair stays disabled: two bring-ups at once
+	# is what kills adbd (the second copy finds tcp:5037 taken, exits before
+	# writing the functionfs descriptors, and the UDC bind then fails).
+	rm -f $R/etc/systemd/system/multi-user.target.wants/v168-adb.service 		$R/etc/systemd/system/multi-user.target.wants/v168-usb-watch.service
+	mkdir -p $R/usr/local/sbin $R/etc/systemd/system/multi-user.target.wants
+	for f in v168-adb2 v168-usb-watch2 v168-console v168-usb-role-agent.sh; do
+		src=/mnt/data/local/tmp/$f
+		[ -f "$src" ] || src=/opt/$f
+		if [ -f "$src" ]; then
+			cp "$src" $R/usr/local/sbin/$f
+			chmod 755 $R/usr/local/sbin/$f
+		fi
+		src=/mnt/data/local/tmp/$f.service
+		[ -f "$src" ] || src=/opt/$f.service
+		if [ -f "$src" ]; then
+			cp "$src" $R/etc/systemd/system/$f.service
+			chmod 644 $R/etc/systemd/system/$f.service
+			ln -sf /etc/systemd/system/$f.service 				$R/etc/systemd/system/multi-user.target.wants/$f.service
+		fi
+	done
+
+		# --- cable-pull recovery (410 的 extcon+udev 思路，这里轮询 UDC 状态) ---
+		# 老 adbd 只在启动时报一次 banner，而主机侧只有当 server 活着且刚打开
+		# 设备时才收得到。拔线是"主机真的走了"的唯一可靠信号：这时候重启
+		# gadget，下一个插入就会有一份会重新报名的全新 adbd。
+		cat > $R/usr/local/sbin/v168-usb-watch <<'WATCH'
+#!/bin/sh
+last=""
+while :; do
+	st=$(cat /sys/class/udc/*/state 2>/dev/null | head -1)
+	if [ -n "$st" ] && [ "$st" = "not attached" ] && [ "$last" != "not attached" ]; then
+		echo "v168-usb-watch: cable pulled -> re-init gadget" > /dev/console 2>/dev/null
+		sleep 2
+		systemctl restart v168-adb.service
+	fi
+	last="$st"
+	sleep 2
+done
+WATCH
+		chmod 755 $R/usr/local/sbin/v168-usb-watch
+
+		cat > $R/etc/systemd/system/v168-usb-watch.service <<'WUS'
+[Unit]
+Description=V168 USB gadget watchdog (re-init after cable pull)
+After=v168-adb.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-usb-watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+WUS
+	fi
+
+	# NO auto-reboot timer any more.  It used to reboot the phone 20 min into
+	# a debugging session, which threw away the running Linux for no reason.
+	# A boot that *fails* to reach Debian still returns to Android by itself
+	# through AUTO_REBOOT=40 (initramfs-only, see the bottom of this script):
+	# that is the safety net worth keeping.
+	rm -f $R/etc/systemd/system/v168-reboot.timer \
+		$R/etc/systemd/system/v168-reboot.service \
+		$R/etc/systemd/system/timers.target.wants/v168-reboot.timer
+
+	# No fstab entry for userdata: systemd must not sit waiting for the
+	# device unit it never manages to activate on this kernel.
+	if [ -f $R/etc/fstab ]; then
+		grep -v 'mnt/userdata' $R/etc/fstab > $R/etc/fstab.new 2>/dev/null
+		mv $R/etc/fstab.new $R/etc/fstab
+	fi
+
+	# Likewise a getty on tty0 can never start (there is no dev-tty0.device)
+	rm -f $R/etc/systemd/system/serial-getty@tty0.service.d/override.conf 2>/dev/null
+	rmdir $R/etc/systemd/system/serial-getty@tty0.service.d 2>/dev/null
+	find $R/etc/systemd/system -name 'serial-getty@tty0.service' -delete 2>/dev/null
+	# systemd-getty-generator re-creates this unit from the kernel's active
+	# console list (console=tty0) on every boot, so deleting it is not enough:
+	# mask it, otherwise every boot waits 90 s for the never appearing
+	# dev-tty0.device.
+	ln -sf /dev/null $R/etc/systemd/system/serial-getty@tty0.service
+	ln -sf /dev/null $R/etc/systemd/system/getty@tty0.service
+	# the command file Debian should run this boot (rebuilt with the image)
+	mkdir -p /mnt/data/local/tmp 2>/dev/null
+	# Never clobber the command file Android leaves behind with adb push:
+	# that is how commands are sent without rebuilding this image.
+	if [ ! -f /mnt/data/local/tmp/v168-cmd.sh ]; then
+		cat > /mnt/data/local/tmp/v168-cmd.sh <<'CMD'
+id
+uname -a
+echo "cpu count: $(grep -c processor /proc/cpuinfo)"
+free -m
+df -h /
+cat /proc/partitions
+echo HELLO-FROM-DEBIAN
+date -u
+CMD
+	fi
+	chmod 666 /mnt/data/local/tmp/v168-cmd.sh 2>/dev/null
+
+	# The kernel takes its clock from the RTC, which on this handset is
+	# nonsense; use the mtime of a file Android wrote instead, otherwise
+	# apt/TLS will fail on certificate dates.
+	STAMP=""
+	for f in /mnt/data/local/tmp/v168-cmd.sh /mnt/data/local/tmp/v168-rootfs.img; do
+		[ -f "$f" ] || continue
+		STAMP=$(date -r "$f" '+%Y-%m-%d %H:%M:%S' 2>/dev/null)
+		[ -n "$STAMP" ] && break
+	done
+	if [ -n "$STAMP" ] && date -s "$STAMP" 2>/dev/null; then
+		echo ">>> clock set to $STAMP"
+	fi
+
+	# pick up what the previous Debian boot left for us
+	if [ -f /mnt/data/local/tmp/v168-result.txt ]; then
+		echo "###DEBIAN-PREVIOUS-CMD-RESULT###" >> /tmp/debian-boot.log
+		cat /mnt/data/local/tmp/v168-result.txt >> /tmp/debian-boot.log 2>/dev/null
+	fi
+}
+
+# Kernel-side USB facts, into a file Android can read afterwards: the console
+# and the /cache copy are too easy to lose.
+usb_diag() {
+	O=/mnt/data/local/tmp/v168-usb-diag.txt
+	{
+		echo "=== initramfs usb diag ==="
+		echo "--- /sys/class/udc ---"
+		ls -l /sys/class/udc 2>&1
+		for f in /sys/class/udc/*/state; do
+			[ -e "$f" ] && echo "$f: $(cat $f 2>&1)"
+		done
+		echo "--- platform devices (usb|phy|musb) ---"
+		ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'usb|phy|musb'
+		echo "--- platform drivers (usb|phy|musb) ---"
+		ls /sys/bus/platform/drivers 2>/dev/null | grep -iE 'usb|phy|musb'
+		echo "--- dmesg (usb|musb|phy|udc|gadget|extcon|role) ---"
+		dmesg 2>/dev/null | grep -iE 'musb|udc|gadget|usb|phy|extcon'
+		echo "--- configfs ---"
+		ls /sys/kernel/config 2>&1
+		echo "--- end ---"
+	} > $O 2>&1
+	chmod 666 $O 2>/dev/null
+	sync
+}
+
+if [ "$DEBIAN_MOUNTED" = "1" ] && [ -x /newroot/sbin/init ]; then
+	echo ">>> switching root to debian"
+	debian_agent
+	debian_watch
+	usb_diag
+	dump_log
+	mount -t proc proc /newroot/proc 2>/dev/null
+	mount -t sysfs sysfs /newroot/sys 2>/dev/null
+	mount -t devtmpfs devtmpfs /newroot/dev 2>/dev/null
+	mount -t devpts devpts /newroot/dev/pts 2>/dev/null
+	load_disp_debug
+	trail_snap "pre-switch_root"
+	# PORT(v168) TEMPORARY - remove when the port is finished.
+	# Watchdog keeping + FAST_BOOT arming exist only so a hang during
+	# bring-up comes back to fastboot instead of stranding the phone in
+	# the charging UI.  Shipping logic must reboot/shutdown normally.
+	# R162: arm the PMIC RTC FAST_BOOT bit before handing over, so a
+	# watchdog reset comes back in fastboot instead of the MTK charging UI.
+	# v168-fastboot-arm: /root/v168_fastboot.ko sets RTC_PDN1 bit13 and logs
+	# "SET FAST_BOOT"; LK consumes the bit on the next boot.
+	if [ -f /newroot/root/v168_fastboot.ko ]; then
+		insmod /newroot/root/v168_fastboot.ko 2>&1 | tee -a $LOG
+		dmesg | grep v168_fastboot | tail -2 | tee -a $LOG
+	fi
+	exec switch_root /newroot /sbin/init
+fi
+
+# ---------------------------------------------------------------------------
+# Otherwise hand over to a real rootfs when one exists on a partition.
+# ---------------------------------------------------------------------------
+for p in /dev/mmcblk0p19 /dev/mmcblk0p21 /dev/mmcblk1p1 /dev/mmcblk1p2; do
+	[ -b "$p" ] || continue
+	umount /newroot 2>/dev/null
+	if mount -t ext4 -o ro "$p" /newroot 2>/dev/null; then
+		if [ -x /newroot/sbin/init ]; then
+			echo ">>> rootfs found on $p - switching root"
+			load_disp_debug
+			dump_log
+			mount -o remount,rw /newroot 2>/dev/null
+			mount -t proc proc /newroot/proc 2>/dev/null
+			mount -t sysfs sysfs /newroot/sys 2>/dev/null
+			mount -t devtmpfs devtmpfs /newroot/dev 2>/dev/null
+			trail_snap "pre-switch_root"
+	exec switch_root /newroot /sbin/init
+		fi
+		echo ">>> $p has no /sbin/init, ignoring"
+		umount /newroot
+	fi
+done
+
+echo ""
+echo "===== V168: KERNEL REACHED USERSPACE (initramfs) ====="
+echo "--- last 34 kernel messages ---"
+dmesg 2>/dev/null | tail -n 34
+echo "--- kernel errors/warnings ---"
+dmesg 2>/dev/null | grep -iE "error|fail|panic|BUG|Oops|denied|timeout|unable|warning|unsupported|refused|defer|no such|cannot" | tail -n 16
+echo "--- system summary ---"
+echo "age      : $(cut -d. -f1 /proc/uptime)s"
+echo "arch     : $(uname -m)   kernel $(uname -r)"
+echo "cmdline  : $(cat /proc/cmdline)"
+echo "model    : $(cat /proc/device-tree/model 2>/dev/null)"
+echo "cpu      : $(grep -c processor /proc/cpuinfo) online=$(cat /sys/devices/system/cpu/online 2>/dev/null)"
+grep -E "MemTotal|MemAvailable" /proc/meminfo
+echo "partitions"; cat /proc/partitions
+echo "mmc hosts"; for h in /sys/class/mmc_host/mmc*; do echo "  $(basename $h) $(cat $h/device/name 2>/dev/null)"; done
+echo "fb       : $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null) stride=$(cat /sys/class/graphics/fb0/stride 2>/dev/null)"
+echo "udc      : $(ls /sys/class/udc 2>/dev/null)"
+echo "=== V168 END OF BOOT LOG ==="
+dump_log
+
+if [ "$AUTO_REBOOT" = "0" ]; then
+	echo ">>> AUTO_REBOOT=0: staying here forever (power cycle to leave)"
+	exec /bin/sh
+fi
+
+echo ">>> staying in initramfs; log re-dump + reboot in ${AUTO_REBOOT}s"
+( sleep "$AUTO_REBOOT"; echo ">>> auto reboot now"; sync; reboot -f ) &
+
+exec /bin/sh

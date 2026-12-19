@@ -1,0 +1,55 @@
+#!/bin/sh
+# v168-adb-health (R182): keep the adb function alive across host-side USB
+# re-enumerations.
+#
+# Why: AOSP adbd 34.x gives up when the host re-enumerates while the gadget is
+# still bound.  The worker read fails with "transport endpoint shutdown", the
+# UsbFfs monitor thread exits, and adbd never re-creates the transport, so the
+# host keeps showing `offline` until someone re-runs the bring-up.
+#
+# Recovery is exactly the sanctioned one (same thing v168-adb2 does):
+#   kill adbd -> gc -c (release the ffs function) -> gc -a ffs -> mount
+#   functionfs -> adbd -> gc -a acm/rndis -> gc -e
+# i.e. no hand-written configfs/ffs and no new mechanism; `systemctl restart
+# v168-adb2` is the only action this script takes.
+#
+# Triggers (all required):
+#   * /run/v168-usb-hold absent (a human owns the gadget),
+#   * UDC state == configured (host has us configured; host mode is not ours),
+#   * adbd is missing, or the last state line in its log is a dead transport,
+#   * the last recovery attempt was more than RATE seconds ago.
+LOG=/var/log/v168-adb-health.log
+ADBLOG=/var/log/v168-adb2.log
+STAMP=/run/v168-adb-health.last
+RATE=45
+
+say() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
+
+[ -e /run/v168-usb-hold ] && exit 0
+
+udc=$(cat /sys/class/udc/*/state 2>/dev/null | head -1)
+[ "$udc" = "configured" ] || exit 0
+
+dead=""
+if ! pidof adbd >/dev/null 2>&1; then
+	dead="no adbd process"
+else
+	last=$(tail -n 400 "$ADBLOG" 2>/dev/null |
+		grep -E 'USB event: FUNCTIONFS_ENABLE|UsbFfsConnection being destroyed|UsbFfs: offline' |
+		tail -n 1)
+	case "$last" in
+	*"FUNCTIONFS_ENABLE"*) dead="" ;;
+	*) dead="last adbd usb state: ${last##*adbd    : }" ;;
+	esac
+fi
+[ -z "$dead" ] && exit 0
+
+now=$(date +%s)
+prev=$(cat "$STAMP" 2>/dev/null)
+[ -n "$prev" ] || prev=0
+[ $((now - prev)) -lt $RATE ] && exit 0
+echo "$now" > "$STAMP"
+
+say "adb transport dead ($dead) -> restart v168-adb2 (sanctioned gc -c rebuild)"
+systemctl restart v168-adb2.service >> "$LOG" 2>&1
+say "restart rc=$? unit=$(systemctl is-active v168-adb2.service) udc=$(cat /sys/class/udc/*/state 2>/dev/null | head -1)"

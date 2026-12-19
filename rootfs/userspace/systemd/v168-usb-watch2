@@ -1,0 +1,23 @@
+#!/bin/sh
+# Cable-pull watchdog.
+#
+# The previous version initialised `last` to the empty string, so the very
+# first sample ("not attached", which is the *normal* state before gc -e) was
+# reported as a cable pull.  It therefore restarted the bring-up once at every
+# boot, and that second run left a stale functionfs mount behind and the device
+# went permanently deaf on USB.  Only a real transition
+# attached/configured -> "not attached" counts now.
+last=$(cat /sys/class/udc/*/state 2>/dev/null | head -1)
+sleep 8
+while :; do
+	st=$(cat /sys/class/udc/*/state 2>/dev/null | head -1)
+	if [ -n "$st" ] && [ "$st" = "not attached" ] && \
+	   [ -n "$last" ] && [ "$last" != "not attached" ]; then
+		echo "v168-usb-watch2: cable pulled (was $last) -> re-init gadget" \
+			> /dev/console 2>/dev/null
+		sleep 2
+		systemctl restart v168-adb2.service
+	fi
+	last="$st"
+	sleep 2
+done

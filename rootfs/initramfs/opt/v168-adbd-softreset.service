@@ -1,0 +1,9 @@
+[Unit]
+Description=V168 adb soft reset (re-enumerate adb without unmounting functionfs)
+After=v168-adb2.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/usr/local/sbin/v168-adbd-softreset
+TimeoutStartSec=60

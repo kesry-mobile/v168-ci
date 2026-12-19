@@ -1,0 +1,27 @@
+# PORT(v168): Weston on the nt35521 panel (DSI-1, 720x1280@59.1).
+#
+# The panel is the only output and goodix_ts is the only input, so the DRM
+# backend comes up on its own once both drivers are loaded; libseat/seatd
+# hands weston the card0 fd (that is why seatd shows up as the DRM client in
+# debugfs).  tty2 is used so that getty@tty1 stays available as a console for
+# recovery: "chvt 1" over ssh brings it back.
+[Unit]
+Description=Weston compositor on the V168 panel
+After=systemd-user-sessions.service seatd.service
+Wants=seatd.service
+Conflicts=getty@tty2.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/weston
+ExecStartPre=/bin/mkdir -p /run/weston
+ExecStartPre=/bin/chmod 700 /run/weston
+ExecStart=/usr/bin/weston --backend=drm --drm-device=card0 --idle-time=0
+StandardInput=tty
+TTYPath=/dev/tty2
+TTYReset=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target

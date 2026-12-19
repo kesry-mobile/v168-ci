@@ -1,0 +1,16 @@
+[Unit]
+Description=V168 USB role agent (OTG host <-> gadget handover via gc)
+Documentation=file:///usr/local/sbin/v168-usb-role-agent.sh
+After=multi-user.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-usb-role-agent.sh
+Restart=always
+RestartSec=2
+# the agent shells out to systemctl(1) to coordinate with v168-usb-watch2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

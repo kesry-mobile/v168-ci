@@ -1,0 +1,18 @@
+[Unit]
+Description=V168 battery guard (hand the phone back to Android before the pack dies)
+Documentation=file:/root/v168-linux-port/docs/08-*.md
+After=local-fs.target
+Before=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-battguard
+Restart=always
+RestartSec=10
+# The guard is tiny and must never be the thing that gets throttled.
+Nice=-5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+
+[Install]
+WantedBy=multi-user.target

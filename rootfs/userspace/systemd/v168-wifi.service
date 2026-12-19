@@ -1,0 +1,14 @@
+[Unit]
+Description=V168 MT6625 WiFi bring-up (modules + wmt-up + wpa_supplicant + DHCP)
+After=v168-agent.service
+Wants=network.target
+Before=v168-wmt-launcher.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=240
+ExecStart=/usr/local/bin/v168-wifi-up
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

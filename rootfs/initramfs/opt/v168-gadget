@@ -1,0 +1,261 @@
+#!/bin/sh
+# v168-gadget (R183) -- the ONLY userspace owner of the USB device-mode stack.
+#
+# Layers and owners (see docs/35):
+#   kernel : usb-conn-gpio reads ID/VBUS -> usb_role_switch + ncp1854_otg boost;
+#            musb/mediatek.c flips host/device; ncp1854.c owns charging.
+#   this   : configfs gadget g1 (via gc only), functionfs mount, adbd, usb0.
+#   manager: v168-usb-manager decides when to start/stop/heal this unit.
+#
+# Usage: v168-gadget up|down|status
+#
+# Rules that must not change:
+#   * never hand-write configfs / ffs / adbd; everything goes through gc(1).
+#   * NEVER umount /dev/usb-ffs/adb while this boot already used it: umount hits
+#     ffs_fs_kill_sb -> cancel_work_sync(&ffs->reset_work) whose work->func can
+#     already be NULL, which this kernel reports as
+#     "WARNING: kernel/workqueue.c:4302" and then spins -> hardware watchdog ->
+#     reset -> (RTC FAST_BOOT armed) stock fastboot.  Instead the old mount is
+#     moved aside with `mount --move` and a fresh instance is mounted; the
+#     leftovers disappear on the next boot.
+#   * the ACM console holds /dev/ttyGS0; an open ACM tty makes the gadget
+#     unbind/rebind fail, so it is stopped for the duration of `up`/`down`.
+set -u
+U=/mnt/userdata/local/tmp
+RPT=/var/log/v168-adb2.log
+CACHE=/dev/mmcblk0p20
+ACT=up
+[ $# -ge 1 ] && ACT=$1
+
+say()  { echo "$(date '+%F %T') $*" >> "$RPT"; echo "$*" >> "$U/v168-gadget-report.txt" 2>/dev/null; }
+con()  { echo "$*" > /dev/console 2>/dev/null; }
+udc()  { cat /sys/class/udc/*/state 2>/dev/null | head -1; }
+speed(){ cat /sys/class/udc/*/current_speed 2>/dev/null | head -1; }
+role() { cat /sys/class/usb_role/*/role 2>/dev/null | head -1; }
+port_busy() { grep -q ':13AD ' /proc/net/tcp /proc/net/tcp6 2>/dev/null; }
+
+kill_adbd() {
+	i=0
+	while [ $i -lt 8 ]; do
+		pids=$(pidof adbd 2>/dev/null || true)
+		[ -z "$pids" ] && break
+		say "kill adbd [$pids]"
+		kill -9 $pids 2>/dev/null || true
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+stop_console() {
+	systemctl stop v168-console.service 2>/dev/null || true
+	# gserial_free_port() waits for the ACM tty to be released, so any leftover
+	# reader of /dev/ttyGS0 (the interactive shell of the serial console) costs
+	# the whole gadget teardown seconds -- and a stale one used to wedge it.
+	# Wait briefly, then force-kill whoever still holds it.
+	i=0
+	while [ $i -lt 10 ]; do
+		holders=$(ls -l /proc/[0-9]*/fd 2>/dev/null | grep ttyGS0 |
+			sed 's#.*/proc/\([0-9]*\)/fd/.*#\1#' | sort -u | tr '\n' ' ')
+		[ -z "$holders" ] && return 0
+		if [ $i -eq 4 ]; then
+			say "ttyGS0 held by [$holders] -> force-kill"
+			kill -9 $holders 2>/dev/null || true
+		fi
+		sleep 0.2
+		i=$((i + 1))
+	done
+	say "WARN: ttyGS0 still held"
+}
+
+# tear the gadget down.  Order: unbind first, then drop adbd, then remove the
+# functions; the functionfs mount is left alone on purpose (see header).
+gadget_down() {
+	say "=== down: role=$(role) udc=$(udc) ==="
+	# R185: release the ACM console BEFORE the acm function is removed.
+	# gserial_free_port() (u_serial.c) waits for the tty to be released, so
+	# rmdir functions/acm.acm.1 blocks forever while v168-console holds
+	# /dev/ttyGS0 -- and the blocked gc -c keeps the configfs mutex, which then
+	# wedges every later configfs call (measured: a second gc -c stuck in
+	# configfs_dir_open, then hung_task reports, then the hardware watchdog).
+	stop_console
+	if [ -n "$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
+		gc -d >> "$RPT" 2>&1
+		say "gc -d rc=$? udc=[$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)]"
+		sleep 0.3
+	fi
+	kill_adbd
+	if [ -d /sys/kernel/config/usb_gadget/g1 ]; then
+		gc -c >> "$RPT" 2>&1
+		say "gc -c rc=$?"
+		sleep 0.3
+	fi
+	say "down done: udc=$(udc) gadget_dir=$([ -d /sys/kernel/config/usb_gadget/g1 ] && echo yes || echo no)"
+}
+
+# mount a fresh functionfs instance for the function gc -a ffs just created
+mount_ffs() {
+	mkdir -p /dev/usb-ffs/adb
+	if grep -q ' /dev/usb-ffs/adb ' /proc/mounts 2>/dev/null; then
+		# previous bring-up in this boot: move the dead mount aside, never
+		# umount it (ffs_fs_kill_sb can hang, see header)
+		aside=/dev/usb-ffs/stale-$(date +%s)
+		mkdir -p "$aside"
+		if mount --move /dev/usb-ffs/adb "$aside" 2>>"$RPT"; then
+			say "stale ffs mount moved to $aside"
+		else
+			say "WARN: cannot move stale ffs mount"
+		fi
+	fi
+	i=1
+	while [ $i -le 5 ]; do
+		if mount -t functionfs adb /dev/usb-ffs/adb >> "$RPT" 2>&1; then
+			say "functionfs mounted (try $i)"
+			return 0
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+	say "ERROR: cannot mount functionfs"
+	return 1
+}
+
+gadget_up() {
+	say "=== up: role=$(role) udc=$(udc) ==="
+	# stale leftovers from an earlier life of this boot
+	if [ -d /sys/kernel/config/usb_gadget/g1 ]; then
+		stop_console          # see gadget_down(): ttyGS0 must be free first
+		gc -d >> "$RPT" 2>&1
+		kill_adbd
+		gc -c >> "$RPT" 2>&1
+		say "pre-clean gc -d/-c done, udc=$(udc)"
+		sleep 0.3
+	fi
+	gc -a ffs >> "$RPT" 2>&1; say "gc -a ffs rc=$?"
+	mount_ffs || return 1
+	[ -e /dev/usb-ffs/adb/ep0 ] && say "ep0 present" || { say "ERROR: no ep0"; return 1; }
+
+	if port_busy; then say "ABORT: tcp/5037 busy"; return 1; fi
+
+	# adbd: prefer an AOSP-era FFS client (Debian android-tools 34.x); the old
+	# android-tools 4.x build cannot receive the host's 24B-header+payload
+	# framing on this kernel (docs/34).
+	if [ -f $U/adbd ]; then
+		cp $U/adbd /usr/local/bin/adbd && chmod 755 /usr/local/bin/adbd
+	elif [ -x /usr/lib/android-sdk/platform-tools/adbd ]; then
+		cp /usr/lib/android-sdk/platform-tools/adbd /usr/local/bin/adbd
+		chmod 755 /usr/local/bin/adbd
+		say "adbd: distro android-tools adbd"
+	fi
+	mkdir -p /dev/pts 2>/dev/null
+	grep -q ' /dev/pts ' /proc/mounts 2>/dev/null || mount -t devpts devpts /dev/pts 2>/dev/null
+	[ -e /dev/ptmx ] || { mknod /dev/ptmx c 5 2 2>/dev/null; chmod 666 /dev/ptmx 2>/dev/null; }
+
+	# R189: LD_PRELOAD the poll shim.  adbd's UsbFfs monitor polls ep0 with an
+	# infinite timeout once it has seen FUNCTIONFS_BIND; if an ENABLE is missed
+	# after a host deconfigure/reconfigure the monitor blocks forever and adbd
+	# never re-opens ep0 (captured with gdb: monitor in poll(), the "usb ffs
+	# open" thread in std::future::wait()).  The shim turns that poll into a
+	# 3 s one, so the monitor gives up, the connection is destroyed and the open
+	# thread re-opens ep0 -- the kernel then replays BIND/ENABLE and adb is back
+	# without rebuilding the gadget.
+	if [ -f /usr/local/lib/adbd-pollshim.so ]; then
+		LD_PRELOAD=/usr/local/lib/adbd-pollshim.so /usr/local/bin/adbd >> "$RPT" 2>&1 &
+	else
+		/usr/local/bin/adbd >> "$RPT" 2>&1 &
+	fi
+	APID=$!
+	i=1
+	while [ $i -le 12 ]; do
+		kill -0 $APID 2>/dev/null || break
+		[ -e /dev/usb-ffs/adb/ep1 ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	say "adbd pid=$APID alive=$(kill -0 $APID 2>/dev/null && echo yes || echo no) eps=[$(ls /dev/usb-ffs/adb 2>/dev/null | tr '\n' ' ')]"
+	[ -e /dev/usb-ffs/adb/ep1 ] || { say "ERROR: adbd published no endpoints"; return 1; }
+
+	gc -a acm  >> "$RPT" 2>&1; say "gc -a acm rc=$?"
+	gc -a rndis >> "$RPT" 2>&1; say "gc -a rndis rc=$?"
+
+	if [ "$(role)" = host ]; then
+		say "role=host during up -> releasing the gadget again"
+		gadget_down
+		return 1
+	fi
+	# Bind the gadget.  After an OTG (host) session the MUSB device session needs
+	# a moment before it accepts the bind and the write returns ENODEV (-19),
+	# leaving g1/UDC empty.  Retry *inside* this unit: letting the unit fail costs
+	# a second whole rebuild (measured: OTG -> device recovery 7.5 s, of which
+	# ~4 s was that extra rebuild).
+	i=0
+	while [ $i -lt 8 ]; do
+		gc -e >> "$RPT" 2>&1
+		udcb=$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)
+		say "gc -e try $((i + 1)) rc=$? UDC=[$udcb]"
+		[ -n "$udcb" ] && break
+		sleep 0.5
+		i=$((i + 1))
+	done
+	if [ -z "$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
+		say "ERROR: UDC bind rejected after 8 tries (device session not ready)"
+		return 1
+	fi
+
+	# No host in the port: the UDC stays "not attached" forever and that is a
+	# success -- the gadget is built and waiting for the cable (this is exactly
+	# the state a proactive "rebuild while unplugged" ends in).
+	# The UDC state is the honest signal: the role file keeps saying "device"
+	# after the cable is pulled, and usb-charger-0/online stayed 1 through a
+	# 10 s unplug (both measured 2026-10-24).
+	no_host=0
+	if [ "$(udc)" = "not attached" ]; then
+		sleep 1
+		[ "$(udc)" = "not attached" ] && no_host=1
+	fi
+	if [ $no_host -eq 1 ]; then
+		say "no host attached (udc=not attached, role=$(role)) -> gadget built and waiting for the cable"
+	else
+		i=0; conf=0
+		while [ $i -lt 15 ]; do
+			st=$(udc)
+			case "$st" in configured) conf=$((conf + 1));; esac
+			[ $conf -ge 2 ] && break
+			sleep 1
+			i=$((i + 1))
+		done
+		if [ $conf -lt 2 ]; then say "WARN: never configured (state=$(udc))"; return 1; fi
+		say "configured after ${i}s ($(speed))"
+	fi
+
+	i=1
+	while [ $i -le 10 ]; do [ -e /sys/class/net/usb0 ] && break; sleep 1; i=$((i + 1)); done
+	if [ -e /sys/class/net/usb0 ]; then
+		ip addr add 169.254.100.1/16 dev usb0 2>/dev/null
+		ip link set usb0 up 2>/dev/null
+		say "usb0: [$(ip -br addr show usb0 2>&1 | tr -s ' ')]"
+	else
+		say "WARN: no usb0"
+	fi
+	say "up done: udc=$(udc) adbd=$(pidof adbd 2>/dev/null) console=$(systemctl is-active v168-console.service 2>&1)"
+	# The console was stopped for the duration of the rebuild; bring it back now
+	# that the acm function exists and is bound again.
+	# --no-block is mandatory: v168-console.service has Requires=/After= this
+	# unit, so a blocking `systemctl start` queues behind this very job and the
+	# gadget bring-up would never return (measured: the unit sat in "activating"
+	# and held multi-user.target, which kept the usb manager from starting).
+	systemctl start --no-block v168-console.service 2>/dev/null || true
+	sleep 1
+	say "console after start: $(systemctl is-active v168-console.service 2>&1)"
+	return 0
+}
+
+mkdir -p "$U" /dev/usb-ffs 2>/dev/null
+grep -q ' /mnt/userdata ' /proc/mounts || mount -t ext4 /dev/mmcblk0p21 /mnt/userdata 2>/dev/null
+mkdir -p "$U" 2>/dev/null
+
+case "$ACT" in
+up)     gadget_up;     exit $? ;;
+down)   gadget_down;   exit $? ;;
+status) echo "role=$(role) udc=$(udc) adbd=$(pidof adbd 2>/dev/null) eps=[$(ls /dev/usb-ffs/adb 2>/dev/null | tr '\n' ' ')]" ;;
+*)      echo "usage: $0 up|down|status"; exit 2 ;;
+esac

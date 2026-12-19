@@ -1,0 +1,12 @@
+# V168: keep the USB gadget in sync with the micro-USB connector role.
+#
+# usb-conn-gpio programs the role from the ID pin and calls
+# power_supply_changed() every time it does, so each role flip shows up as a
+# power_supply "change" uevent on usb-charger-<n>.  The role-dependent policy
+# lives in v168-usb-role.sh (ONLINE == 1 <=> role DEVICE <=> gadget wanted).
+#
+# Binding a configfs gadget while musb is a host wedges this board, hence the
+# automatic stop; and because v168-adb2/v168-usb-watch2 restart themselves, the
+# start side has to be automatic as well.
+ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="usb-charger-*", \
+    RUN+="/bin/systemctl --no-block restart v168-usb-role.service"

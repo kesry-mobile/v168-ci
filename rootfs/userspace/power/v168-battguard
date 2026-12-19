@@ -1,0 +1,92 @@
+#!/bin/sh
+# PORT(v168): keep Linux from draining the pack flat.
+#
+# Where this comes from: Linux used to run with no working charger driver, so
+# an unattended phone ran itself empty and then needed a physical power press
+# to come back at all.  The pack is charged properly now (ncp1854 + the MT6328
+# battery monitor), but the guard stays, because the failure mode is so
+# expensive: if the voltage keeps falling while nothing is charging the phone,
+# hand it back to Android (which charges it natively) long before the pack
+# reaches its 3.0 V cut-off.
+#
+# Thresholds for a single cell Li-ion:
+#   note   <= 3.60 V : log a line
+#   stop   <= 3.45 V : two consecutive samples with no charger -> reboot to Android
+#   panic  <= 3.20 V : one sample -> reboot immediately
+#
+# 3.45 V leaves the stock Android stack (~3.4 V to boot) a healthy margin, and
+# the two sample confirmation keeps one bogus ADC read from rebooting the
+# phone.  A reading outside 2.5 V .. 4.6 V is treated as garbage rather than as
+# a dying battery: that is the case where the AUXADC divider or the driver is
+# wrong, and rebooting on it would only produce a boot loop.
+set -u
+
+BATT=${V168_BATT_PATH:-/sys/class/power_supply/battery}
+LOG=${V168_BATTGUARD_LOG:-/var/log/v168-battguard.log}
+INTERVAL=${V168_BATTGUARD_INTERVAL:-30}
+WARN_UV=3600000
+STOP_UV=3450000
+PANIC_UV=3200000
+MIN_VALID_UV=2500000
+MAX_VALID_UV=4600000
+
+log() {
+	echo "$(date '+%F %T') $*" >> "$LOG"
+}
+
+read_attr() {
+	cat "$BATT/$1" 2>/dev/null
+}
+
+reboot_to_android() {
+	log "rebooting so Android can charge the pack: $1 (v=$(read_attr voltage_now) uV, capacity=$(read_attr capacity)%, charger=$(read_attr online))"
+	sync
+	# A normal reboot lands in Android: the boot partition still holds the
+	# stock system, Linux only ever ran from `fastboot boot`.
+	systemctl reboot 2>/dev/null || reboot
+	# If even that is stuck, ask the kernel directly.
+	sleep 20
+	reboot -f
+}
+
+log "battery guard started (warn ${WARN_UV} uV, stop ${STOP_UV} uV, panic ${PANIC_UV} uV)"
+
+low=0
+while :; do
+	uv=$(read_attr voltage_now)
+	online=$(read_attr online)
+
+	case "$uv" in
+	''|*[!0-9]*)
+		# No battery node (yet) or a non numeric value: nothing to judge.
+		sleep "$INTERVAL"
+		continue
+		;;
+	esac
+
+	if [ "$uv" -lt "$MIN_VALID_UV" ] || [ "$uv" -gt "$MAX_VALID_UV" ]; then
+		log "ignoring implausible reading ${uv} uV"
+		sleep "$INTERVAL"
+		continue
+	fi
+
+	if [ "$uv" -le "$PANIC_UV" ]; then
+		reboot_to_android "panic threshold"
+	fi
+
+	if [ "$uv" -le "$STOP_UV" ] && [ "$online" != "1" ]; then
+		low=$((low + 1))
+		log "battery critical: ${uv} uV with no charger (sample ${low}/2)"
+		if [ "$low" -ge 2 ]; then
+			reboot_to_android "stop threshold"
+		fi
+	else
+		low=0
+	fi
+
+	if [ "$uv" -le "$WARN_UV" ]; then
+		log "low battery: ${uv} uV, capacity $(read_attr capacity)%, charger online=${online}"
+	fi
+
+	sleep "$INTERVAL"
+done

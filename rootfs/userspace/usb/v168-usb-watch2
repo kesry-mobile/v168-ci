@@ -1,0 +1,90 @@
+#!/bin/sh
+# v168-usb-watch2 -- gadget watchdog, HARDENED FOR ROUND 99.
+#
+# Original behaviour (deployed file at /usr/local/sbin/v168-usb-watch2) restarted
+# v168-adb2 as soon as the UDC left "configured" once.  That is what produced the
+# 2026 round-99 incident loop:
+#
+#   gc -e  ->  gadget rebinds  ->  udc state momentarily "not attached"
+#          ->  watch2 restarts v168-adb2  ->  adb2 rebuilds the gadget
+#          ->  "not attached" again  ->  ... forever (every ~35 s)
+#
+# and Windows sees the composite device appear/disappear continuously until the
+# host port gives up on it.
+#
+# Hardening rules (all of them are required, each one alone breaks the loop):
+#   1. a restart needs NEED consecutive "not attached" samples, SAMPLE seconds apart;
+#   2. the UDC must have reached "configured" at least once since boot -- before that
+#      the gadget is simply still coming up and restarting adb2 cannot help;
+#   3. at least COOLDOWN seconds must have passed since the last restart;
+#   4. a hold file (/run/v168-usb-hold) disables the watchdog completely, so a human
+#      can do gc -d / gc -e without the watchdog interfering.
+#
+# The unit is only ever started, never restarted, and the watchdog never touches
+# gc or configfs -- v168-adb2 stays the single owner of the bring-up.
+
+UNIT=v168-adb2.service
+LOG=/mnt/userdata/v168-usb-watch2.log
+HOLD=/run/v168-usb-hold
+SAMPLE=8
+NEED=3
+COOLDOWN=120
+
+log() { echo "$(date +%H:%M:%S) $*" >>"$LOG"; }
+
+udc_state() {
+	for f in /sys/class/udc/*/state; do
+		[ -r "$f" ] || continue
+		cat "$f"
+		return
+	done
+	echo ""
+}
+
+log "start (pid $$) sample=${SAMPLE}s need=${NEED} cooldown=${COOLDOWN}s"
+
+ever_configured=0
+miss=0
+last_restart=0
+
+while :; do
+	st=$(udc_state)
+	log "state=${st:-<none>} miss=$miss ever_configured=$ever_configured"
+
+	case "$st" in
+	configured)
+		ever_configured=1
+		miss=0
+		;;
+	"not attached")
+		miss=$((miss + 1))
+		;;
+	*)
+		# "default"/"addressed"/empty: attached but not (yet) configured --
+		# that is a host-side or adbd-side condition, not a reason to restart.
+		miss=0
+		;;
+	esac
+
+	if [ -e "$HOLD" ]; then
+		[ "$miss" -ge "$NEED" ] && log "hold file present -> not restarting"
+		miss=0
+	elif [ "$miss" -ge "$NEED" ]; then
+		now=$(date +%s)
+		if [ "$ever_configured" -eq 0 ]; then
+			log "WARN: ${miss} missed samples but the UDC was never configured since boot -> not restarting"
+			miss=0
+		elif [ $((now - last_restart)) -lt "$COOLDOWN" ]; then
+			log "WARN: ${miss} missed samples but cooldown $((now - last_restart))s < ${COOLDOWN}s -> not restarting"
+			miss=0
+		else
+			log "restarting $UNIT (state stayed \"not attached\" for $((miss * SAMPLE))s)"
+			systemctl start "$UNIT" 2>/dev/null
+			last_restart=$(date +%s)
+			miss=0
+			ever_configured=0
+		fi
+	fi
+
+	sleep "$SAMPLE"
+done

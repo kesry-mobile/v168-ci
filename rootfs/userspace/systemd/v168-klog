@@ -1,0 +1,36 @@
+#!/bin/sh
+# v168-klog: keep a *panic-proof*, append-only copy of the kernel log.
+#
+# Why append-only: a boot-time snapshot loses everything as soon as the kernel
+# log ring buffer wraps (BTIF debug at level 4 emits hundreds of lines per
+# second), and a panic resets the phone before anyone can read it.
+#
+#   * /var/log/v168-klog.txt        full log, on the Debian rootfs
+#   * cache partition +16 MiB       tail of the log (512 KiB), so it can be
+#                                   read back from Android:
+#     su -c "dd if=/dev/block/by-name/cache bs=1024 skip=16384 count=512 \
+#            of=/data/local/tmp/v168-panic.bin"
+#   (Android's MTK last_kmsg only uses the head of the cache partition.)
+set -u
+
+RAW=${RAW:-/dev/mmcblk0p20}
+OFF_KB=${OFF_KB:-16384}		# 16 MiB, in 1 KiB blocks
+TAIL_KB=${TAIL_KB:-512}
+FS=/var/log/v168-klog.txt
+
+: >"$FS" 2>/dev/null || true
+
+# 1) append new kernel messages as they appear (never rewrite the file)
+dmesg --follow 2>/dev/null | while IFS= read -r line; do
+	printf '%s\n' "$line" >>"$FS"
+done &
+
+# 2) flush to disk often enough that a panic cannot take the tail with it,
+#    and mirror the tail into the raw cache region (Android-readable)
+while :; do
+	sleep 2
+	sync
+	tail -c $((TAIL_KB * 1024)) "$FS" >/tmp/v168-klog.tail 2>/dev/null || continue
+	dd if=/tmp/v168-klog.tail of="$RAW" bs=1024 seek="$OFF_KB" conv=notrunc 2>/dev/null
+	sync
+done

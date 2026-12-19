@@ -1,0 +1,337 @@
+#!/bin/sh
+# v3 (2026-10): robust FunctionFS/RNDIS/ACM bring-up.
+#
+# What v2 got wrong: after `gc -e` the host (Windows) sometimes enumerates us
+# ("configured") and then drops the bus again one second later ("not attached"),
+# leaving the phone with no USB at all - and the only way back in was a physical
+# power cycle.  v3 therefore
+#   * keeps the fb console almost silent (each console line costs a slow scroll
+#     and serialises the whole bring-up),
+#   * polls the UDC state after binding and retries the *complete* bring-up
+#     (cleanup + ffs + adbd + acm + rndis + bind) when the host dropped us,
+#   * persists its report both to Android's /data/local/tmp and, raw, to the
+#     head of the disposable "cache" partition, which Android can read with
+#       dd if=/dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/cache \
+#          bs=4096 count=64 | strings
+#     even when no USB channel exists,
+#   * and finally reboots back to Android when every attempt failed, so a dead
+#     USB link no longer needs someone to press the power button.
+#
+# Do not run this while a serial console holds /dev/ttyGS0: an open ACM tty makes
+# the gadget unbind fail (learned the hard way, phone became mute).
+U=/mnt/userdata/local/tmp
+RPT=/var/log/v168-adb2.log
+CACHE=/dev/mmcblk0p20
+ATTEMPTS=${V168_ATTEMPTS:-4}
+RPT_AND=$U/v168-adb2-report.txt
+
+mkdir -p $U /dev/usb-ffs/adb 2>/dev/null
+grep -q ' /mnt/userdata ' /proc/mounts 2>/dev/null || \
+	mount -t ext4 /dev/mmcblk0p21 /mnt/userdata 2>/dev/null
+mkdir -p $U 2>/dev/null
+
+# Log to the rootfs *and* straight away to Android's data partition: an
+# untimely reset otherwise leaves no record at all.
+say() { echo "$*" >> $RPT; echo "$*" >> $RPT_AND 2>/dev/null; }
+con() { echo "$*" > /dev/console 2>/dev/null; }
+udc() { cat /sys/class/udc/*/state 2>/dev/null | head -1; }
+speed() { cat /sys/class/udc/*/current_speed 2>/dev/null | head -1; }
+port_busy() { grep -q ':13AD ' /proc/net/tcp /proc/net/tcp6 2>/dev/null; }
+
+# R178: OTG host mode owns the port.  Binding the gadget while musb is a
+# host tears the machine down (~90 s hard disconnect, docs/30 sec.3).
+role_is_host() {
+	case "$(cat /sys/class/usb_role/*/role 2>/dev/null | head -1)" in
+	host) return 0 ;;
+	esac
+	return 1
+}
+
+# R178: is the port powered at all?  Used to tell "charging only / host
+# never enumerated us" (keep charging, retry) from "no cable" (stand down).
+vbus_present() {
+	for p in /sys/class/power_supply/*/online; do
+		[ -r "$p" ] || continue
+		[ "$(cat "$p" 2>/dev/null)" = "1" ] && return 0
+	done
+	case "$(cat /sys/class/power_supply/battery/status 2>/dev/null)" in
+	Discharging|"") return 1 ;;
+	esac
+	return 0
+}
+
+# The boot image no longer runs the old cmd.sh bootstrap, so this script is the
+# only thing that can bring the serial console back: it stops
+# v168-console.service before rebuilding the gadget and systemd will not
+# restart an explicitly stopped unit.  Retry, because the stop job may still be
+# in flight when the first start is issued.
+start_console() {
+	i=0
+	while [ $i -lt 5 ]; do
+		systemctl start v168-console.service 2>/dev/null || true
+		if [ "$(systemctl is-active v168-console.service 2>&1)" = "active" ]; then
+			say "console restarted"
+			return 0
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+	say "WARN: v168-console.service did not come back"
+	return 1
+}
+
+persist() {
+	# 1) Android data partition (readable over adb / from Android)
+	{
+		echo "###V168-ADB2 $(date 2>/dev/null)"
+		cat $RPT
+		echo "###V168-ADB2-END"
+	} > /tmp/v168-adb2.dump 2>/dev/null
+	cp /tmp/v168-adb2.dump $RPT_AND 2>/dev/null
+	chmod 666 $RPT_AND 2>/dev/null
+	# 2) raw cache partition head, survives even a dead USB / hard power off
+	if [ -b $CACHE ]; then
+		# 8 MiB in: Android/MTK write their own last_kmsg at offset 0 every
+		# time they boot, which overwrites anything we put there.
+		dd if=/tmp/v168-adb2.dump of=$CACHE bs=4096 seek=2048 conv=notrunc 2>/dev/null
+	fi
+	dmesg > /tmp/v168-dmesg.dump 2>/dev/null
+	if [ -b $CACHE ]; then
+		# dmesg right after the report (9 MiB in)
+		dd if=/tmp/v168-dmesg.dump of=$CACHE bs=4096 seek=2304 conv=notrunc 2>/dev/null
+	fi
+	sync
+}
+
+kill_adbd() {
+	i=0
+	while [ $i -lt 8 ]; do
+		pids=$(pidof adbd 2>/dev/null || true)
+		if [ -z "$pids" ] && ! port_busy; then
+			break
+		fi
+		say "killing leftover adbd [$pids]"
+		kill -9 $pids 2>/dev/null || true
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+cleanup() {
+	kill_adbd
+	pkill -9 adbd 2>/dev/null || true
+	if [ -d /sys/kernel/config/usb_gadget/g1 ]; then
+		gc -c >> $RPT 2>&1
+		say "gc -c rc=$? state=[$(udc)]"
+		sleep 1
+	fi
+	if grep -q ' /dev/usb-ffs/adb ' /proc/mounts 2>/dev/null; then
+		umount /dev/usb-ffs/adb >> $RPT 2>&1 || {
+			umount -l /dev/usb-ffs/adb >> $RPT 2>&1 || true
+			sleep 1
+		}
+	fi
+}
+
+# One complete bring-up.  Returns
+#   0  host enumerated us and kept us configured
+#   2  host configured us and then dropped the bus
+#   1  no usable link (never configured, or a step failed)
+attempt() {
+	n=$1
+	say "=== attempt $n: cleanup ==="
+	cleanup
+
+	say "-- gc -a ffs --"
+	gc -a ffs >> $RPT 2>&1
+	say "gc -a ffs rc=$?"
+
+	i=1
+	while [ $i -le 5 ]; do
+		if mount -t functionfs adb /dev/usb-ffs/adb >> $RPT 2>&1; then
+			say "functionfs mounted (try $i)"
+			break
+		fi
+		say "mount try $i failed"
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -e /dev/usb-ffs/adb/ep0 ] && say "ep0 present" || say "WARN: no ep0"
+
+	if port_busy; then
+		say "ABORT: tcp/5037 still busy"
+		return 1
+	fi
+	# R182: prefer an adbd that speaks the modern FunctionFS framing.  The
+	# old android-tools 4.x adbd received nothing after the first OUT transfer
+	# on this kernel (host CNXN header 24 B arrived, the 286 B payload never
+	# did), so `adb devices` stayed offline/closed.  Debian's android-tools
+	# 34.x adbd (AOSP system/core/adb) works with the very same gc gadget.
+	if [ -f $U/adbd ]; then
+		cp $U/adbd /usr/local/bin/adbd && chmod 755 /usr/local/bin/adbd
+	elif [ -x /usr/lib/android-sdk/platform-tools/adbd ]; then
+		cp /usr/lib/android-sdk/platform-tools/adbd /usr/local/bin/adbd
+		chmod 755 /usr/local/bin/adbd
+		say "adbd: distro android-tools adbd (R182)"
+	fi
+	mkdir -p /dev/pts 2>/dev/null
+	grep -q ' /dev/pts ' /proc/mounts 2>/dev/null || mount -t devpts devpts /dev/pts 2>/dev/null
+	[ -e /dev/ptmx ] || { mknod /dev/ptmx c 5 2 2>/dev/null; chmod 666 /dev/ptmx 2>/dev/null; }
+
+	/usr/local/bin/adbd >> $RPT 2>&1 &
+	APID=$!
+	i=1
+	while [ $i -le 12 ]; do
+		kill -0 $APID 2>/dev/null || break
+		[ -e /dev/usb-ffs/adb/ep1 ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	say "adbd after ${i}s: pid=$APID alive=$(kill -0 $APID 2>/dev/null && echo yes || echo no) eps=[$(ls /dev/usb-ffs/adb 2>/dev/null | tr '\n' ' ')]"
+	if ! kill -0 $APID 2>/dev/null || [ ! -e /dev/usb-ffs/adb/ep1 ]; then
+		say "WARN: adbd did not publish endpoints"
+	fi
+
+	say "-- gc -a acm --";  gc -a acm  >> $RPT 2>&1; say "rc=$?"
+	say "-- gc -a rndis --"; gc -a rndis >> $RPT 2>&1; say "rc=$?"
+
+	if role_is_host; then
+		say "role=host appeared during bring-up: not binding the gadget"
+		return 3
+	fi
+
+	say "-- gc -e (bind) --"
+	i=1
+	while [ $i -le 4 ]; do
+		gc -e >> $RPT 2>&1
+		rc=$?
+		say "gc -e try $i rc=$rc UDC=[$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)]"
+		[ -n "$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)" ] && break
+		sleep 2
+		i=$((i + 1))
+	done
+
+	# Watch the link: accept "configured", and fail fast when the host drops us
+	# right after enumerating us (the v2 failure).
+	i=0
+	conf=0
+	stable=0
+	while [ $i -lt 25 ]; do
+		st=$(udc)
+		say "t+${i}s state=[$st] speed=[$(speed)]"
+		case "$st" in
+		configured)
+			conf=1
+			stable=$((stable + 1))
+			;;
+		"not attached")
+			if [ $conf -eq 1 ]; then
+				say "HOST DROPPED US after enumeration (t+${i}s)"
+				return 2
+			fi
+			;;
+		esac
+		[ $stable -ge 6 ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+
+	if [ $conf -eq 0 ]; then
+		say "never configured (state=[$(udc)])"
+		return 1
+	fi
+
+	say "-- usb network interface --"
+	i=1
+	while [ $i -le 10 ]; do
+		[ -e /sys/class/net/usb0 ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	if [ -e /sys/class/net/usb0 ]; then
+		ip addr add 169.254.100.1/16 dev usb0 2>/dev/null
+		ip link set usb0 up 2>/dev/null
+		say "usb0 after ${i}s: [$(ip -br addr show usb0 2>&1 | tr -s ' ')]"
+		say "routes: [$(ip route 2>&1 | tr '\n' ' ')]"
+	else
+		say "WARN: no usb0 netdev after ${i}s"
+	fi
+	gc -l >> $RPT 2>&1
+	say "ttyGS=[$(ls /dev/ttyGS* 2>/dev/null | tr '\n' ' ')] adbd=$(pidof adbd 2>/dev/null || echo none)"
+	return 0
+}
+
+say "=== v168-adb2 v3 $(date 2>/dev/null) pid=$$ ==="
+say "udc=[$(ls /sys/class/udc 2>/dev/null | tr '\n' ' ')] state=[$(udc)]"
+dmesg 2>/dev/null | grep -iE 'musb|udc|gadget|functionfs|usb' | tail -n 30 >> $RPT
+
+# R178: OTG host mode owns the port; the role agent starts this unit again
+# once the adapter is removed (and a data/charge cable comes back).
+if role_is_host; then
+	say "role=host -> OTG host mode owns the port; not binding the gadget"
+	con "v168: OTG host mode active, adb/gadget stays down"
+	exit 0
+fi
+
+# The serial console must let go of the ACM tty while we rebuild the gadget.
+systemctl stop v168-console.service 2>/dev/null || true
+i=0
+while [ $i -lt 5 ]; do
+	ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q 'ttyGS0' || break
+	say "ttyGS0 held by: $(ls -l /proc/[0-9]*/fd 2>/dev/null | grep ttyGS0 | head -2 | tr '\n' ' ')"
+	sleep 1
+	i=$((i + 1))
+done
+
+RETRY_S=${V168_RETRY_S:-60}
+n=1
+result=1
+# R178: the loop no longer gives up.  A charge-only cable (or a host that
+# never configures us) must keep charging quietly instead of rebooting the
+# phone to Android after ~2 minutes, and the port must be re-tried when a
+# real host cable shows up later.
+while :; do
+	attempt $n
+	result=$?
+	say "attempt $n -> result=$result"
+	[ $result -eq 0 ] && break
+	if [ $result -eq 3 ]; then
+		# OTG host mode took the port mid-bring-up: stand down, never fight it
+		say "OTG host mode owns the port; standing down (no reboot)"
+		exit 0
+	fi
+	if ! vbus_present; then
+		say "no VBUS on the port: nothing to bring up, standing down"
+		exit 0
+	fi
+	if [ $result -eq 2 ]; then
+		# host dropped us: give it a moment, then start over from scratch
+		con "v168: host dropped USB (attempt $n), retrying"
+		sleep 2
+	else
+		# charging only, or a dead host: keep the phone charging and slow down
+		con "v168: USB not configured (charging only?), retry in ${RETRY_S}s"
+		sleep $RETRY_S
+	fi
+	n=$((n + 1))
+done
+
+if [ $result -eq 0 ]; then
+	say "=== SUCCESS after $((n)) attempt(s) ==="
+	con "v168: USB up ($(udc) $(speed)) usb0=[$(ip -br addr show usb0 2>/dev/null | tr -s ' ')]"
+	persist
+	# keep adbd alive; nothing to do here any more
+	# ...and make sure the ACM console shell is back up.
+	start_console
+	exit 0
+fi
+
+say "=== gave up after $n attempt(s) (loop is not supposed to exit) ==="
+persist
+if [ -e /run/v168-usb-reboot-on-fail ]; then
+	con "v168: USB bring-up FAILED, rebooting (opt-in flag present)"
+	sync
+	sleep 2
+	reboot -f
+fi
+exit 1

@@ -1,0 +1,13 @@
+[Unit]
+Description=V168 USB manager (single owner of gadget up/down/heal)
+After=multi-user.target sysinit.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=2
+ExecStart=/usr/local/sbin/v168-usb-manager
+
+[Install]
+WantedBy=multi-user.target

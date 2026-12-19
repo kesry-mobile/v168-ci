@@ -1,0 +1,13 @@
+[Unit]
+Description=V168 adb over USB (FunctionFS, corrected bring-up)
+After=local-fs.target
+
+[Service]
+Type=simple
+RemainAfterExit=yes
+TimeoutStartSec=180
+Restart=on-failure
+ExecStart=/usr/local/sbin/v168-adb2
+
+[Install]
+WantedBy=multi-user.target

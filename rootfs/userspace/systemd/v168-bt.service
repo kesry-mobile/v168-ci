@@ -1,0 +1,15 @@
+[Unit]
+Description=V168 MT6625 Bluetooth (HCI bridge + hci0 up)
+After=v168-wmt.service v168-agent.service
+Wants=v168-wmt.service
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=180
+ExecStart=/usr/local/bin/v168-bt-up.sh
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target
