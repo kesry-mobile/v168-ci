@@ -8,6 +8,7 @@
 """
 import os
 import shutil
+import subprocess
 import sys
 
 # 想要的名字（不带 .ko）
@@ -45,11 +46,15 @@ def main():
     rdir = os.path.join(modroot, rel[0])
     print("kernel release: %s" % rel[0])
 
+    # modules_install 会把模块压成 .ko.zst（CONFIG_MODULE_COMPRESS_ZSTD），
+    # 这里两种都收：.ko 直接拷，.ko.zst 用 zstd -d 解出来再拷成 .ko
     paths = {}
     for dirpath, _, files in os.walk(rdir):
         for f in files:
             if f.endswith(".ko"):
                 paths[f[:-3]] = os.path.join(dirpath, f)
+            elif f.endswith(".ko.zst"):
+                paths[f[:-7]] = os.path.join(dirpath, f)
 
     deps = {}
     depfile = os.path.join(rdir, "modules.dep")
@@ -77,7 +82,12 @@ def main():
     total = 0
     for n in sorted(sel):
         dst = os.path.join(outdir, n + ".ko")
-        shutil.copy2(paths[n], dst)
+        src = paths[n]
+        if src.endswith(".zst"):
+            with open(dst, "wb") as fh:
+                subprocess.run(["zstd", "-d", "-c", src], stdout=fh, check=True)
+        else:
+            shutil.copy2(src, dst)
         total += os.path.getsize(dst)
     print("选中模块 %d 个，共 %.2f MiB" % (len(sel), total / 1048576.0))
     print(" ".join(sorted(sel)))
