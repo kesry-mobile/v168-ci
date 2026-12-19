@@ -228,7 +228,7 @@ def main(argv):
         print("\n".join(report))
         return 1
 
-    verify_with_capstone(bytes(img), report)
+    verify_with_capstone(bytes(img), report, args.mode)
     open(args.dst, "wb").write(bytes(img))
     out_sha = hashlib.sha256(img).hexdigest()
     report.append("输出: %s  size=%d  sha256=%s" % (args.dst, len(img), out_sha))
