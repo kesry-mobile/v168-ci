@@ -9,8 +9,9 @@
 | --- | --- | --- | --- |
 | `parted` | 1,081,112 | `sbin/parted` | 分区（静态，无 PT_INTERP） |
 | `sgdisk` | 1,980,712 | `sbin/sgdisk` | GPT 分区工具（静态） |
-| `mke2fs` | 1,914,704 | `bin/busybox`（BusyBox v1.36.1，按 argv[0] 选 applet，rescue 里就是 `bin/mke2fs` 软链到它） | **mke2fs**（Alpine 的 busybox-static 没有 mkfs.ext*，所以借它；名字就叫 `mke2fs`，不叫 busybox） |
 
 CI（`build.yml` → `initfs/build-prod.sh --tools`）会把它们打进 initramfs：
-`/sbin/parted`、`/sbin/sgdisk`、`/sbin/mke2fs`（就是那个 busybox 二进制，按 argv[0] 跑 mke2fs applet），外加 `/bin/parted`、`/bin/sgdisk` 软链。
+`/sbin/parted`、`/sbin/sgdisk`，外加 `/bin/parted`、`/bin/sgdisk` 软链。
+
+`mke2fs` 不在这里：由 CI 自己编的 busybox 提供（`Alpine 配置 + CONFIG_STATIC=y + CONFIG_MKE2FS=y`，见 `build.yml` 的「编译 busybox」步骤），initramfs 里只有**一个** busybox。
 不下载、不联网：文件就在仓库里（`artifacts/tools/`）。

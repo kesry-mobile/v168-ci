@@ -16,6 +16,8 @@ REQUIRED = [
     "lib/modules/7.0.10/usb-conn-gpio.ko",
     # WMT / WiFi / BT / GNSS 用户态 + 固件
     "sbin/wmtctl",
+    # busybox 自带的 mke2fs（Alpine 配置 + 静态 + 打开 MKE2FS）
+    "bin/mke2fs",
     "vendor/firmware/WMT_SOC.cfg",
 ]
 

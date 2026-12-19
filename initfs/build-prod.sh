@@ -11,7 +11,8 @@
 #
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
-#   --tools DIR    把 parted / sgdisk / mke2fs 放进 /sbin（+ /bin 软链）
+#   --tools DIR    把 parted / sgdisk 放进 /sbin（+ /bin 软链）
+#   --busybox BIN  用自己编的 busybox（Alpine 配置 + 静态 + mke2fs）代替下载 Alpine busybox-static
 #                  （默认 $REPO/artifacts/tools，来自 mt6771 的 rescue-boot.img，见其 README）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
@@ -21,7 +22,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
-# 工具（parted/sgdisk/mke2fs）默认就用仓库里的 artifacts/tools（不联网）
+BUSYBOX_BIN=""
+# 工具（parted/sgdisk）默认就用仓库里的 artifacts/tools（不联网）
 TOOLS=$REPO/artifacts/tools
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
 CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
@@ -39,6 +41,7 @@ while [ $# -gt 0 ]; do
         --mirror) MIRROR=$2; shift 2 ;;
         --modules) MODS=$2; shift 2 ;;
         --tools) TOOLS=$2; shift 2 ;;
+        --busybox) BUSYBOX_BIN=$2; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "未知参数：$1" ;;
     esac
@@ -54,7 +57,7 @@ vi sed awk grep find xargs head tail wc sort cut tr tar gzip gunzip zcat dd mdev
 blkid fdisk sfdisk lsblk insmod rmmod modprobe lsmod switch_root setsid getty clear \
 hexdump od stat touch chmod chown mknod mountpoint pivot_root more less wget nc \
 reboot poweroff halt losetup tee seq basename dirname readlink realpath env printenv \
-test true false yes which timeout watch sha256sum md5sum du"
+test true false yes which timeout watch sha256sum md5sum du mke2fs mkfs.ext2 mkfs.vfat"
 
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -86,14 +89,21 @@ fetch_apk() { # $1=pkg $2=sha256
 rm -rf "$WORK"; EX=$WORK/extract; ROOT=$WORK/rootfs
 mkdir -p "$EX" "$ROOT" "$OUT"
 
-fetch_apk "$PKG_BUSYBOX" "$SHA_BUSYBOX"
-mkdir -p "$EX/busybox"
-tar -xzf "$CACHE/$PKG_BUSYBOX.apk" -C "$EX/busybox" 2>/dev/null || die "解包 busybox 失败"
-[ -f "$EX/busybox/bin/busybox.static" ] || die "busybox apk 里没有 bin/busybox.static"
+if [ -n "$BUSYBOX_BIN" ]; then
+    [ -f "$BUSYBOX_BIN" ] || die "找不到 --busybox 指定的文件：$BUSYBOX_BIN"
+    info "busybox：用自编的 $BUSYBOX_BIN（$(stat -c%s "$BUSYBOX_BIN") 字节，Alpine 配置 + 静态 + mke2fs）"
+else
+    fetch_apk "$PKG_BUSYBOX" "$SHA_BUSYBOX"
+    mkdir -p "$EX/busybox"
+    tar -xzf "$CACHE/$PKG_BUSYBOX.apk" -C "$EX/busybox" 2>/dev/null || die "解包 busybox 失败"
+    [ -f "$EX/busybox/bin/busybox.static" ] || die "busybox apk 里没有 bin/busybox.static"
+    BUSYBOX_BIN="$EX/busybox/bin/busybox.static"
+    info "busybox：Alpine busybox-static apk（$PKG_BUSYBOX）"
+fi
 
 info "组装生产 initramfs：$ROOT"
 mkdir -p "$ROOT"/{bin,sbin,lib,usr/bin,usr/sbin,usr/lib,etc,proc,sys,dev,tmp,run,mnt,root,dev/pts,opt}
-cp "$EX/busybox/bin/busybox.static" "$ROOT/bin/busybox"
+cp "$BUSYBOX_BIN" "$ROOT/bin/busybox"
 chmod 0755 "$ROOT/bin/busybox"
 for a in $APPLETS; do ln -sfn busybox "$ROOT/bin/$a"; done
 
@@ -114,10 +124,6 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
             ln -sfn "../sbin/$t" "$ROOT/bin/$t"
         fi
     done
-    # mke2fs：一个 busybox 二进制（v1.36.1，按 argv[0] 选 applet），放在 /sbin/mke2fs
-    if [ -f "$TOOLS/mke2fs" ]; then
-        cp "$TOOLS/mke2fs" "$ROOT/sbin/mke2fs"; chmod 0755 "$ROOT/sbin/mke2fs"
-    fi
     info "工具：$(ls "$ROOT/sbin" | tr '\n' ' ')"
 fi
 
@@ -161,7 +167,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
     echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
-    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs=$([ -x "$ROOT/sbin/mke2fs" ] && echo yes || echo no)"
+    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs_applet=$(grep -c -a '^mke2fs$' "$ROOT/bin/busybox" 2>/dev/null || echo '?')"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"

@@ -219,6 +219,33 @@ jobs:
           ls -l "$RUNNER_TEMP/wmtctl"
           echo "WMTCTL_BIN=$RUNNER_TEMP/wmtctl" >> "$GITHUB_ENV"
 
+      - name: 编译 busybox（Alpine 配置 + 静态 aarch64，带 mke2fs）
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cd /tmp
+          curl -fsSL --retry 3 --retry-delay 2 -o busybox.tar.bz2 \
+            https://busybox.net/downloads/busybox-1.37.0.tar.bz2
+          echo "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4  busybox.tar.bz2" | sha256sum -c -
+          tar xjf busybox.tar.bz2
+          cd busybox-1.37.0
+          # Alpine 的 busybox 配置（aports main/busybox/busyboxconfig）；只改三处：
+          #   STATIC=y（Alpine 默认是动态 musl + PIE）、MKE2FS=y、MKFS_EXT2=y
+          curl -fsSL --retry 3 -o .config \
+            https://gitlab.alpinelinux.org/alpine/aports/-/raw/master/main/busybox/busyboxconfig
+          sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' \
+                 -e 's/^CONFIG_PIE=y/# CONFIG_PIE is not set/' \
+                 -e 's/^# CONFIG_MKE2FS is not set/CONFIG_MKE2FS=y/' \
+                 -e 's/^# CONFIG_MKFS_EXT2 is not set/CONFIG_MKFS_EXT2=y/' .config
+          grep -E '^(CONFIG_STATIC|CONFIG_MKE2FS|CONFIG_MKFS_EXT2)=y|^# CONFIG_PIE' .config
+          yes "" | make oldconfig >/dev/null || true
+          make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            LDFLAGS=-static busybox
+          aarch64-linux-gnu-strip --strip-unneeded busybox
+          ls -l busybox
+          cp busybox "$GITHUB_WORKSPACE/out/busybox"
+          echo "mke2fs 字符串出现次数: $(grep -c -a 'mke2fs' "$GITHUB_WORKSPACE/out/busybox" || true)"
+
       - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
         run: |
           set -euo pipefail
@@ -227,7 +254,8 @@ jobs:
           else
             # --modules：内核模块打进 initramfs 的 /lib/modules/7.0.10/
             # --tools：parted / sgdisk / mke2fs —— 直接用仓库里的 artifacts/tools（不下载）
-            bash initfs/build-prod.sh --out out --modules out/modules --tools artifacts/tools
+            bash initfs/build-prod.sh --out out --modules out/modules --tools artifacts/tools \
+              --busybox out/busybox
           fi
           ls -l out/initramfs.cpio.gz
           # 确认模块/固件/wmtctl 真进去了（heredoc 在 if 里缩进会被 YAML 去掉块缩进后
