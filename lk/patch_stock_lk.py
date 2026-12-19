@@ -271,8 +271,9 @@ def main(argv):
             print("\n".join(report))
             return 1
         off = args.offset
-        if bytes(body[off:off + 4])[0:2] == b"\x00\x00" or not (body[off] & 0x80):
-            report.append("!! %#x 看起来不是 Thumb-2 32 位指令" % off)
+        hw0 = struct.unpack_from("<H", body, off)[0]
+        if (hw0 >> 11) not in (0x1D, 0x1E, 0x1F):
+            report.append("!! %#x 不是 Thumb-2 32 位指令（hw0=%#06x），不能整条替换" % (off, hw0))
             print("\n".join(report))
             return 1
         orig = bytes(body[off:off + 4]).hex()
