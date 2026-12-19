@@ -280,3 +280,23 @@ fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
 - **橙色** → 进了 64 位路径（`64N2` 生效），但没到 `0x41E1A120` → 卡在解压或 dtb 检查；
 - **蓝色** → 解压 + dtb 检查都过、即将跳转 → 卡在 SMC/ATF 或内核最早期；
 - **白/红/绿/蓝/黄**（内核侧颜色）→ 内核已启动，按 `docs/3-64bit-chain.md` 的颜色表判读。
+
+## 实机第二轮（2026-12-19）：颜色仍无变化 + 两个新发现
+
+- 内核颜色标记版（`c79ff4f95`）与 LK marker 版（`329386eb…`）实机都没看到颜色变化，约 15 s 重启。
+- **内核头**（回答「有没有加 Android 特殊头」）：
+  - `Image` 用的是标准 arm64 Image 头：`code0`=EFI NOP、`code1`=`b primary_entry`、
+    `text_offset=0`、`image_size=25821184`、`flags=0xa`、`0x38` 处 magic `ARM\x64`、PE 头偏移 64；
+    没有额外「Android 特殊头」，LK 的 K64 路径也不解析内核头——解压 `Image.gz` 到 `0x40080000` 后直接跳。
+  - `boot.img` 用原机 Android boot image 模板（`ANDROID!`、header_version 0、page 2048、
+    kernel 0x40080000 / ramdisk 0x44000000 / tags 0x4e000000、cmdline `bootopt=64S3,32N2,64N2 …`），
+    已用黄金回环 + AOSP mkbootimg 交叉校验（`bootimg-check` run `50336932950`）。
+- **K64 路径的 dtb 检查**：解压成功后 LK 在 `0x41E19992` 读 `r4`（= `tags_addr` 0x4E000000）处的
+  0xd00dfeed magic；即 64 位路径要求 dtb 已经在 `tags_addr`。
+- **platform init 的 ASSERT 死循环**（新发现，可能解释「完全没颜色」）：
+  `0x41E01DB6` 调 `0x41E1663C`，返回值非 0 就走 `0x41E01DBE` 打印 `<ASSERT> platform/mt6735/platform.c`
+  然后 `b .`（`0x41E01DCE`）死循环 → 15~20 s 后 WDT 复位。它在 **boot 命令之前**，
+  所以 `0x41E19E74`/`0x41E1A120` 的 LK 颜色标记根本不会执行。
+- 下一步验证 framebuffer 地址：用 `lk-marker-stock.img` 引导**原机 Android** `boot.img`，
+  `0x41E1A120` 在 32/64 位路径都会经过，应看到**一闪蓝色**再进 Android；看到蓝闪 = `0x7F000000` 正确，
+  否则要另找 LK 真正的 fb 地址。
