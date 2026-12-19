@@ -452,3 +452,18 @@ CI run `50479284736` 成功，工作区 `lk_out/` 已更新：
   （`dtb_off` 用自带 DTB、`wdt_arm(120)`@`0x10212000`、两段 `disable_mmu` 清 cache）+ `README-V168.md`；
 - `v168-ci/.github/workflows/shim.yml`：编 Image + dtbs → `fdtput` 补 `/chosen` 三属性 →
   `mkzimage64` 出 `kernel.shim` → `tools/bootimg.py` 以 `kernel_addr=0x40200000` 打 boot.img。
+
+### shim 构建结果（CI run `50481943600`）
+
+- kernel `404cd0715`（已 `git revert` 掉 4 个调试探针提交：颜色标记 + head.S 关 WDT 探针——
+  它们写的 `0x7F000000`/`0x10007000` 都是错的地址，留着有风险）；
+- shim：入口 `0x40200000`（`.text` 0xdff8）、`dtb_off=0x9858f0`、`compressed=0x9778ea`、
+  `uncompressed=0x18a0000`、magic `0x644d5241`；
+- DTB `/chosen` 已补 `zimage64,cmdline-override`（`console=tty0 ignore_loglevel loglevel=8
+  clk_ignore_unused pd_ignore_unused regulator_ignore_unused iommu.passthrough=1
+  mtk_wdt.nowayout=1 panic=10 AUTO_REBOOT=1800`）与 `linux,initrd-start/end`
+  （`0x44000000` .. `0x44000000 + 2349965`）；
+- `boot.img` 12,351,488 B sha256 `e310d6bd…1757`（kernel_addr `0x40200000`，kernel 段 = shim 载荷，
+  bootopt `64S3,32N2,32N2`）；工作区 `shim_out/`（boot.img / kernel.shim / v168.dtb / Image /
+  initramfs.cpio.gz / build-info.txt / SHA256SUMS）。
+- 用法：`fastboot boot shim_out/boot.img`（或 `fastboot flash boot shim_out/boot.img`），**原机 LK 即可**。
