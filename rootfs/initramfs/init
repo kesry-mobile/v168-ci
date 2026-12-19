@@ -152,6 +152,7 @@ else
 	kmsg "usb serial console: NOT bound (no UDC / no configfs)"
 fi
 kmsg "udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') ; usb_gadget dir: $([ -d /sys/kernel/config/usb_gadget ] && echo yes || echo no) ; /dev/ttyGS0: $([ -e /dev/ttyGS0 ] && echo yes || echo no)"
+kmsg "udc state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ') ; gadget UDC: $(cat /sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null) ; gadget configs: $(ls /sys/kernel/config/usb_gadget/v168ser/configs 2>/dev/null | tr '\n' ' ') ; funcs: $(ls /sys/kernel/config/usb_gadget/v168ser/functions 2>/dev/null | tr '\n' ' ')"
 kmsg "modules loaded: $(grep -c . /proc/modules 2>/dev/null) ; panel initstate: $(cat /sys/module/panel_v168_nt35521/initstate 2>/dev/null || echo none) ; /dev/fb0: $([ -e /dev/fb0 ] && echo yes || echo no)"
 # UDC / 角色切换可能晚到：后台继续重试绑定（成功后 teardown 也会照做）
 ( _n=0; while [ "$_n" -lt 60 ]; do
@@ -187,6 +188,8 @@ done ) &
 #   adb shell su -c "dd if=/dev/block/mmcblk0p20 bs=1024 skip=32768 count=2048 | strings | tail -90"
 #   adb shell su -c "dd if=/dev/block/mmcblk0p20 bs=1024 skip=34816 count=2048 | strings | tail -90"
 # ---------------------------------------------------------------------------
+WATCH_ALIVE_KMSG=$(sed -n 's/.*v168_watch_alive=\([01]\).*/\1/p' /proc/cmdline 2>/dev/null)
+[ -n "$WATCH_ALIVE_KMSG" ] || WATCH_ALIVE_KMSG=0
 WATCH_DEV=""
 WATCH_SLOT_A=32768
 WATCH_SLOT_B=33792
@@ -304,7 +307,12 @@ watch_emit() {	# $1 = src tag, $2 = slot offset in KiB
 	# A: prove the printk path is still alive.  If the next record's dmesg
 	# tail does not contain this marker, the kernel log path is wedged, which
 	# is a completely different failure from "the boot is quiet".
-	echo "<6>V168-WATCH-ALIVE src=$1 seq=$WATCH_SEQ uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" > /dev/kmsg 2>/dev/null
+	#
+	# 2026-12-19: 每秒一条会占满控制台/dmesg，**默认关掉**；要看时在 cmdline 加
+	# v168_watch_alive=1（心跳本身还在写 cache 分区的原始槽位，不影响取证）。
+	if [ "${WATCH_ALIVE_KMSG:-0}" = "1" ]; then
+		echo "<6>V168-WATCH-ALIVE src=$1 seq=$WATCH_SEQ uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" > /dev/kmsg 2>/dev/null
+	fi
 	{
 		echo "###V168-WATCH v1 src=$1 seq=$WATCH_SEQ uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 		echo "boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) pid1=$(cat /proc/1/comm 2>/dev/null) cpus=$(cat /sys/devices/system/cpu/online 2>/dev/null)"
