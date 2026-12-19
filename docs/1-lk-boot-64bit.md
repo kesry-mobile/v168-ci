@@ -367,3 +367,42 @@ kernel `da73e59cd`（CI run `50477908765` 成功，`boot.img` sha256 `9764ad0c�
 判读（刷 `kernel_out/boot.img`，LK 用原机或 `lk-patched-stock.img` 都行）：
 - **设备不再 ~20 s 自动重启**（一直黑屏挂着，要手动重启）→ 内核**真的开始执行**了 → 卡点在内核早期；
 - **仍 ~20 s 复位** → 内核根本没执行 → 卡在 `smc 0x82000200`（ATF 那一侧）。
+
+## 原机 Android 的 /proc/cmdline（2026-12-19，用户提供）
+
+```
+console=tty0 console=ttyMT0,921600n1 root=/dev/ram vmalloc=496M androidboot.hardware=mt6735
+slub_max_order=0 slub_debug=O bootopt=64S3,32N2,32N2 lcm=1-nt35521_dsi_6735_H fps=5934
+vram=13172736 printk.disable_uart=1 bootprof.pl_t=4133 bootprof.lk_t=2432 boot_reason=4
+androidboot.serialno=… androidboot.bootreason=wdt_by_pass_pwk gpt=1
+```
+
+要点：
+- `bootopt=64S3,32N2,32N2`：**第三段是 `32N2`** → 原机 LK 把 64 位标志置 0（32 位启动）。
+  我们的 `boot.img` 是 `bootopt=64S3,32N2,64N2` → 第三段 `64N2` → 标志置 1（64 位路径）——和反汇编的
+  `platform_parse_bootopt`（读 cmdline+0x12 前两字节 `64`/`32`）一致。
+- `androidboot.bootreason=wdt_by_pass_pwk` + `boot_reason=4`：**上一次复位是 WDT 复位** →
+  ~20 s 自动重启确实是看门狗干的，关 WDT 的探针思路成立。
+- `lcm=1-nt35521_dsi_6735_H`：屏是 NT35521 DSI（带 GRAM 的 cmd 模式，推完帧不再刷新 →
+  写 fb 内存屏幕不动的原因）。
+- `vram=13172736`（0xC90000）：帧缓冲 12.56 MiB，起点仍是 DT 的 0x7F000000。
+- `console=ttyMT0,921600n1` + `printk.disable_uart=1`：原机串口是 MTK 的 ttyMT0，本机无串口引出。
+- `bootprof.pl_t=4133 bootprof.lk_t=2432`：原机 preloader 4.1 s、LK 2.4 s。
+  → 说明「走到 `0x41E1A120` 立刻复位」的 SWRST 探针若真生效，重启应该发生在 logo 后 ~2 s，
+  而不是 ~20 s；所以**「SWRST 立即复位」那版探针的时间信号不可靠**（20 s 更像 WDT 超时）。
+
+## 第六轮（2026-12-19）：reset 探针改成「关 WDT + b . 挂住」
+
+因为时间信号不可靠，`--mode reset` 的桩改成：**关 WDT（`WDT_MODE=0x22000014`）后 `b .`**，
+判读不依赖时间：
+
+- **走到插桩点** → WDT 被关、死循环 → 设备**不再自动重启**（一直黑屏挂着，要手动重启）；
+- **没走到** → WDT 仍在 → 仍 ~20 s 自动复位。
+
+CI run `50479284736` 成功，工作区 `lk_out/` 已更新：
+
+| 镜像 | 插桩点 | sha256 |
+| --- | --- | --- |
+| `lk-reset-init.img` | `0x41E01DB6`（platform init ASSERT 检查前） | `57dad808…95ad` |
+| `lk-reset-k64.img` | `0x41E19E74`（进入 64 位路径） | `d696be8b…5da9` |
+| `lk-reset-jump.img` | `0x41E1A120`（即将跳转） | `c58fa34f…5bf6` |
