@@ -11,7 +11,7 @@
 #
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
-#   --tools DIR    把 parted / sgdisk / busybox-mt6771(mke2fs) 放进 /sbin、/bin
+#   --tools DIR    把 parted / sgdisk / mke2fs 放进 /sbin（+ /bin 软链）
 #                  （默认 $REPO/artifacts/tools，来自 mt6771 的 rescue-boot.img，见其 README）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
@@ -21,7 +21,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
-# 工具（parted/sgdisk/busybox-mt6771）默认就用仓库里的 artifacts/tools（不联网）
+# 工具（parted/sgdisk/mke2fs）默认就用仓库里的 artifacts/tools（不联网）
 TOOLS=$REPO/artifacts/tools
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
 CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
@@ -114,11 +114,11 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
             ln -sfn "../sbin/$t" "$ROOT/bin/$t"
         fi
     done
-    if [ -f "$TOOLS/busybox-mt6771" ]; then
-        cp "$TOOLS/busybox-mt6771" "$ROOT/bin/busybox-mt6771"; chmod 0755 "$ROOT/bin/busybox-mt6771"
-        ln -sfn busybox-mt6771 "$ROOT/bin/mke2fs"
+    # mke2fs：一个 busybox 二进制（v1.36.1，按 argv[0] 选 applet），放在 /sbin/mke2fs
+    if [ -f "$TOOLS/mke2fs" ]; then
+        cp "$TOOLS/mke2fs" "$ROOT/sbin/mke2fs"; chmod 0755 "$ROOT/sbin/mke2fs"
     fi
-    info "工具：$(ls "$ROOT/sbin" | tr '\n' ' ') + /bin/mke2fs（busybox-mt6771）"
+    info "工具：$(ls "$ROOT/sbin" | tr '\n' ' ')"
 fi
 
 if [ -n "$MODS" ] && [ -d "$MODS" ]; then
@@ -161,7 +161,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
     echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
-    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs=$([ -x "$ROOT/bin/busybox-mt6771" ] && echo yes || echo no)"
+    echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') mke2fs=$([ -x "$ROOT/sbin/mke2fs" ] && echo yes || echo no)"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"
