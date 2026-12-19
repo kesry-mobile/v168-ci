@@ -11,8 +11,9 @@
 #
 # 产物（artifact `v168-build`）：
 #   boot.img（kernel_addr 0x40200000）、kernel.shim、Image、v168.dtb、initramfs.cpio.gz、
-#   lk-patched.img（原机 LK flag 补丁）、lk-marker.img / lk-reset-*.img（诊断探针）、
-#   build-info.txt、SHA256SUMS
+#   build-info.txt、SHA256SUMS、kernel-build.log
+#   （2026-12-19 起**不再出 LK 相关产物**：原厂 LK 不改，boot.img 走 zimage64 shim 路线；
+#     `lk/patch_stock_lk.py` 与 `artifacts/lk/` 仍留在仓库里，需要时可手动跑）
 #
 # 输入（workflow_dispatch）：
 #   kernel_branch  内核仓分支（默认 v168-7.0.10，实机跑通的分支）
@@ -55,9 +56,7 @@ on:
       - 'initfs/**'
       - 'rootfs/initramfs/**'
       - 'tools/**'
-      - 'lk/**'
       - 'artifacts/boot/header.json'
-      - 'artifacts/lk/**'
 
 env:
   KERNEL_REPO: kesry-mobile/kernel
@@ -109,7 +108,6 @@ jobs:
             gcc zlib1g-dev curl
           aarch64-linux-gnu-gcc --version | head -1
           ccache --version | head -1
-          pip install --quiet capstone
 
       - name: 克隆内核源码
         id: kernel
@@ -380,23 +378,6 @@ jobs:
           PY
           rm -f out/ours.img out/aosp.img out/stock-repacked.img
 
-      - name: 生成原机 LK 补丁（flag + 诊断探针）
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-patched.img --mode flag
-          python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img out/lk-marker.img --mode marker
-          for off in 0x1DB6 0x19E74 0x1A120; do
-            case $off in
-              0x1DB6)  name=init ;;
-              0x19E74) name=k64 ;;
-              0x1A120) name=jump ;;
-            esac
-            python3 lk/patch_stock_lk.py artifacts/lk/lk-stock.img "out/lk-reset-$name.img" --mode reset --offset $off
-          done
-          for f in out/lk-*.report.txt; do echo "--- $f"; cat "$f"; done
-          sha256sum out/lk-*.img
-
       - name: 生成 build-info.txt 与 SHA256SUMS
         run: |
           set -euo pipefail
@@ -420,14 +401,12 @@ jobs:
             echo "kernel_cmdline（DTB /chosen/zimage64,cmdline-override，DTS 自带）=$(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
             echo
             echo "# 产物"
-            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
-                     lk-patched.img lk-marker.img lk-reset-init.img lk-reset-k64.img lk-reset-jump.img; do
+            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img; do
               [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
             done
           } > out/build-info.txt
           ( cd out && : > SHA256SUMS
             for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
-                     lk-patched.img lk-marker.img lk-reset-init.img lk-reset-k64.img lk-reset-jump.img \
                      build-info.txt initfs-info.txt initfs-prod-info.txt; do
               [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
             done )
@@ -445,11 +424,6 @@ jobs:
             out/initfs-info.txt
             out/initfs-prod-info.txt
             out/boot.img
-            out/lk-patched.img
-            out/lk-marker.img
-            out/lk-reset-init.img
-            out/lk-reset-k64.img
-            out/lk-reset-jump.img
             out/build-info.txt
             out/SHA256SUMS
             kernel-build.log

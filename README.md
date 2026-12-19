@@ -26,7 +26,8 @@ zimage64/        zimage64 shim（GPL-2.0，上游 + 我们改的 main.c）：不
 rootfs/          7.0.10 用户态集成包（源码/单元/配置、生产 initramfs、包清单 + 包集）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：**只有 build.yml 一个** —— 内核 + zimage64 shim + initramfs（prod/rescue）
-                 + boot.img（tools/bootimg.py）+ 原机 LK 补丁/探针 + 打包脚本校验，产物 artifact `v168-build`
+                 + boot.img（tools/bootimg.py）+ 打包脚本校验，产物 artifact `v168-build`
+                 （不再出 LK 产物；原厂 LK 不改，`lk/patch_stock_lk.py` 留在仓库里备用）
 ```
 
 > CI 入口只有 `.github/workflows/build.yml`（2026-12-19 把原来的 kernel.yml / shim.yml / lk.yml /
