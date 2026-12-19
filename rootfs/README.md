@@ -26,6 +26,7 @@ boot.img（zimage64 shim + 追加 DTB + 生产 initramfs）
 rootfs/
 ├── README.md                 本文件（总览、软件清单、复现步骤）
 ├── userspace/                自研用户态源码 / 脚本 / 单元 / 配置（104 个文件，见下）
+├── gnss/                     GPS/GNSS 用户态实现：mnl-re 逆向源码（mnld-lite/ABI 桥/扇出）、udev 规则、部署说明（见 gnss/README.md）
 ├── initramfs/                生产 initramfs：init + opt/ 供给脚本（23 个文件）
 └── packages/                 出机包清单与可安装包集（见 packages/README.md）
     ├── dpkg-packages.tsv     622 个 dpkg 已登记包（name/version/status）
@@ -62,7 +63,7 @@ rootfs/
 | `scripts/v168-bt-up.sh` | 蓝牙启动：modprobe 4 个模块 → 等 `hci0` → `hciconfig hci0 up` | `/usr/local/bin/v168-bt-up.sh`（`v168-bt.service`） |
 | `bt/btup.c` | 20 行静态小工具：直接 `ioctl(HCIDEVUP)` 拉起 hci0（不起 BlueZ 单独测 HCI） | 可选 `/usr/local/bin/btup` |
 | `network/`、`networkmanager/` | WiFi power-save drop-in（`99-v168-wifi-powersave.conf`）；`NetworkManager.conf`、安装/回滚脚本、示例连接档案（SSID/PSK 已脱敏为占位符） | `/etc/NetworkManager/...`；由 `nm-install.sh` 安装 |
-| `gnss/` | GNSS 用户态栈：`v168-gnssd.service` + `v168-gnssd-setup.sh`/`pipeline.sh`，NMEA 扇出到 gpsd 与 GeoClue；`v168-earlyopen-probe`、监控/验收脚本 | `/usr/local/bin/`、`/etc/systemd/system/`、`/etc/default/gpsd` 等（由 setup 脚本安装） |
+| `gnss/` | GNSS 用户态**接入层**：`v168-gnssd.service` + `v168-gnssd-setup.sh`/`pipeline.sh`，NMEA 扇出到 gpsd 与 GeoClue；`v168-earlyopen-probe`、监控/验收脚本 | `/usr/local/bin/`、`/etc/systemd/system/`、`/etc/default/gpsd` 等（由 setup 脚本安装）；真正的协议/驱动实现在顶层 `gnss/` |
 | `gps/` | `v168-wmt-gps.c`：经 WMT/STP 驱动 GNSS；`v168-gpio-set.c`、`armhf-test/load.c` | 源码（`v168-wmt-gps` 编译后为 `/usr/local/bin/`） |
 | `keys/v168-keyd.c` | 按键动作守护：音量键 → 背光/音量，左侧自定义键 → 主页动作；按 input 设备名找节点、自动重挂 | 编译为 `/usr/local/bin/v168-keyd`（`v168-keyd.service`） |
 | `touch/` | `99-v168-touch.rules`（去 `ID_INPUT_KEYBOARD`）、`v168-touch.modules-load.conf`、`v168-weston.service`（Weston 自启）、`keys-probe.sh`/`keys-tap.sh` | `/etc/udev/rules.d/`、`/etc/modules-load.d/`、`/etc/systemd/system/` |
@@ -79,6 +80,17 @@ rootfs/
 > `v168-wifi.service` 已被 NetworkManager 取代而 disable；`scripts/boot-*.sh` 是主机侧
 > 测试入口，已从本分支剔除）。真正开机启用的清单以
 > `systemctl list-unit-files 'v168*'` / `multi-user.target.wants` 为准。
+
+### GNSS 的特殊实现（详见 [`gnss/README.md`](gnss/README.md)）
+
+V168 的 GNSS 位于 CONNSYS（与 WiFi/BT 同块），**内核只做上电 + 原始字节搬运**
+（`/dev/gnss0`，STP/BTIF，WMT `func_on(GPS)`），MNL 协议/DSP 固件/NMEA 全在 MTK
+**闭源 `libmnl.so`**（ARM32/bionic/softfp）里。用户态方案因此很特别：
+`gnss/mnl-re/` 里有自写 `mnld-lite`（proxy 模式）、ABI 桥（`libsoftfpmath` /
+`libbionicthr` / `libbionicshim`）、`v168-nmea-fanout`、NVRAM 种子提取与全部逆向/构建脚本；
+运行时把闭源库放进 `/opt/armhf` 的 glibc 运行时并用自带 `ld-linux-armhf.so.3` 启动，
+NMEA 经 socket（GeoClue）/ pty（gpsd）发布。**`libmnl.so` 与原厂 `mnld` 二进制不入库**，
+从自己手机的原厂分区取（步骤见 `gnss/README.md`）。
 
 ### 本地编译命令（静态 aarch64）
 
@@ -129,9 +141,13 @@ wpa_supplicant）就是出机 rootfs 里实际用的包，版本与安装方式�
    `/lib/modules/7.0.10/`（或用 init 的 `/mnt/data/local/tmp/*.ko` 刷入机制）。
 6. **固件**：从自己的原厂 Android 备份把 `/system/etc/firmware/` 的 WMT 固件和
    `nvram` 拷到 `/etc/firmware`（与 `/etc/firmware/WMT_SOC.cfg` 配套）。
-7. **initramfs**：`initramfs/init` + `initramfs/opt/` 打进 `initramfs.cpio.gz`（busybox applet
+7. **GNSS**：按 `gnss/README.md` 组装 `/opt/armhf`（armhf glibc 运行时 + 自编译
+   `libsoftfpmath/libbionicthr/libbionicshim/mnld-lite-proxy/v168-nmea-fanout` +
+   从手机取出的 `libmnl.so`），装 `90-v168-gnss.rules`，拷 `v168-gnssd*` 到 `/opt/armhf`，
+   首次提取 NVRAM 种子；`sh /opt/armhf/v168-gnssd-setup.sh` 接入 gpsd/GeoClue。
+8. **initramfs**：`initramfs/init` + `initramfs/opt/` 打进 `initramfs.cpio.gz`（busybox applet
    软链在构建时创建，见 `initramfs/README.md`）。
-8. **打包**：ext4 镜像放到设备 `/data/local/tmp/v168-rootfs.img`；用 `v168-7.0.10` 内核
+9. **打包**：ext4 镜像放到设备 `/data/local/tmp/v168-rootfs.img`；用 `v168-7.0.10` 内核
    按 `docs/7` 打 `boot.img`（`zimage64 shim` 路线），`fastboot boot boot.img`。
 
 ## 开机验收（rootfs 起来后）

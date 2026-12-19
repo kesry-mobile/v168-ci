@@ -1,0 +1,1 @@
+SUBSYSTEM=="gnss", KERNEL=="gnss0", SYMLINK+="stpgps"

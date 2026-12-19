@@ -14,6 +14,7 @@
 | 目录 | 内容 | 规模 |
 | --- | --- | --- |
 | `rootfs/userspace/` | 自研用户态源码/脚本/systemd 单元/驱动与网络配置/音频 UCM 等 | 104 个文件 |
+| `rootfs/gnss/` | GPS/GNSS 用户态实现：`mnl-re/`（自写 `mnld-lite`、ABI 桥 `libsoftfpmath/libbionicthr/libbionicshim`、`v168-nmea-fanout`、NVRAM 种子提取、逆向/构建脚本）、`90-v168-gnss.rules`、部署 README | 44 个文件（42 源码/脚本 + udev 规则 + README） |
 | `rootfs/initramfs/` | 出机用的生产 initramfs：`init` + `opt/` 供给脚本/单元 | 23 个文件 |
 | `rootfs/packages/` | 出机 rootfs 的 dpkg 清单（622 包）、apt 手工包列表、3 套可安装包集 | 3 个 bundle（NM 68 debs、BlueZ 21 debs、wpa 单包） |
 
@@ -26,6 +27,7 @@
 | WiFi | CONNSYS WMT/STP + gen2 WLAN（`mtk_stp_wmt_soc`/`mtk_wmt_wifi_soc`） | `v168-wmt-launcher`（C，WMT 补丁下载）、`wmt-up`（C，HIF 配置）、`v168-wmt.service`+`v168-wmt-up.sh`、NetworkManager 包集+配置、wpa_supplicant |
 | 蓝牙 | STP BT + HCI 桥（`mtk_stp_bt_soc`） | BlueZ 5.82 包集、`v168-bt.service`+`v168-bt-up.sh`、`btup.c` |
 | GNSS | `gnss-mtk-connsys`（CONNSYS GNSS） | `v168-gnssd.service`+pipeline/setup、`v168-wmt-gps`（C）、gpsd/GeoClue |
+| （GNSS 特殊方案） | `drivers/gnss/mtk-connsys.c` 只是 `/dev/gnss0` 字节搬运 + WMT/STP 上电（`WMTDRV_TYPE_GPS`）；DT 节点 `gnss` 必须放根下、外部 LNA=GPIO61+VCN28 | **协议在闭源 `libmnl.so`**：`/opt/armhf` armhf glibc 运行时 + 自带 loader + `LD_PRELOAD` 三个 ABI 桥 + 自写 `mnld-lite-proxy`（proxy 模式）`|` 静态 `v168-nmea-fanout` → socket(GeoClue)/pty(gpsd)；全部源码/步骤见 [`rootfs/gnss/README.md`](../rootfs/gnss/README.md) |
 | 电源/电池/热 | `mt6328_battery`、`ncp1854_charger`、`auxadc_thermal`、`mtk_wdt`、`pstore` | `v168-battguard`+unit、`install-power.sh`/`verify-power.sh`、`v168-watchdog.conf`、`v168-powerkey.conf` |
 | 输入/传感器 | `mtk-kpd-mt6735` + 上游 goodix touch + `mc3230` | `v168-keyd`（C）、`keys-*.sh`、`61-v168-sensors.rules` |
 | USB/adb/日志 | `musb` mediatek + `f_fs` + `tphy` | `v168-gadget`、`v168-usb-manager`、`v168-adb2`、`v168-usb-watch2`、adbd 34.0.5+`adbd-pollshim`、`v168-console`、`v168-klog`、`v168-watch`/`v168-trail`/`v168-devsnap` 等 |
@@ -55,7 +57,7 @@
 
 1. **摄像**（主线工作仍进行中）：`v168-preview` 与摄像内核改动等定型后再提交。
 2. **闭源件**：WMT/WiFi/BT/GNSS 固件（原厂 Android `/system/etc/firmware` 提取，不重分发）、
-   rootfs 镜像本身（1.3 GB）。
+   GNSS 闭源 `libmnl.so` / 原厂 `mnld` 二进制、rootfs 镜像本身（1.3 GB）。
 3. **个人数据**：WiFi SSID/PSK 已在示例档案中替换为 `example-ssid*` / `<WIFI_PSK>`；
    主机侧脚本中的本机路径已剔除；SSH 密钥/token 不在仓库内。
 
