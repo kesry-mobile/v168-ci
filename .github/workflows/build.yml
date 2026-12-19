@@ -234,11 +234,16 @@ jobs:
           # artifacts/busyboxconfig —— gitlab.alpinelinux.org 对 CI 的 curl 回 418，别在线拉）；
           # 只改四处：STATIC=y（Alpine 默认是动态 musl + PIE）、MKE2FS=y、MKFS_EXT2=y
           cp "$GITHUB_WORKSPACE/artifacts/busyboxconfig" .config
+          # USE_BB_CRYPT：Alpine 的配置用 libc 的 crypt()（musl 在 libc 里），而 glibc ≥2.28 把 crypt
+          # 拆到 libcrypt —— 静态链接时没有 libcrypt.a → undefined reference to `crypt'；
+          # 打开 busybox 自带的 crypt（USE_BB_CRYPT + USE_BB_CRYPT_SHA）就不依赖 glibc 了
           sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' \
                  -e 's/^CONFIG_PIE=y/# CONFIG_PIE is not set/' \
                  -e 's/^# CONFIG_MKE2FS is not set/CONFIG_MKE2FS=y/' \
-                 -e 's/^# CONFIG_MKFS_EXT2 is not set/CONFIG_MKFS_EXT2=y/' .config
-          grep -E '^(CONFIG_STATIC|CONFIG_MKE2FS|CONFIG_MKFS_EXT2)=y|^# CONFIG_PIE' .config
+                 -e 's/^# CONFIG_MKFS_EXT2 is not set/CONFIG_MKFS_EXT2=y/' \
+                 -e 's/^# CONFIG_USE_BB_CRYPT is not set/CONFIG_USE_BB_CRYPT=y/' \
+                 -e 's/^# CONFIG_USE_BB_CRYPT_SHA is not set/CONFIG_USE_BB_CRYPT_SHA=y/' .config
+          grep -E '^(CONFIG_STATIC|CONFIG_MKE2FS|CONFIG_MKFS_EXT2|CONFIG_USE_BB_CRYPT)=y|^# CONFIG_PIE' .config
           yes "" | make oldconfig >/dev/null || true
           make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             LDFLAGS=-static busybox
