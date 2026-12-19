@@ -104,7 +104,7 @@ jobs:
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
           timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu ccache \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross ccache \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
             gcc zlib1g-dev curl
