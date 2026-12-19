@@ -300,3 +300,30 @@ fastboot flash lk artifacts/lk/lk-stock.img   # 原机 lk.img
 - 下一步验证 framebuffer 地址：用 `lk-marker-stock.img` 引导**原机 Android** `boot.img`，
   `0x41E1A120` 在 32/64 位路径都会经过，应看到**一闪蓝色**再进 Android；看到蓝闪 = `0x7F000000` 正确，
   否则要另找 LK 真正的 fb 地址。
+
+## 第三轮（2026-12-19）：framebuffer 通道不可用 → 改用「时间信号」探针（reset 模式）
+
+实机：用 `lk-marker-stock.img`（含 `0x41E1A120` 蓝标记）引导**原机 Android** 也**没有蓝闪**。
+`0x41E1A120` 在 32/64 位路径都会经过（原机 Android 必然走到），所以结论是：
+**写物理 `0x7F000000` 这块内存屏幕不会有反应**（fb 地址不对，或屏是带 GRAM 的 cmd 模式面板，LK 推完帧就不再刷新）。
+→ 之前「内核/LK 颜色没变 = 没走到」的推论作废；颜色这条通道先放下。
+
+新通道 `--mode reset`（`lk/patch_stock_lk.py`）：在指定 4 字节 `bl` 处插桩，桩里
+写 `WDT_SWRST`（`0x10007014 = 0x1209`）触发**立即复位**，再写 `WDT_MODE = 0x22000014`
+（KEY + 关 EN）并 `b .`。效果：**该点被走到 → 立刻重启（~1-2 s）；没走到 → 仍 ~15 s 后复位**。
+不依赖屏幕，只看重启时间。
+
+| 镜像 | 插桩点 | 含义 | sha256 |
+| --- | --- | --- | --- |
+| `lk-reset-init.img` | `0x41E01DB6` | platform init 的 ASSERT 检查前（`bl 0x41e1663c`） | `4b20c848…aff7` |
+| `lk-reset-k64.img` | `0x41E19E74` | 进入 64 位路径（`bl 0x41e03eb4`） | `ce2764df…7aa4` |
+| `lk-reset-jump.img` | `0x41E1A120` | 即将跳转（`bl dprintf 'lk finished'`） | `ada43948…4065` |
+
+CI run `50473696271` 成功，产物在工作区 `lk_out/`。
+
+判读顺序（每次刷一个探针 + 观察重启时间）：
+1. 先验证信号：`lk-reset-jump.img` + **原机** `android/boot.img` → 应**立刻重启**（不进 Android）→ 信号可用；
+2. `lk-reset-jump.img` + `kernel_out/boot.img` → 立刻重启 = LK 走到「即将跳转」→ 问题在 SMC/ATF/内核最早期；
+   仍 15 s → 换 `lk-reset-k64.img`；
+3. `lk-reset-k64.img` → 立刻重启 = 进了 64 位路径（卡在解压或 dtb 检查）；仍 15 s → 换 `lk-reset-init.img`；
+4. `lk-reset-init.img` → 立刻重启 = 走到 platform init 的 ASSERT 检查；仍 15 s = 卡在它之前。
