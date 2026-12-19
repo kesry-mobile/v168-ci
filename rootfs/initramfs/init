@@ -35,8 +35,10 @@ load_early_mods() {
 	for m in /lib/modules/7.0.10/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" 2>/dev/null; then
+			echo "v168-init: early module $(basename "$m") loaded" > /dev/kmsg 2>/dev/null
 			echo ">>> early module: $(basename "$m") loaded"
 		else
+			echo "v168-init: early module $(basename "$m") insmod FAILED" > /dev/kmsg 2>/dev/null
 			echo ">>> early module: $(basename "$m") insmod failed"
 		fi
 		break
@@ -46,8 +48,10 @@ load_early_mods() {
 	for m in /lib/modules/7.0.10/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" enable=1 2>/dev/null; then
+			echo "v168-init: early module $(basename "$m") loaded (enable=1)" > /dev/kmsg 2>/dev/null
 			echo ">>> early module: $(basename "$m") loaded (enable=1)"
 		else
+			echo "v168-init: early module $(basename "$m") insmod enable=1 FAILED" > /dev/kmsg 2>/dev/null
 			echo ">>> early module: $(basename "$m") insmod enable=1 failed"
 		fi
 		break
@@ -80,8 +84,8 @@ setup_usbserial() {
 }
 
 teardown_usbserial() {
-	[ -n "$USBSERIAL_BOUND" ] || return 0
 	G=/sys/kernel/config/usb_gadget/v168ser
+	[ -n "$USBSERIAL_BOUND" ] || [ -d "$G" ] || return 0
 	echo "" > "$G/UDC" 2>/dev/null
 	rm -f "$G/configs/c.1/acm.gs0" 2>/dev/null
 	rmdir "$G/functions/acm.gs0" "$G/configs/c.1/strings/0x409" "$G/configs/c.1" \
@@ -123,6 +127,16 @@ setup_wmt() {
 	[ -s /tmp/wmt.log ] && sed 's/^/>>> wmt: /' /tmp/wmt.log | head -40
 }
 
+# 早期阶段的结论同时写进 /dev/kmsg（→ dmesg → trail 文件），因为屏幕/UART 都没起来时
+# 只有这条通道能读到
+EARLY=/tmp/v168-early.txt
+: > $EARLY
+kmsg() {
+	echo "v168-init: $*" > /dev/kmsg 2>/dev/null
+	echo "$*" >> $EARLY
+	echo ">>> $*"
+}
+
 load_early_mods
 load_wmt_mods
 setup_wmt
@@ -133,10 +147,19 @@ while [ "$_retry" -lt 12 ]; do
 	sleep 1
 done
 if [ -n "$USBSERIAL_BOUND" ]; then
-	echo ">>> usb serial console: bound to $USBSERIAL_BOUND (host /dev/ttyACM* , console=ttyGS0)"
+	kmsg "usb serial console: bound to $USBSERIAL_BOUND (host /dev/ttyACM* , console=ttyGS0)"
 else
-	echo ">>> usb serial console: NOT bound (no UDC / no configfs)"
+	kmsg "usb serial console: NOT bound (no UDC / no configfs)"
 fi
+kmsg "udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') ; usb_gadget dir: $([ -d /sys/kernel/config/usb_gadget ] && echo yes || echo no) ; /dev/ttyGS0: $([ -e /dev/ttyGS0 ] && echo yes || echo no)"
+kmsg "modules loaded: $(grep -c . /proc/modules 2>/dev/null) ; panel initstate: $(cat /sys/module/panel_v168_nt35521/initstate 2>/dev/null || echo none) ; /dev/fb0: $([ -e /dev/fb0 ] && echo yes || echo no)"
+# UDC / 角色切换可能晚到：后台继续重试绑定（成功后 teardown 也会照做）
+( _n=0; while [ "$_n" -lt 60 ]; do
+	[ -n "$USBSERIAL_BOUND" ] && break
+	[ -e /dev/ttyGS0 ] && break
+	setup_usbserial && { echo "v168-init: usb serial console: late bind ok" > /dev/kmsg 2>/dev/null; break; }
+	_n=$((_n + 1)); sleep 2
+done ) &
 
 # ---------------------------------------------------------------------------
 # PORT(v168) ROUND 41 -- "eyes": an evidence channel that survives a freeze.
@@ -513,8 +536,14 @@ trail_snap() {
 		echo "###V168-SNAP v1 src=initramfs phase=$1 uptime=$(cut -d' ' -f1 /proc/uptime) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 		echo "--- cmdline ---"
 		cat /proc/cmdline 2>/dev/null
-		echo "--- dmesg tail ---"
-		dmesg 2>/dev/null | tail -c 48000
+		# 2026-12-19: mtk-msdc 11240000.mmc（mmc1/SD 槽无卡）的探测重试把 dmesg 刷满，
+		# 48 KB 尾巴全是它，把有用的行都挤掉了 —— 这里过滤掉
+		echo "--- dmesg tail (mtk-msdc 11240000 已过滤) ---"
+		dmesg 2>/dev/null | grep -v 'mtk-msdc 11240000' | tail -c 48000
+		echo "--- init log ---"
+		cat /tmp/bootlog.txt 2>/dev/null | tail -c 8000
+		echo "--- early summary ---"
+		cat /tmp/v168-early.txt 2>/dev/null
 		echo "###V168-SNAP-END###"
 	} > $TRAIL.new 2>/dev/null
 	mv $TRAIL.new $TRAIL 2>/dev/null
