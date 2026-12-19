@@ -178,12 +178,29 @@ jobs:
             make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
             ccache --show-stats
           } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
+          # 全部模块都打进 initramfs（面板 / usb-conn-gpio / WMT / WiFi / BT / GNSS …）
           mkdir -p out/modules
+          find "$KBUILD" -name '*.ko' -exec cp {} out/modules/ \;
+          echo "modules: $(ls out/modules | wc -l) 个 .ko，$(du -sh out/modules | cut -f1)"
           for m in panel-v168-nt35521.ko usb-conn-gpio.ko; do
-            f=$(find "$KBUILD" -name "$m" 2>/dev/null | head -1)
-            if [ -n "$f" ]; then cp "$f" out/modules/; else echo "::warning::模块 $m 没编出来"; fi
+            [ -f "out/modules/$m" ] || echo "::warning::模块 $m 没编出来"
           done
-          ls -l out/modules
+
+      - name: 安装 Go（构建 WMT 用户态 wmtctl）
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+
+      - name: 构建 WMT 用户态 wmtctl（Go，arm64 静态）
+        run: |
+          set -euo pipefail
+          go version
+          cd wmt
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/wmtctl" .
+          ls -l "$RUNNER_TEMP/wmtctl"
+          echo "WMTCTL_BIN=$RUNNER_TEMP/wmtctl" >> "$GITHUB_ENV"
 
       - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
         run: |
@@ -200,7 +217,8 @@ jobs:
             python3 - <<'PY'
             import gzip, sys
             data = gzip.open("out/initramfs.cpio.gz", "rb").read()
-            for name in (b"panel-v168-nt35521.ko", b"usb-conn-gpio.ko"):
+            for name in (b"panel-v168-nt35521.ko", b"usb-conn-gpio.ko",
+                         b"sbin/wmtctl", b"vendor/firmware/WMT_SOC.cfg"):
                 ok = name in data
                 print("initramfs 里有 %s: %s" % (name.decode(), ok))
                 assert ok, name.decode() + " 不在 initramfs 里"

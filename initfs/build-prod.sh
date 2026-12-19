@@ -104,7 +104,24 @@ fi
 if [ -n "$MODS" ] && [ -d "$MODS" ]; then
     mkdir -p "$ROOT/lib/modules/7.0.10"
     cp "$MODS"/*.ko "$ROOT/lib/modules/7.0.10/" 2>/dev/null || true
-    info "模块：$(ls "$ROOT/lib/modules/7.0.10" | tr '\n' ' ') -> /lib/modules/7.0.10"
+    info "模块：$(ls "$ROOT/lib/modules/7.0.10" | wc -l) 个 .ko（$(du -sh "$ROOT/lib/modules/7.0.10" | cut -f1)）-> /lib/modules/7.0.10"
+fi
+
+# WMT/WiFi/BT/GNSS 固件（内核 WMT 驱动读 /vendor/firmware，和 rescue initfs 一致）
+WMT_SRC=$REPO/artifacts/wmt
+if [ -d "$WMT_SRC/firmware" ]; then
+    mkdir -p "$ROOT/vendor/firmware"
+    cp -a "$WMT_SRC/firmware/." "$ROOT/vendor/firmware/"
+    chmod -R a+r "$ROOT/vendor/firmware"
+    info "WMT 固件：$(find "$ROOT/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+fi
+
+# WMT 用户态 wmtctl（Go 静态二进制，CI 的 Go 构建步骤给出；没给就跳过）
+if [ -n "${WMTCTL_BIN:-}" ] && [ -f "${WMTCTL_BIN}" ]; then
+    mkdir -p "$ROOT/sbin"
+    cp "${WMTCTL_BIN}" "$ROOT/sbin/wmtctl"
+    chmod 0755 "$ROOT/sbin/wmtctl"
+    info "WMT 用户态：/sbin/wmtctl（$(stat -c%s "$ROOT/sbin/wmtctl") 字节）"
 fi
 
 info "打包 cpio newc + gzip -9 -n"
@@ -122,6 +139,8 @@ rm -f "$OUT/initramfs.cpio"
     echo "opt_files=$(find "$PROD/opt" -type f 2>/dev/null | wc -l)"
     echo "applets=$(echo $APPLETS | wc -w)"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
+    echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
+    echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"
 } > "$OUT/initfs-prod-info.txt"
 cat "$OUT/initfs-prod-info.txt"

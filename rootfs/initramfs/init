@@ -79,7 +79,42 @@ teardown_usbserial() {
 	echo ">>> usb serial: gadget removed (USB handed to the rootfs)"
 }
 
+# WMT / WiFi / BT / GNSS 家族模块（CI 把内核模块全部打进 /lib/modules/7.0.10，固件在
+# /vendor/firmware，wmtctl 在 /sbin/wmtctl）。依赖顺序靠多遍 insmod 兜底。
+load_wmt_mods() {
+	for pass in 1 2 3; do
+		for f in /lib/modules/7.0.10/*stp*.ko /lib/modules/7.0.10/*wmt*.ko \
+			 /lib/modules/7.0.10/*combo*.ko /lib/modules/7.0.10/*wifi*.ko \
+			 /lib/modules/7.0.10/*gnss*.ko /lib/modules/7.0.10/*conninfra*.ko \
+			 /lib/modules/7.0.10/*consys*.ko; do
+			[ -f "$f" ] || continue
+			n=$(basename "$f" .ko)
+			grep -q "^$n " /proc/modules 2>/dev/null && continue
+			insmod "$f" 2>/dev/null && echo ">>> wmt module: $n loaded"
+		done
+	done
+}
+
+setup_wmt() {
+	[ -x /sbin/wmtctl ] || { echo ">>> wmt: /sbin/wmtctl 不在 initramfs 里，跳过"; return 0; }
+	if [ ! -e /dev/wmtdetect ]; then
+		echo ">>> wmt: /dev/wmtdetect 不存在（WMT 驱动没 probe），跳过 wmtctl"
+		return 0
+	fi
+	echo ">>> wmt: /sbin/wmtctl all"
+	/sbin/wmtctl all > /tmp/wmt.log 2>&1 &
+	_i=0
+	while [ "$_i" -lt 10 ]; do
+		[ -s /tmp/wmt.log ] && break
+		_i=$((_i + 1))
+		sleep 1
+	done
+	[ -s /tmp/wmt.log ] && sed 's/^/>>> wmt: /' /tmp/wmt.log | head -40
+}
+
 load_early_mods
+load_wmt_mods
+setup_wmt
 _retry=0
 while [ "$_retry" -lt 12 ]; do
 	setup_usbserial && break
