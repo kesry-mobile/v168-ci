@@ -6,8 +6,9 @@ name: lk-patch
 # 两种模式（互斥，都用同一块 63 字节 rodata 零填充区 0x3FBCD..0x3FC0C）：
 #   flag   ：cmd_boot（fastboot boot）按下载 boot.img 的 cmdline 第三段（64/32）设 64 位标志
 #            0x41E581B0，让 `fastboot boot` 能引导 arm64。
-#   marker ：屏幕颜色标记（无串口定位卡在哪一步）：K64 路径 0x41E19E74（进入 64 位路径）
-#            填橙色 0xE0、0x41E1A120（即将跳转）填蓝色 0x1F，framebuffer 物理 0x7F000000。
+#   marker ：屏幕颜色标记 v2（无串口定位卡在哪一步）：platform init 0x41E01DB6 填橙色 0xE0
+#            （ASSERT 检查前）、0x41E01DCA 填粉色 0xF8（ASSERT 死循环路径）、
+#            0x41E1A120 填蓝色 0x1F（即将跳转）；framebuffer 物理 0x7F000000。
 #
 # 产物：lk-patched.img（flag 模式）、lk-marker.img（marker 模式）、各自 sha256/report。
 # 回滚：fastboot flash lk artifacts/lk/lk-stock.img（或 SP Flash Tool 深刷原机 lk.img）。
@@ -54,7 +55,8 @@ jobs:
           allowed = {
               "out/lk-patched.img": [range(512 + 0x1BAD6, 512 + 0x1BAD6 + 4),
                                      range(512 + 0x3FBCE, 512 + 0x3FBCE + 38)],
-              "out/lk-marker.img": [range(512 + 0x19E74, 512 + 0x19E74 + 4),
+              "out/lk-marker.img": [range(512 + 0x1DB6, 512 + 0x1DB6 + 4),
+                                    range(512 + 0x1DCA, 512 + 0x1DCA + 4),
                                     range(512 + 0x1A120, 512 + 0x1A120 + 4),
                                     range(512 + 0x3FBCE, 512 + 0x3FBCE + 56)],
           }

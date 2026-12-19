@@ -10,10 +10,11 @@
     补丁在 cmd_boot（0x41E1BAD6）插 bl 到 rodata 零填充里的 Thumb 桩，按下载
     boot.img 的 cmdline 第三段（cmdline+0x12，"64"/"32"）设置该标志。
 
-  marker  屏幕颜色标记（无串口定位卡在哪一步）：
-    在 K64 路径的两个点把 framebuffer（物理 0x7F000000）填成颜色：
-      * 0x41E19E74（flag≠0 进入 64 位路径时，原 bl 0x41e03eb4 返回 0x45000000）
-        → 橙色（0xE0 重复）
+  marker  屏幕颜色标记（无串口定位卡在哪一步），三个点按执行顺序：
+      * 0x41E01DB6（platform init 里 bl 0x41e1663c 之前，该调用返回非 0 就 ASSERT 死循环）
+        → 橙色（0xE0 重复），然后原样调用 0x41e1663c 并返回其结果
+      * 0x41E01DCA（<ASSERT> platform/mt6735/platform.c 打印处 → 随后 b . 死循环）
+        → 粉色（0xF8 重复）
       * 0x41E1A120（"lk finished --> jump to linux kernel" 打印处，即将跳转）
         → 蓝色（0x1F 重复）
     共用桩：0x41E3FBCE（同一块 63 字节 rodata 零填充区），先填 8 MiB framebuffer。
@@ -42,13 +43,17 @@ HOOK_OFF = 0x1BAD6          # body 偏移；原指令 mov.w r0,#0x260（4 字节
 HOOK_ORIG = bytes.fromhex("4ff41870")
 FLAG_VAR = 0x41E581B0       # 64 位标志（BSS）
 
-# ---- marker 模式 ----
-M_ENTER_OFF = 0x19E74       # bl 0x41e03eb4（进入 64 位路径，返回 r0=0x45000000）
-M_ENTER_ORIG = bytes.fromhex("eaf71ef8")
-M_JUMP_OFF = 0x1A120        # bl 0x41e1e744（打印 "lk finished --> jump to linux kernel"）
+# ---- marker 模式（v2）----
+# 三个点都在 platform init / boot 流程的公共路径上，按执行顺序：
+M_INIT_OFF = 0x1DB6         # bl 0x41e1663c（platform init 的 ASSERT 检查前）
+M_INIT_ORIG = bytes.fromhex("14f041fc")
+M_ASSERT_OFF = 0x1DCA       # bl 0x41e1e744（<ASSERT> platform/mt6735/platform.c 打印，进死循环前）
+M_ASSERT_ORIG = bytes.fromhex("1cf0bbfc")
+M_JUMP_OFF = 0x1A120        # bl 0x41e1e744（"lk finished --> jump to linux kernel"，即将跳转）
 M_JUMP_ORIG = bytes.fromhex("04f010fb")
-M_ENTER_COLOR = 0xE0        # 橙色
-M_JUMP_COLOR = 0x1F         # 蓝色
+M_INIT_COLOR = 0xE0         # 橙
+M_ASSERT_COLOR = 0xF8       # 粉
+M_JUMP_COLOR = 0x1F         # 蓝
 FB_PA = 0x7F000000
 FB_FILL = 0x00800000        # 8 MiB
 
@@ -98,8 +103,9 @@ def make_flag_stub():
 def make_marker_stub():
     """屏幕颜色标记桩（56 字节）：
        0x00 paint:  r0 = 颜色字节；填 8 MiB @0x7F000000（破坏 r1-r4，保留 r5+、lr）
-       0x22 site_A: 橙色 + 返回 r0=0x45000000（替换 0x41E19E74 的 bl 0x41e03eb4）
-       0x34 site_B: 蓝色（替换 0x41E1A120 的 bl dprintf）
+       0x22 site_A: 橙色，然后调用 0x41e1663c 并返回其结果（替换 0x41E01DB6 的 bl）
+       0x30 site_C: 粉色（替换 0x41E01DCA 的 bl dprintf —— ASSERT 死循环路径）
+       0x34 site_B: 蓝色（替换 0x41E1A120 的 bl dprintf —— 即将跳转）
     """
     A = BASE + CAVE_OFF
     code = bytearray()
@@ -117,11 +123,12 @@ def make_marker_stub():
     code += struct.pack("<I", FB_PA)                    # off26 literal
     code += struct.pack("<I", FB_FILL)                  # off30 literal
     code += u16(0xB500)                                 # off34 site_A: push {lr}
-    code += u16(0x2000 | M_ENTER_COLOR)                 # off36 movs r0,#color
+    code += u16(0x2000 | M_INIT_COLOR)                  # off36 movs r0,#color
     code += make_bl(A + 38, A)                          # off38 bl paint
-    code += struct.pack("<HH", 0xF240, 0x0000)          # off42 movw r0,#0
-    code += struct.pack("<HH", 0xF2C4, 0x5000)          # off46 movt r0,#0x4500
-    code += u16(0xBD00)                                 # off50 pop {pc}
+    code += make_bl(A + 42, 0x41E1663C)                 # off42 bl 0x41e1663c
+    code += u16(0xBD00)                                 # off46 pop {pc}
+    code += u16(0x2000 | M_ASSERT_COLOR)                # off48 site_C: movs r0,#color
+    code += u16(0xE7E5)                                 # off50 b paint
     code += u16(0x2000 | M_JUMP_COLOR)                  # off52 site_B: movs r0,#color
     code += u16(0xE7E3)                                 # off54 b paint
     return bytes(code)
@@ -157,20 +164,25 @@ def verify_with_capstone(img, report, mode):
         assert lit == FLAG_VAR, "字面量不对: %#x (应 %#x)" % (lit, FLAG_VAR)
         report.append("capstone 校验通过：hook=bl %#x，桩字面量=%#x" % (BASE + CAVE_OFF, lit))
     else:
-        dump(BASE + M_ENTER_OFF, 8, "enter-K64 hook")
+        dump(BASE + M_INIT_OFF, 8, "platform-init check hook")
+        dump(BASE + M_ASSERT_OFF, 8, "ASSERT path hook")
         dump(BASE + M_JUMP_OFF, 8, "about-to-jump hook")
         dump(BASE + CAVE_OFF, 56, "stub")
-        for off, want in ((M_ENTER_OFF, BASE + CAVE_OFF + 34),
+        for off, want in ((M_INIT_OFF, BASE + CAVE_OFF + 34),
+                          (M_ASSERT_OFF, BASE + CAVE_OFF + 48),
                           (M_JUMP_OFF, BASE + CAVE_OFF + 52)):
             ins = next(md.disasm(body[off:off + 4], BASE + off))
             assert ins.mnemonic == "bl" and ins.operands[0].imm == want, \
                 "%#x 不是 bl %#x: %s %s" % (BASE + off, want, ins.mnemonic, ins.op_str)
-        insns = list(md.disasm(body[CAVE_OFF:CAVE_OFF + 56], BASE + CAVE_OFF))
         lits = [struct.unpack_from("<I", body, CAVE_OFF + 26)[0],
                 struct.unpack_from("<I", body, CAVE_OFF + 30)[0]]
         assert lits == [FB_PA, FB_FILL], "桩字面量不对: %s" % [hex(x) for x in lits]
-        report.append("capstone 校验通过：hook1=bl %#x(橙) hook2=bl %#x(蓝) 桩字面量=%s"
-                      % (BASE + CAVE_OFF + 34, BASE + CAVE_OFF + 52,
+        inner = next(md.disasm(body[CAVE_OFF + 42:CAVE_OFF + 46], BASE + CAVE_OFF + 42))
+        assert inner.mnemonic == "bl" and inner.operands[0].imm == 0x41E1663C, \
+            "site_A 里没调回 0x41e1663c: %s %s" % (inner.mnemonic, inner.op_str)
+        report.append("capstone 校验通过：init=bl %#x(橙) assert=bl %#x(粉) jump=bl %#x(蓝)；"
+                      "site_A 内 bl 0x41e1663c；桩字面量=%s"
+                      % (BASE + CAVE_OFF + 34, BASE + CAVE_OFF + 48, BASE + CAVE_OFF + 52,
                          [hex(x) for x in lits]))
 
 
@@ -207,7 +219,8 @@ def main(argv):
         img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
         report.append("mode=flag 桩 %d 字节；hook=0x%x -> bl 0x%x" % (len(stub), HOOK_OFF, BASE + CAVE_OFF))
     else:
-        for off, want, name in ((M_ENTER_OFF, M_ENTER_ORIG, "enter"),
+        for off, want, name in ((M_INIT_OFF, M_INIT_ORIG, "init"),
+                                (M_ASSERT_OFF, M_ASSERT_ORIG, "assert"),
                                 (M_JUMP_OFF, M_JUMP_ORIG, "jump")):
             if bytes(body[off:off + 4]) != want:
                 report.append("!! %s 点原字节不符: %s (期望 %s)"
@@ -215,13 +228,14 @@ def main(argv):
                 print("\n".join(report))
                 return 1
         stub = make_marker_stub()
-        img[HEADER_SIZE + M_ENTER_OFF:HEADER_SIZE + M_ENTER_OFF + 4] = \
-            make_bl(BASE + M_ENTER_OFF, BASE + CAVE_OFF + 34)
-        img[HEADER_SIZE + M_JUMP_OFF:HEADER_SIZE + M_JUMP_OFF + 4] = \
-            make_bl(BASE + M_JUMP_OFF, BASE + CAVE_OFF + 52)
+        for off, tgt in ((M_INIT_OFF, CAVE_OFF + 34), (M_ASSERT_OFF, CAVE_OFF + 48),
+                         (M_JUMP_OFF, CAVE_OFF + 52)):
+            img[HEADER_SIZE + off:HEADER_SIZE + off + 4] = make_bl(BASE + off, BASE + tgt)
         img[HEADER_SIZE + CAVE_OFF:HEADER_SIZE + CAVE_OFF + len(stub)] = stub
-        report.append("mode=marker 桩 %d 字节；enter(0x%x,橙0x%02x) jump(0x%x,蓝0x%02x)"
-                      % (len(stub), M_ENTER_OFF, M_ENTER_COLOR, M_JUMP_OFF, M_JUMP_COLOR))
+        report.append("mode=marker(v2) 桩 %d 字节；init(0x%x,橙0x%02x) assert(0x%x,粉0x%02x) "
+                      "jump(0x%x,蓝0x%02x)"
+                      % (len(stub), M_INIT_OFF, M_INIT_COLOR, M_ASSERT_OFF,
+                         M_ASSERT_COLOR, M_JUMP_OFF, M_JUMP_COLOR))
 
     if CAVE_OFF + len(stub) > hi:
         report.append("!! 桩超出零填充区")
