@@ -1,0 +1,44 @@
+#!/bin/sh
+# v168-usb-retire (R183): one-time cleanup of every superseded USB/adb actor.
+# Runs from the initramfs against the mounted rootfs ($1 = $R).
+R=$1
+[ -n "$R" ] || exit 1
+W=$R/etc/systemd/system/multi-user.target.wants
+
+# 1. old gadget bring-up + the two extra watchdogs (replaced by v168-gadget +
+#    v168-usb-manager, which is the single owner of up/down/heal)
+rm -f "$W/v168-adb2.service" "$W/v168-usb-watch2.service" \
+      "$W/v168-usb-role-agent.service" "$W/v168-adb.service" \
+      "$W/v168-usb-watch.service" "$W/v168-usb-role.service"
+rm -f "$R/etc/systemd/system/v168-adb2.service" \
+      "$R/etc/systemd/system/v168-usb-watch2.service" \
+      "$R/etc/systemd/system/v168-usb-role-agent.service" \
+      "$R/etc/systemd/system/v168-usb-role.service" \
+      "$R/etc/systemd/system/v168-adb.service" \
+      "$R/etc/systemd/system/v168-usb-watch.service" \
+      "$R/etc/systemd/system/v168-adb-health.service" \
+      "$R/etc/systemd/system/v168-adb-health.timer" \
+      "$R/etc/systemd/system/timers.target.wants/v168-adb-health.timer"
+
+# 2. superseded scripts / backups
+rm -f "$R/usr/local/sbin/v168-adb" "$R/usr/local/sbin/v168-adb2" \
+      "$R/usr/local/sbin/v168-adb2.bak"* "$R/usr/local/sbin/v168-adb2.orig"* \
+      "$R/usr/local/sbin/v168-usb-role.sh" "$R/usr/local/sbin/v168-usb-role.sh.bak"* \
+      "$R/usr/local/sbin/v168-usb-role-agent.sh" "$R/usr/local/sbin/v168-usb-role-agent.sh.bak"* \
+      "$R/usr/local/sbin/v168-usb-watch" "$R/usr/local/sbin/v168-usb-watch2" \
+      "$R/usr/local/sbin/v168-usb-watch2.bak"* "$R/usr/local/sbin/v168-adb-health" \
+      "$R/usr/local/bin/v168-otg-k176.sh" "$R/usr/local/bin/v168-otg-watch.sh" \
+      "$R/usr/local/sbin/v168-adb2.bak-r177" "$R/usr/local/sbin/v168-adb2.bak-round99"
+
+# 3. the ACM getty was already masked; drop the stale enable symlink too
+rm -f "$W/serial-getty@ttyGS0.service" "$R/etc/systemd/system/serial-getty@ttyGS0.service"
+
+# 4. distro adbd unit (its helper would build its own configfs gadget)
+rm -f "$W/adbd.service" 2>/dev/null
+ln -sf /dev/null "$R/etc/systemd/system/adbd.service" 2>/dev/null
+
+# 5. legacy ffs mount leftovers in fstab (we mount it from v168-gadget only)
+if [ -f "$R/etc/fstab" ] && grep -q 'usb-ffs' "$R/etc/fstab" 2>/dev/null; then
+	sed -i '/usb-ffs/d' "$R/etc/fstab"
+fi
+exit 0

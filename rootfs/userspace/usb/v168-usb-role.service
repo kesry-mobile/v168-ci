@@ -1,0 +1,15 @@
+[Unit]
+Description=V168 USB gadget role sync (gadget only while the port is a device)
+After=systemd-modules-load.service local-fs.target
+# Deliberately no ordering against v168-adb2: this unit starts and stops it.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/v168-usb-role.sh
+# A role flip can arrive while the connector module is still probing; running
+# the script again is harmless, so a plain restart from udev is enough.
+RemainAfterExit=no
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

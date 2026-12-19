@@ -1,0 +1,7 @@
+[Unit]
+Description=V168 adb health watchdog (rebuild the adb function after a host re-enumeration)
+After=v168-adb2.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/v168-adb-health

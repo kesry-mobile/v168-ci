@@ -1,0 +1,14 @@
+[Unit]
+Description=V168 MT6625 WMT transport (modules + wmt-up + netdev)
+After=v168-agent.service systemd-modules-load.service systemd-udevd.service v168-wmt-launcher.service
+Wants=v168-wmt-launcher.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=300
+ExecStart=/usr/local/bin/v168-wmt-up.sh
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

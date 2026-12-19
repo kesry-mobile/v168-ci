@@ -1,0 +1,44 @@
+#!/bin/sh
+# v168-devsnap - R185: one snapshot, very early in every boot, of the things that
+# decide whether D-Bus can start: which /dev is mounted, what /dev/null is, and
+# whether the unprivileged messagebus user can actually open it.
+#
+# Background: every boot since ~09:00 UTC on 2026-10-24, dbus-daemon dies with
+#   "fatal error setting up standard fds: Failed to open /dev/null: Permission denied"
+# for the first few attempts and then starts fine, which leaves wpa_supplicant /
+# avahi / systemd-hostnamed failed for the whole session (no WiFi).  The live
+# system looks correct (devtmpfs, /dev/null 666 root:root), so the difference must
+# be a transient at the moment of the failing attempts.  This unit records it.
+LOG=/var/log/devsnap.log
+# NOTE: /mnt/userdata is mounted later than sysinit (the gadget script mounts it),
+# so a boot-time run must not depend on it -- R185 first version wrote there and
+# the record silently landed on the root filesystem instead.
+MIRROR=/mnt/userdata/devsnap.log
+{
+	echo "=== $(date -u '+%Y-%m-%d %H:%M:%S') uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null) ==="
+	echo "-- /dev mount --"
+	grep -E ' /dev(/| )' /proc/mounts 2>/dev/null
+	ls -ld /dev 2>&1
+	echo "-- nodes --"
+	ls -l /dev/null /dev/zero /dev/random 2>&1
+	stat -c '%a %U:%G %F %n' /dev/null 2>&1
+	echo "-- credentials --"
+	id messagebus 2>&1
+	grep -E 'CapEff|NoNewPrivs|Seccomp' /proc/self/status 2>&1
+	echo "-- can messagebus open /dev/null? --"
+	if command -v setpriv >/dev/null 2>&1; then
+		setpriv --reuid=991 --regid=991 --clear-groups sh -c 'exec 3<>/dev/null' 2>&1 &&
+			echo "open OK" || echo "open FAILED (errno above)"
+	else
+		echo "setpriv missing"
+	fi
+	echo "-- security modules --"
+	cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo "apparmor: n/a"
+	dmesg 2>/dev/null | grep -iE 'apparmor|audit|denied|selinux' | tail -6
+} >> "$LOG" 2>&1
+# keep the file small across many boots
+tail -n 400 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
+# mirror for convenience when the userdata partition is already mounted
+if grep -q ' /mnt/userdata ' /proc/mounts 2>/dev/null; then
+	tail -n 400 "$LOG" > "$MIRROR" 2>/dev/null || true
+fi

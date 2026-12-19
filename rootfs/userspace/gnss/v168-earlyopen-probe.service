@@ -1,0 +1,26 @@
+[Unit]
+# Round 91 harness -- NOT part of the shipping port.  Remove after the test:
+#   systemctl disable --now v168-earlyopen-probe.service
+#   rm -f /etc/systemd/system/v168-earlyopen-probe.service
+#   systemctl daemon-reload
+Description=V168 GNSS early-open probe (Round 91 harness, non-blocking)
+# Ordered before the WMT bring-up on purpose.  Two traps this avoids:
+#  * it must not wait for dev-gnss0.device -- that device is created by
+#    v168-wmt.service, the very unit it is ordered before (unsatisfiable, the
+#    probe then never runs); it loads the module itself instead;
+#  * it must be Type=simple, not Type=oneshot: a oneshot whose main process
+#    exits is stopped immediately and KillMode=control-group takes the forked
+#    probe with it.  Type=simple counts as "started" the moment it is exec'd, so
+#    nothing waits for its 60-90 s run.
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=v168-wmt.service
+
+[Service]
+Type=simple
+ExecStart=/opt/armhf/v168-earlyopen-probe.sh
+TimeoutStartSec=10
+Nice=5
+
+[Install]
+WantedBy=sysinit.target

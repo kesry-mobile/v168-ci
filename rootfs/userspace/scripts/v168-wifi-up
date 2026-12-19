@@ -1,0 +1,84 @@
+#!/bin/sh
+# V168: bring up the MT6625 WiFi link end to end on mainline arm64.
+#
+#   1. load the connectivity modules (no modprobe on this rootfs)
+#   2. let wmt-up push the WMT HIF/STP config and hold /dev/wmtWifi open
+#   3. run wpa_supplicant and wait for the 4-way handshake
+#   4. lease an address with udhcpc
+#
+# Safe to re-run: every step is idempotent.
+
+set -u
+
+MODDIR=/lib/modules/$(uname -r)
+LOG=/var/log/v168-wifi.log
+IF=mt6625_0
+WPA=/usr/sbin/wpa_supplicant
+WPACLI=/usr/sbin/wpa_cli
+WPACONF=/etc/wpa_supplicant/wpa_supplicant.conf
+UDHCPC_SCRIPT=/usr/local/lib/v168-udhcpc.sh
+
+exec >>"$LOG" 2>&1
+echo "=== v168-wifi-up $(date -u 2>/dev/null) ==="
+
+say() { echo "$@"; echo "$@" >/dev/console 2>/dev/null || true; }
+
+# --- 1. modules ---------------------------------------------------------
+LOADED=$(cat /proc/modules 2>/dev/null | awk '{print $1}')
+for m in libarc4 cfg80211 mac80211 mtk_stp_wmt_soc mtk_wmt_wifi_soc wlan_gen2 mtk_wmt_detect; do
+    case " $LOADED " in
+    *" $m "*) continue ;;
+    esac
+    ko=$MODDIR/$m.ko
+    [ -f "$ko" ] || { say "v168-wifi: missing $ko"; continue; }
+    busybox insmod "$ko" && say "v168-wifi: loaded $m"
+done
+
+i=0
+while [ ! -e /dev/wmtdetect ] && [ $i -lt 30 ]; do i=$((i + 1)); sleep 1; done
+[ -e /dev/wmtdetect ] || { say "v168-wifi: no /dev/wmtdetect, abort"; exit 1; }
+
+# --- 2. wmt-up (must stay alive: last close of /dev/wmtWifi unloads WiFi) --
+if ! pgrep -f '/usr/local/bin/wmt-up' >/dev/null 2>&1; then
+    setsid /usr/local/bin/wmt-up >/var/log/v168-wmt-up.log 2>&1 </dev/null &
+    say "v168-wifi: started wmt-up"
+fi
+
+i=0
+while [ ! -d /sys/class/net/$IF ] && [ $i -lt 40 ]; do i=$((i + 1)); sleep 1; done
+if [ ! -d /sys/class/net/$IF ]; then
+    say "v168-wifi: $IF never appeared"
+    exit 1
+fi
+say "v168-wifi: $IF present"
+ip link set $IF up
+
+# --- 3. supplicant ------------------------------------------------------
+[ -f "$WPACONF" ] || { say "v168-wifi: no $WPACONF"; exit 1; }
+mkdir -p /run/wpa_supplicant
+if ! pgrep -x wpa_supplicant >/dev/null 2>&1; then
+    $WPA -B -i $IF -c "$WPACONF" -D nl80211 -f /var/log/v168-wpa.log
+    say "v168-wifi: started wpa_supplicant"
+fi
+
+i=0
+STATE=""
+while [ $i -lt 30 ]; do
+    STATE=$($WPACLI -i $IF status 2>/dev/null | sed -n 's/^wpa_state=//p')
+    [ "$STATE" = "COMPLETED" ] && break
+    i=$((i + 1))
+    sleep 2
+done
+say "v168-wifi: wpa_state=$STATE"
+
+# --- 4. DHCP -----------------------------------------------------------
+[ -x "$UDHCPC_SCRIPT" ] || { say "v168-wifi: missing $UDHCPC_SCRIPT"; exit 1; }
+if ip -4 addr show $IF | grep -q 'inet '; then
+    say "v168-wifi: already has an address"
+else
+    busybox udhcpc -i $IF -s "$UDHCPC_SCRIPT" -q -t 8 -T 3 -b
+    sleep 1
+fi
+ip -4 addr show $IF | sed -n 's/^ *//p' | grep inet || say "v168-wifi: no address"
+ip route | sed -n '1,5p'
+say "v168-wifi: done"

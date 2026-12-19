@@ -1,0 +1,233 @@
+#!/bin/sh
+# v168-usb-manager (R185b) -- the single userspace owner of "who may own the USB
+# port, in which role, and when the gadget must be rebuilt".
+#
+# It never writes configfs, never calls gc, never touches adbd or functionfs.
+# The only mutating action it can take is systemctl start/stop/restart of
+# v168-gadget.service, whose up/down own every part of the gadget lifecycle
+# (gc -d -> kill adbd -> gc -c -> fresh ffs mount -> adbd -> gc -a -> gc -e).
+#
+# Why a rebuild is legitimate here (and what was wrong in R184):
+#   adbd 34 does not survive FUNCTIONFS_DISABLE: it destroys the UsbFfs
+#   transport, leaves ep0/ep1/ep2 open and the "usb ffs open" thread blocked, so
+#   after the host re-enumerates the device stays "offline".  Restarting adbd
+#   alone cannot fix it either: closing the ffs files takes the whole composite
+#   gadget down (measured 2026-10-24).  The vendor's own recovery is what gc
+#   does: drop the gadget, clean ffs, re-create and re-bind.  So a rebuild is the
+#   correct repair -- but it may only fire on a *measured dead transport*, never
+#   on a string that merely exists in a log window.
+#
+# Health signal (R185b): a byte cursor over adbd's lifecycle log.  Only lines
+# written *after* the previous poll are considered, and only the last one
+# decides.  "connected" = FUNCTIONFS_ENABLE / worker spawned.  "dead" =
+# UsbFfsConnection being destroyed / UsbFfs: offline / monitor thread finished.
+# A dead transport with the host still attached (UDC == configured) for DEAD_GRACE
+# seconds is the only thing that triggers a rebuild, at most HEAL_COOLDOWN apart
+# and HEAL_MAX times per manager lifetime.  After a rebuild the detector waits
+# HEAL_SETTLE and starts from a fresh cursor.
+#
+# Manual controls (never needed for normal operation):
+#   touch /run/v168-usb-hold    pause all actions (human at work)
+#   touch /run/v168-usb-heal    one rebuild, consumed immediately
+ROLE=/sys/class/usb_role/11200000.usb-role-switch/role
+VBUS=/sys/class/power_supply/usb-charger-0/online
+HOLD=/run/v168-usb-hold
+HEAL=/run/v168-usb-heal
+RUNIT=v168-gadget.service
+LOG=/mnt/userdata/v168-usb-manager.log
+ADBLOG=/var/log/v168-adb2.log
+POLL=0.5
+SETTLE=2          # role must be stable this long before acting
+HOST_RETRY=5
+DEV_RETRY=2       # a failed bring-up is retried quickly (it now fails fast)
+DEAD_GRACE=2      # dead transport must persist this long before a rebuild
+HEAL_COOLDOWN=60  # minimum spacing between rebuilds
+HEAL_MAX=4        # rebuilds per manager lifetime
+HEAL_SETTLE=12    # ignore the log this long after a rebuild
+BOOT_GRACE=60     # never heal in the first minute of uptime (gadget is settling)
+UNPLUG_SETTLE=1   # rebuild this long after the cable was pulled (proactive)
+
+log() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
+now() { date +%s; }
+active() { [ "$(systemctl is-active $RUNIT 2>&1)" = active ]; }
+udc() { cat /sys/class/udc/*/state 2>/dev/null | head -1; }
+vbus() { cat "$VBUS" 2>/dev/null | head -1; }
+
+log_size() { wc -c < "$ADBLOG" 2>/dev/null || echo 0; }
+
+# Consume the adbd log since cursor $1; echo "<verdict>|<matched line>".
+# The matched line is echoed back because this runs in a subshell: a verdict
+# without its evidence is exactly what made the R184 heuristic unusable.
+scan_log() {
+	sz=$(log_size)
+	[ "$sz" -lt "$1" ] && { echo "|"; return; }   # log replaced, resync below
+	chunk=$(tail -c +$(( $1 + 1 )) "$ADBLOG" 2>/dev/null | tail -c 65536)
+	# keep only the last matching line of the chunk, in file order
+	last=$(printf '%s\n' "$chunk" | grep -E 'FUNCTIONFS_ENABLE|UsbFfs-worker thread spawned|UsbFfsConnection being destroyed|UsbFfs: offline|monitor thread finished' | tail -n 1)
+	case "$last" in
+	*FUNCTIONFS_ENABLE*|*worker\ thread\ spawned*) echo "alive|$last" ;;
+	*being\ destroyed*|*UsbFfs:\ offline*|*monitor\ thread\ finished*) echo "dead|$last" ;;
+	*) echo "|" ;;
+	esac
+}
+
+log "start (pid $$) cursor=$(log_size) heal=measured"
+want=""; cand=""; cand_since=0
+last_host=0; last_dev=0
+cur=$(log_size)        # ignore history: only lines written while we run count
+dead_since=0; last_heal=0; heals=0; settle_until=0
+heal_started=0         # for the "recovered after Ns" line
+last_role=""           # previous role, to catch device -> none (cable pulled)
+unplug_at=0            # when the cable was pulled, for the proactive rebuild
+last_udc=""            # previous UDC state (configured/default -> not attached)
+# Last *measured* adbd state, kept across polls: an unplug leaves "dead" in the
+# log and then the log goes quiet, so the replug itself produces no new verdict.
+# Only the pair (last verdict == dead, host attached again) can be judged later.
+last_v=""
+
+while :; do
+	r=$(cat "$ROLE" 2>/dev/null)
+	t=$(now)
+
+	if [ -e "$HOLD" ]; then
+		# Do NOT advance the log cursor while paused: the whole point of the hold
+		# file is to freeze the manager, and skipping the window loses exactly the
+		# "transport died" evidence it would need after the pause is released
+		# (measured: a physical replug during a hold left adb offline because the
+		# cursor had moved past the dead-transport line).
+		sleep $POLL; continue
+	fi
+
+	# ---- proactive rebuild when the cable is pulled -------------------------
+	# The 410 rootfs does this with a udev rule on "USB removed"
+	# (99-hotplug-restart-gc.rules -> restart-gc.sh -> restart the adbd unit):
+	# rebuild at unplug time, so the next attach already finds a fresh adbd and
+	# recovery costs only the host's own enumeration instead of a rebuild (our
+	# replug recovery was 10-13 s, almost all of it the rebuild).
+	#
+	# Signals measured 2026-10-24 on this device:
+	#   * role file keeps saying "device" after the cable is out   -> useless
+	#   * usb-charger-0/online stayed 1 through a 10 s unplug       -> useless
+	#   * udc "configured"/"default" -> "not attached" within ~1 s  -> usable
+	st=$(udc)
+	if { [ "$last_udc" = configured ] || [ "$last_udc" = default ]; } &&
+		[ "$st" = "not attached" ] && [ "$r" != host ]; then
+		unplug_at=$t
+		log "cable removed (udc $last_udc -> not attached) -> proactive rebuild in ${UNPLUG_SETTLE}s"
+		if [ "$heal_started" -eq 0 ]; then heal_started=$t; fi
+	fi
+	last_udc="$st"
+	if [ "$unplug_at" -ne 0 ]; then
+		if [ "$st" = "not attached" ] && [ "$r" != host ] &&
+			[ $((t - unplug_at)) -ge $UNPLUG_SETTLE ] && active; then
+			unplug_at=0
+			if [ "$heals" -lt "$HEAL_MAX" ] && [ $((t - last_heal)) -ge $HEAL_COOLDOWN ]; then
+				last_heal=$t; heals=$((heals + 1)); heal_started=$t
+				log "rebuilding the gadget while the port is empty (proactive) [$heals/$HEAL_MAX]"
+				systemctl restart $RUNIT >> "$LOG" 2>&1
+				settle_until=$((t + HEAL_SETTLE)); dead_since=0; last_v=""
+				log "  -> active=$(systemctl is-active $RUNIT 2>&1) udc=$(udc) adbd=$(pidof adbd 2>/dev/null)"
+			fi
+		elif [ "$st" != "not attached" ] || [ "$r" = host ]; then
+			unplug_at=0    # cable came back, or this is an OTG session
+		fi
+	fi
+
+	# ---- opt-in single rebuild (touch /run/v168-usb-heal) ------------------
+	if [ -e "$HEAL" ]; then
+		rm -f "$HEAL"
+		if active; then
+			log "HEAL file -> restart $RUNIT (manual)"
+			systemctl restart $RUNIT >> "$LOG" 2>&1
+			heals=$((heals + 1)); last_heal=$t; heal_started=$t
+			settle_until=$((t + HEAL_SETTLE)); dead_since=0; last_v=""
+			log "  -> active=$(systemctl is-active $RUNIT 2>&1) udc=$(udc) adbd=$(pidof adbd 2>/dev/null)"
+		fi
+	fi
+
+	if [ "$r" != "$cand" ]; then cand="$r"; cand_since=$t; fi
+	if [ $((t - cand_since)) -lt $SETTLE ]; then sleep $POLL; continue; fi
+	case "$r" in
+	host)
+		if [ "$want" != host ]; then want=host; log "role=host (stable) -> gadget must be DOWN"; fi
+		if active && [ $((t - last_host)) -ge $HOST_RETRY ]; then
+			last_host=$t
+			log "stopping $RUNIT for OTG host mode"
+			systemctl stop $RUNIT >> "$LOG" 2>&1
+			log "  -> active=$(systemctl is-active $RUNIT 2>&1) udc=$(udc)"
+		fi
+		;;
+	device)
+		if [ "$want" != device ]; then want=device; log "role=device (stable) -> gadget must be UP"; fi
+		if ! active && [ $((t - last_dev)) -ge $DEV_RETRY ]; then
+			last_dev=$t
+			log "starting $RUNIT"
+			systemctl start $RUNIT >> "$LOG" 2>&1
+			settle_until=$((t + HEAL_SETTLE)); dead_since=0; last_v=""; heal_started=$t
+			log "  -> active=$(systemctl is-active $RUNIT 2>&1) udc=$(udc) adbd=$(pidof adbd 2>/dev/null)"
+		elif active; then
+			if [ "$t" -lt "$settle_until" ]; then
+				# Do NOT advance the cursor here: the gadget-up sequence writes
+				# the very FUNCTIONFS_ENABLE / worker-spawned lines that prove
+				# the repair worked.  Skipping them kept last_v == dead and made
+				# the manager rebuild the gadget again every HEAL_COOLDOWN.
+				sleep $POLL; continue
+			fi
+			# ---- measured health check --------------------------------
+			res=$(scan_log "$cur")
+			v=${res%%|*}
+			hit=${res#*|}
+			cur=$(log_size)
+			[ -n "$v" ] && last_v="$v"
+			up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+			if [ "$last_v" = alive ]; then
+				# A healthy transport resets the throttle as well: the cooldown
+				# exists to stop a *failing* repair from looping, not to delay
+				# the repair of a later, unrelated disconnect.
+				if [ "$heal_started" -ne 0 ]; then
+					log "transport healthy again after $((t - heal_started))s"
+					heal_started=0
+				fi
+				dead_since=0; heals=0; last_heal=0
+			elif [ "$up" -lt "$BOOT_GRACE" ]; then
+				dead_since=0                       # boot: gadget still settling
+			elif [ "$last_v" = dead ]; then
+				# A dead adbd transport is the ONLY unplug signal this device
+				# gives us: role stays "device" and the UDC stays "configured"
+				# for the whole unplug (both measured 2026-10-24; only gc -d
+				# moves the UDC).  So the rebuild must NOT wait for the UDC to
+				# change -- waiting delayed it until after the cable came back,
+				# and the host then saw the device twice: once as the old, dead
+				# gadget and once more when the rebuild re-enumerated (measured:
+				# 18:46:07 appear / 18:46:17 vanish / 18:46:20 appear).
+				# Rebuilding right away (2 s) overlaps the unplugged window; if
+				# the cable is already back, up binds it and the host gets a
+				# single clean enumeration instead of two.
+				if pidof adbd >/dev/null 2>&1; then
+					if [ "$dead_since" -eq 0 ]; then
+						dead_since=$t
+						log "adbd transport dead while host is attached -> watching ${DEAD_GRACE}s (evidence: $(printf '%s' "$hit" | tail -c 120))"
+					fi
+				else
+					dead_since=0
+				fi
+			else
+				dead_since=0
+			fi
+			if [ "$dead_since" -ne 0 ] && [ $((t - dead_since)) -ge $DEAD_GRACE ]; then
+				if [ "$heals" -lt "$HEAL_MAX" ] && [ $((t - last_heal)) -ge $HEAL_COOLDOWN ]; then
+					last_heal=$t; heals=$((heals + 1)); dead_since=0; heal_started=$t
+					log "adb transport dead ${DEAD_GRACE}s (udc=$(udc), adbd=$(pidof adbd 2>/dev/null)) -> rebuild gadget (gc cleanup+re-ffs) [$heals/$HEAL_MAX]"
+					systemctl restart $RUNIT >> "$LOG" 2>&1
+					settle_until=$((t + HEAL_SETTLE)); last_v=""
+					log "  -> active=$(systemctl is-active $RUNIT 2>&1) udc=$(udc) adbd=$(pidof adbd 2>/dev/null)"
+				fi
+			fi
+		fi
+		;;
+	*)
+		if [ "$want" != none ]; then want=none; log "role='${r:-<none>}' -> no action"; fi
+		;;
+	esac
+	sleep $POLL
+done

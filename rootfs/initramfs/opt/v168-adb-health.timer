@@ -1,0 +1,10 @@
+[Unit]
+Description=V168 adb health watchdog timer (every 10 s)
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=10
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target

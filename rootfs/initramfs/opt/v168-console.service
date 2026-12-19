@@ -1,0 +1,16 @@
+[Unit]
+Description=V168 root shell on the ACM serial port
+# The ACM console holds /dev/ttyGS0 and an open ACM tty makes the gadget
+# bind/unbind fail, so systemd must stop it first and start it last.  Tying it
+# to the gadget removes the manual stop/start dance from the gadget script.
+Requires=v168-gadget.service
+After=v168-gadget.service local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-console
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,5 @@
+# PORT(v168): the GT9xx reports BTN_TOUCH plus the panel's three virtual keys,
+# which makes udev's input_id tag it as a keyboard as well as a touchscreen and
+# libinput then hands weston a keyboard capability.  It is a pure touchscreen
+# for our purposes, so drop the keyboard tag (and keep ID_INPUT_TOUCHSCREEN).
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{ID_INPUT_KEYBOARD}="0"

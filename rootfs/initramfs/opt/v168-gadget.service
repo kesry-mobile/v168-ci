@@ -1,0 +1,14 @@
+[Unit]
+Description=V168 USB gadget (configfs g1 via gc: adb + acm + rndis)
+Before=v168-console.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=180
+ExecStart=/usr/local/sbin/v168-gadget up
+ExecStop=/usr/local/sbin/v168-gadget down
+
+[Install]
+WantedBy=multi-user.target

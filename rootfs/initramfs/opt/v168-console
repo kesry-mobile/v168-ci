@@ -1,0 +1,23 @@
+#!/bin/sh
+# Raw root shell on the ACM (gadget serial) port, so the USB link stays
+# debuggable even when adb is not cooperating.
+#
+# Deliberately not serial-getty@: on this kernel dev-ttyGS0.device never
+# showed up in time and the unit failed on a 90 s dependency timeout.  A plain
+# loop also survives gadget re-inits - if /dev/ttyGS0 disappears we simply wait
+# for it to come back.
+while :; do
+	if [ -c /dev/ttyGS0 ]; then
+		stty -F /dev/ttyGS0 115200 sane -echo icrnl 2>/dev/null
+		{
+			echo ""
+			echo "[v168 serial shell ready $(date -u 2>/dev/null)]"
+			if [ -f /var/log/v168-adbd.log ]; then
+				echo "[tail /var/log/v168-adbd.log]"
+				tail -n 25 /var/log/v168-adbd.log 2>/dev/null
+			fi
+		} > /dev/ttyGS0 2>/dev/null
+		/bin/sh -i < /dev/ttyGS0 > /dev/ttyGS0 2>&1
+	fi
+	sleep 1
+done

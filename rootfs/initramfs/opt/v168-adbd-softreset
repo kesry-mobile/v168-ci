@@ -1,0 +1,47 @@
+#!/bin/sh
+# R182: recover adbd / re-enumerate the adb function WITHOUT destroying the
+# configfs functions or the functionfs mount.
+#
+# Why: the old "systemctl restart v168-adb2" path does
+#   gc -c  ->  umount /dev/usb-ffs/adb  ->  gc -a ffs  ->  mount  ->  adbd
+# and unmounting functionfs while the ffs function is (or was just) bound can
+# panic inside ffs_fs_kill_sb -> cancel_work_sync; on this phone a panic is a
+# reset, and because the initramfs always arms RTC FAST_BOOT the phone then
+# sits in the stock fastboot loader until someone runs `fastboot boot`.
+#
+# This script never unmounts anything.  It just unbinds the UDC, lets a fresh
+# adbd own ep0 again and re-binds, which is enough for the host to re-enumerate
+# and for adbd to get a new FUNCTIONFS_ENABLE.
+LOG=/var/log/v168-adb2.log
+say() { echo "v168-softreset: $*" >> $LOG; }
+
+say "=== start $(date) ==="
+# 1. drop adbd through the unit's cgroup, then make sure nothing is left
+systemctl stop v168-adb2.service 2>/dev/null
+pids=$(pidof adbd 2>/dev/null)
+[ -n "$pids" ] && kill -9 $pids
+sleep 1
+say "adbd gone (was [$pids])"
+
+# 2. unbind the UDC: the host sees a disconnect and no ffs function is bound
+gc -d >> $LOG 2>&1
+say "gc -d rc=$? udc=[$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)]"
+sleep 1
+
+# 3. fresh adbd: opens ep0 again and writes descriptors (ffs state was reset
+#    when the previous owner closed ep0)
+/usr/local/bin/adbd >> $LOG 2>&1 &
+i=0
+while [ $i -lt 10 ]; do
+	[ -e /dev/usb-ffs/adb/ep1 ] && break
+	sleep 1
+	i=$((i + 1))
+done
+say "adbd pid=[$(pidof adbd)] eps=[$(ls /dev/usb-ffs/adb 2>/dev/null | tr '\n' ' ')]"
+
+# 4. bind again -> host re-enumerates and adbd gets FUNCTIONFS_ENABLE
+gc -e >> $LOG 2>&1
+say "gc -e rc=$? state=[$(cat /sys/class/udc/*/state 2>/dev/null | head -1)]"
+sleep 2
+say "done state=[$(cat /sys/class/udc/*/state 2>/dev/null | head -1)] usb0=[$(ip -br addr show usb0 2>/dev/null | tr -s ' ')]"
+grep 'adbd    :' $LOG | tail -6 >> $LOG

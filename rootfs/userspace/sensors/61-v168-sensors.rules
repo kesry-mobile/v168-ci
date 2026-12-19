@@ -1,0 +1,30 @@
+# V168 (MT6735T) sensor glue for iio-sensor-proxy
+#
+# Why this file exists
+# -------------------
+# get_near_level() in iio-sensor-proxy 3.7 reads the udev property
+# PROXIMITY_NEAR_LEVEL first and only falls back to the kernel attribute
+# in_proximity_nearlevel (=> the DT's 1700) when the property is absent, and it
+# wraps whichever value it picks in a 0.9/1.1 hysteresis band.  With the chip
+# configured the way the mainline driver leaves it (PS gain 64x, PS integration
+# time 0.37 ms, LED current at the chip default) a flat finger on the glass
+# only reaches ~1150, i.e. below the DT threshold, so the operating point has to
+# be moved from userspace.  Measured on the device (k158):
+#
+#   nothing in front       raw ~ 175
+#   hand a few cm away     raw ~ 270
+#   flat finger on glass   raw ~ 1150     (1138..1197)
+#   finger ~1 cm above     raw ~ 770..1000
+#
+# 800 sits 4.6x above the ambient reading and 1.4x below "ear on the glass" (the
+# case that matters for blanking the screen during a call).  Raise it towards the
+# DT value (1700) if the PS LED current is ever raised to the vendor's 100 mA
+# (ledctrl = 0xff, from the vendor stk3x1x_cust_alsps.c), which roughly doubles
+# the readings -- the mainline stk3310 driver never writes LEDCTRL.
+#
+# Testing by hand: iio-sensor-proxy refcounts by D-Bus client connection, so a
+# one-shot `busctl call ... ClaimProximity` is released the moment busctl exits
+# and no polling happens at all.  Use a long-lived client (monitor-sensor, a
+# desktop, a call UI) or ProximityNear stays false however close the object is.
+
+ACTION=="add", SUBSYSTEM=="iio", TEST=="in_proximity_raw", ENV{PROXIMITY_NEAR_LEVEL}="800"

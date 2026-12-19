@@ -1,0 +1,13 @@
+[Unit]
+Description=V168 early /dev + D-Bus credential snapshot (R185)
+DefaultDependencies=no
+After=sysinit.target local-fs.target
+Before=dbus.service dbus.socket wpa_supplicant.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-devsnap
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,57 @@
+[Unit]
+Description=V168 GNSS daemon (MTK MNL library -> NMEA for gpsd and GeoClue)
+# See docs/28-GNSS-and-gpsd-desktop.md in the port's repository.
+# /dev/gnss0 is created by the module autoload triggered from the port's
+# initramfs; wait for the device instead of racing it.
+After=systemd-udev-settle.service
+Wants=dev-gnss0.device
+#
+# Round 90: the daemon opens /dev/gnss0, which powers the GNSS block on.  It is
+# therefore the first consumer to touch the WMT/STP transport after boot, and a
+# failing bring-up used to be retried in a tight loop (see RestartSec below).
+# Bound it: 8 starts inside 15 minutes, then stay down and log instead of
+# hammering the transport.
+StartLimitIntervalSec=900
+StartLimitBurst=8
+
+[Service]
+Type=simple
+# argv[0] is the loader, so name the journal lines after the daemon instead.
+SyslogIdentifier=v168-gnssd
+# The MTK library (libmnl.so) is bionic/softfp, so the armhf runtime and the
+# three ABI shims are mandatory -- and in this order: the float-ABI bridge
+# first, then the pthread and shim layers (see docs/27, Round 86).
+Environment=LD_LIBRARY_PATH=/opt/armhf
+Environment=LD_PRELOAD=/opt/armhf/libsoftfpmath.so:/opt/armhf/libbionicthr.so:/opt/armhf/libbionicshim.so
+Environment=PATH=/opt/armhf:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# serve <socket> <tty>: publishes NMEA on the socket (GeoClue [network-nmea])
+# and on a pty the daemon symlinks to <tty> (gpsd DEVICES).
+# The daemon (and the MTK library it loads) is an armhf *glibc* binary.  It is
+# started through the loader that ships with it in /opt/armhf instead of relying
+# on the host's /lib/ld-linux-armhf.so.3: on a musl image (Alpine, and therefore
+# postmarketOS) that path does not exist at all and a glibc binary started
+# directly only ever produces "status=127".  Going through the bundled loader
+# makes the daemon independent of the host libc -- nothing but the arm32 compat
+# of the running kernel is needed.
+# serve <socket> <tty>: the daemon is
+#     mnld-lite-proxy proxy <secs> 0xfe | v168-nmea-fanout <socket> <tty>
+# (see userspace/gnss/v168-gnssd-pipeline.sh).  Round 90 removed the old
+# single-process `mnld-lite serve` mode: the MTK library's own message-publishing
+# path called a NULL callback from an uninitialised context and killed the
+# daemon with SIGSEGV as soon as it had anything to log (core-dump analysis in
+# notes/round90-gnss-bringup-race.md sec.10).  The proxy mode is the path that
+# never showed that bug, and the fan-out is a dependency-free byte mover.
+ExecStart=/opt/armhf/v168-gnssd-pipeline.sh /run/v168-gnss.sock /dev/ttyGNSS0
+# The daemon owns /dev/gnss0 for its whole life: opening it powers the GNSS
+# block on, exiting powers it off.  Keep it alive.
+Restart=always
+# Round 90: a bring-up that failed was retried every 5 s and every attempt
+# powered the GNSS block on/off again (up to 700 times a day).  Back off
+# instead: 2, 4, 8, 16, 32, 64 s ... and let the StartLimit* pair above stop
+# the unit outright if it never comes up.
+RestartSec=2
+RestartSteps=6
+RestartMaxDelaySec=64
+
+[Install]
+WantedBy=multi-user.target

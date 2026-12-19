@@ -1,0 +1,13 @@
+[Unit]
+Description=V168 kernel log mirror (survives panic/reboot)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/v168-klog
+Restart=always
+RestartSec=2
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
