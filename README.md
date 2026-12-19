@@ -22,8 +22,11 @@ tools/           经过验证、可复用的脚本
 artifacts/       原机镜像的解包产物（boot.img → header/dtb/dts/ramdisk 清单）
 initfs/          rescue initramfs 的源码与构建脚本（CI 里构建 initramfs.cpio.gz）
 wmt/             WMT/WiFi 用户态 wmtctl（Go，替代原厂 bionic wmt_loader/6620_launcher）
+zimage64/        zimage64 shim（GPL-2.0，上游 + 我们改的 main.c）：不改 LK 的 64 位引导
+rootfs/          7.0.10 用户态集成包（源码/单元/配置、生产 initramfs、包清单 + 包集）
 workflows/       可执行的操作流程（刷机、构建、回滚）
-.github/         CI 工作流：kernel.yml（内核 + initramfs + boot.img）、lk.yml（LK_64）
+.github/         CI 工作流：kernel.yml（内核 + initramfs + boot.img）、shim.yml（zimage64 shim）、
+                 lk.yml（重建 LK_64，已弃用）、lk-patch.yml（原机 LK 二进制补丁 + 探针）、bootimg-check.yml
 ```
 
 `docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
@@ -32,7 +35,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
 - 每个专题文档写清：结论、证据（本机镜像 / 源码 / 社区链接 / 实测）、风险与待验证项。
-- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）。
+- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[3-64bit-chain.md](docs/3-64bit-chain.md)（64 位启动链）、[4-watchdog.md](docs/4-watchdog.md)（看门狗）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）、[6-modem-port.md](docs/6-modem-port.md)（modem 移植，暂停）、[7-不改LK启动Linux移植指南.md](docs/7-不改LK启动Linux移植指南.md)（第三方 zimage64 shim 方案）、[8-rootfs-7.0.10.md](docs/8-rootfs-7.0.10.md)（7.0.10 rootfs 集成包）。
 
 ## 工具约定
 
