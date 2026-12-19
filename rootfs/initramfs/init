@@ -247,7 +247,11 @@ WATCH_SEQ=0
 # that is the moment the component bind (and with it the racy first commit) is
 # over.  The deadline is only a fallback for "the panel never loads at all".
 SMP_UP_DEADLINE=60		# fallback: online the cores even if no marker shows up
-BOOT_OK_DEADLINE=150		# reset the phone if the boot never completes
+# 2026-12-20: BOOT_OK_DEADLINE（「150 s 还没看到 Debian 的 V168-BOOT-OK 就 sysrq-b 复位」）
+# 是 bring-up 期「别把手机晾在那儿」的保护，属于上一轮测试留下的默认行为；调试阶段**默认关掉**。
+# 要启用就在 cmdline（DTB /chosen/zimage64,cmdline-override）里写 v168_boot_deadline=<秒>。
+BOOT_OK_DEADLINE=$(sed -n 's/.*v168_boot_deadline=\([0-9][0-9]*\).*/\1/p' /proc/cmdline 2>/dev/null)
+[ -n "$BOOT_OK_DEADLINE" ] || BOOT_OK_DEADLINE=0
 SMP_UP_DONE=""
 BW_DONE=""
 BOOT_OK_SEEN=""
@@ -266,7 +270,8 @@ boot_watchdog() {
 	# userspace exists means nobody ever arms or feeds mtk_wdt, so the
 	# hardware watchdog cannot bring it back (k99 did exactly that).
 	[ -n "$BW_DONE" ] && return 0
-	# 2026-12-20: 没有 rootfs 时我们是有意停在 initramfs（等 AUTO_REBOOT），别在 150 s 把会话掐掉
+	# 2026-12-20: BOOT_OK_DEADLINE 默认关（0）；没有 rootfs 时还额外打 /tmp/v168-stay 标记
+	[ "$BOOT_OK_DEADLINE" -gt 0 ] || { BW_DONE="ok"; return 0; }
 	[ -e /tmp/v168-stay ] && { BW_DONE="ok"; return 0; }
 	boot_ok_seen && { BW_DONE="ok"; return 0; }
 	_up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
@@ -491,8 +496,12 @@ fi
 
 exec >/dev/console 2>&1
 
+# 2026-12-20: AUTO_REBOOT（停在 initramfs 后 N 秒自动重启回 Android）同样是 bring-up 期留下的
+# 保护（原来默认 120、DTS cmdline 里是 1800）。调试阶段**默认关掉**：只有 cmdline 里显式写了
+# AUTO_REBOOT=<秒>（且 >0）才会自动重启，否则一直停在 initramfs（长按电源 / 手动重启才走）。
 AUTO_REBOOT=$(sed -n 's/.*AUTO_REBOOT=\([0-9][0-9]*\).*/\1/p' /proc/cmdline 2>/dev/null)
-[ -n "$AUTO_REBOOT" ] || AUTO_REBOOT=120
+[ -n "$AUTO_REBOOT" ] || AUTO_REBOOT=0
+[ "$AUTO_REBOOT" -gt 0 ] 2>/dev/null || AUTO_REBOOT=0
 [ "$AUTO_REBOOT" = "0" ] && echo ">>> AUTO_REBOOT=0: the initramfs will not reboot on its own"
 
 LOG=/tmp/bootlog.txt
@@ -1743,8 +1752,11 @@ echo "udc      : $(ls /sys/class/udc 2>/dev/null)"
 echo "=== V168 END OF BOOT LOG ==="
 dump_log
 
-if [ "$AUTO_REBOOT" = "0" ]; then
-	echo ">>> AUTO_REBOOT=0: staying here forever (power cycle to leave)"
+# 2026-12-20: AUTO_REBOOT 默认 0 = 不自动重启（原来是 120，DTS 里是 1800 —— 都是上一轮测试
+# 留下的）。要自动回 Android 就在 cmdline 里写 AUTO_REBOOT=<秒>；否则停在这里等手动重启
+# （长按电源；重启前会先清 PMIC RTC_PDN1 的 KPOC/FAST_BOOT 位，见 v168_normal_boot）。
+if [ "$AUTO_REBOOT" -le 0 ] 2>/dev/null; then
+	echo ">>> AUTO_REBOOT=0: staying here forever (power cycle / manual reboot to leave)"
 	exec /bin/sh
 fi
 
