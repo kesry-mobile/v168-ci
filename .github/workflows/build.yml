@@ -178,12 +178,18 @@ jobs:
             make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
             ccache --show-stats
           } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
-          # 全部模块都打进 initramfs（面板 / usb-conn-gpio / WMT / WiFi / BT / GNSS …）
-          mkdir -p out/modules
-          find "$KBUILD" -name '*.ko' -exec cp {} out/modules/ \;
-          echo "modules: $(ls out/modules | wc -l) 个 .ko，$(du -sh out/modules | cut -f1)"
+          # 模块：全部 117 个 .ko 有 292 MiB（带 debug 信息），塞不进 boot.img；
+          # 先 modules_install（INSTALL_MOD_STRIP=1 剥掉 debug）再按名字 + modules.dep 挑
+          make O="$KBUILD" "${MAKE_ARGS[@]}" \
+            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/modtree" INSTALL_MOD_STRIP=1 \
+            modules_install >> "$GITHUB_WORKSPACE/kernel-build.log" 2>&1
+          ls -d "$GITHUB_WORKSPACE/out/modtree/lib/modules/"*
+          rm -rf "$GITHUB_WORKSPACE/out/modules"
+          python3 "$GITHUB_WORKSPACE/tools/pick_modules.py" \
+            "$GITHUB_WORKSPACE/out/modtree/lib/modules" "$GITHUB_WORKSPACE/out/modules"
+          du -sh "$GITHUB_WORKSPACE/out/modules"
           for m in panel-v168-nt35521.ko usb-conn-gpio.ko; do
-            [ -f "out/modules/$m" ] || echo "::warning::模块 $m 没编出来"
+            [ -f "$GITHUB_WORKSPACE/out/modules/$m" ] || echo "::warning::模块 $m 没挑出来"
           done
 
       - name: 安装 Go（构建 WMT 用户态 wmtctl）
@@ -212,17 +218,10 @@ jobs:
             bash initfs/build-prod.sh --out out --modules out/modules
           fi
           ls -l out/initramfs.cpio.gz
-          # 确认模块真进去了
+          # 确认模块/固件/wmtctl 真进去了（heredoc 在 if 里缩进会被 YAML 去掉块缩进后
+          # 变成 "  PY"，bash 认不出终止符 —— 所以放到 tools/check_initramfs.py）
           if [ "$INITRAMFS_KIND" != "rescue" ]; then
-            python3 - <<'PY'
-            import gzip, sys
-            data = gzip.open("out/initramfs.cpio.gz", "rb").read()
-            for name in (b"panel-v168-nt35521.ko", b"usb-conn-gpio.ko",
-                         b"sbin/wmtctl", b"vendor/firmware/WMT_SOC.cfg"):
-                ok = name in data
-                print("initramfs 里有 %s: %s" % (name.decode(), ok))
-                assert ok, name.decode() + " 不在 initramfs 里"
-            PY
+            python3 tools/check_initramfs.py out/initramfs.cpio.gz
           fi
           cp out/initfs-prod-info.txt out/initfs-info.txt 2>/dev/null || true
 
