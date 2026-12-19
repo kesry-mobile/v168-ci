@@ -186,6 +186,28 @@ fi
 kmsg "udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') ; usb_gadget dir: $([ -d /sys/kernel/config/usb_gadget ] && echo yes || echo no) ; /dev/ttyGS0: $([ -e /dev/ttyGS0 ] && echo yes || echo no)"
 kmsg "udc state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ') ; gadget UDC: $(cat /sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null) ; gadget configs: $(ls /sys/kernel/config/usb_gadget/v168ser/configs 2>/dev/null | tr '\n' ' ') ; funcs: $(ls /sys/kernel/config/usb_gadget/v168ser/functions 2>/dev/null | tr '\n' ' ')"
 
+# 2026-12-20: initramfs 里 `reboot` / `poweroff` 不生效的修法。
+# busybox 的 reboot 默认（不带 -f）是给 PID 1 发 SIGTERM 等它退出再 reboot(2)；而这里 PID 1
+# 是我们的 /bin/sh（exec /bin/sh），它没 trap 这个信号 —— 内核对 PID 1 未处理的信号直接忽略，
+# 于是「reboot 没反应」。换成 wrapper：先清 PMIC RTC_PDN1 的 KPOC/FAST_BOOT 位（不然 LK 会进
+# 充电 UI），sync 后直接 `busybox reboot -f`（走 reboot(2)）。
+cat > /bin/reboot <<'V168REBOOT'
+#!/bin/busybox sh
+echo ">>> v168 reboot: clear RTC_PDN1 KPOC/FAST_BOOT, sync, reboot -f" > /dev/kmsg 2>/dev/null
+for m in /lib/modules/7.0.10/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
+	[ -f "$m" ] && insmod "$m" normal=1 2>/dev/null && break
+done
+sync
+exec /bin/busybox reboot -f
+V168REBOOT
+cat > /bin/poweroff <<'V168POWEROFF'
+#!/bin/busybox sh
+echo ">>> v168 poweroff: sync, poweroff -f" > /dev/kmsg 2>/dev/null
+sync
+exec /bin/busybox poweroff -f
+V168POWEROFF
+chmod 0755 /bin/reboot /bin/poweroff
+
 # 2026-12-20: USB 串口上给一个交互 shell。内核侧 console=ttyGS0 需要 CONFIG_U_SERIAL_CONSOLE
 # （已在 v168_defconfig 打开，ttyGS 控制台才会注册）；这里再兜一层：/dev/ttyGS0 一出现
 # 就起一个 respawn 的 shell，主机端打开 /dev/ttyACM*（或 COM 口）就能敲命令。
