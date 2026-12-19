@@ -231,47 +231,58 @@ jobs:
           d = open("out/v168.dtb", "rb").read()
           magic, totalsize, off_struct, off_strings = struct.unpack(">4I", d[:16])
           assert magic == 0xd00dfeed, hex(magic)
+
           def getstr(o):
               e = d.index(b"\0", off_strings + o)
               return d[off_strings + o:e].decode()
+
           pos = off_struct
           depth = 0
-          chosen = None
-          def walk():
-              nonlocal pos, chosen
-              while True:
-                  tok = struct.unpack(">I", d[pos:pos + 4])[0]; pos += 4
-                  if tok == 1:
-                      e = d.index(b"\0", pos); name = d[pos:e].decode(); pos = (e + 4) & ~3
-                      is_chosen = (depth == 1 and name == "chosen")
-                      if is_chosen:
-                          chosen = {}
-                      depth += 1
-                      walk()
-                      if is_chosen:
-                          pass
-                      depth -= 1
-                  elif tok == 2:
-                      return
-                  elif tok == 3:
-                      plen, noff = struct.unpack(">II", d[pos:pos + 8]); pos += 8
-                      pname = getstr(noff); val = d[pos:pos + plen]; pos = (pos + plen + 3) & ~3
-                      if chosen is not None and depth == 2:
-                          chosen[pname] = val
-                  elif tok == 4:
-                      pass
-                  else:
-                      return
-          walk()
-          assert chosen is not None, "DTB 里没有 /chosen"
+          in_chosen = False
+          chosen = {}
+          while True:
+              tok = struct.unpack(">I", d[pos:pos + 4])[0]
+              pos += 4
+              if tok == 1:  # BEGIN_NODE
+                  e = d.index(b"\0", pos)
+                  name = d[pos:e].decode()
+                  pos = (e + 4) & ~3
+                  if depth == 1 and name == "chosen":
+                      in_chosen = True
+                  depth += 1
+              elif tok == 2:  # END_NODE
+                  depth -= 1
+                  if in_chosen and depth == 1:
+                      in_chosen = False
+              elif tok == 3:  # PROP
+                  plen, noff = struct.unpack(">II", d[pos:pos + 8])
+                  pos += 8
+                  pname = getstr(noff)
+                  val = d[pos:pos + plen]
+                  pos = (pos + plen + 3) & ~3
+                  if in_chosen and depth == 2:
+                      chosen[pname] = val
+              elif tok == 4:  # NOP
+                  pass
+              elif tok == 9:  # END
+                  break
+              else:
+                  raise SystemExit("unknown fdt token %d" % tok)
+
+          assert chosen, "DTB 里没有 /chosen"
+
           def cells(name):
               v = chosen.get(name)
               assert v is not None, "缺 " + name
               assert len(v) % 4 == 0, (name, len(v))
               return [int.from_bytes(v[i:i + 4], "big") for i in range(0, len(v), 4)]
-          st = cells("linux,initrd-start"); en = cells("linux,initrd-end")
-          want_s = int(os.environ["RD_START"]); want_e = int(os.environ["RD_END"])
-          print("DTB /chosen initrd-start cells:", [hex(x) for x in st], "end cells:", [hex(x) for x in en])
+
+          st = cells("linux,initrd-start")
+          en = cells("linux,initrd-end")
+          want_s = int(os.environ["RD_START"])
+          want_e = int(os.environ["RD_END"])
+          print("DTB /chosen initrd-start cells:", [hex(x) for x in st],
+                "end cells:", [hex(x) for x in en])
           assert len(st) == 2 and st[0] == 0 and st[1] == want_s, ("initrd-start 不对", st, hex(want_s))
           assert len(en) == 2 and en[0] == 0 and en[1] == want_e, ("initrd-end 不对", en, hex(want_e))
           cmd = chosen.get("zimage64,cmdline-override", b"").decode(errors="replace").strip("\0")
