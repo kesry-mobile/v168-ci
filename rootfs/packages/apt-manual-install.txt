@@ -1,0 +1,28 @@
+# Packages installed with apt into the V168 Debian 13 (trixie) arm64 rootfs
+# (from /var/log/apt/history.log; base system = debootstrap minbase + systemd etc.)
+adbd
+alsa-ucm-conf
+alsa-utils
+e2fsprogs
+evtest
+fake-hwclock
+fastfetch
+fonts-dejavu-core
+gdb
+geoclue-2-demo
+geoclue-2.0
+glmark2-es2-drm
+gpsd
+gpsd-clients
+gpsd-tools
+i2c-tools
+iio-sensor-proxy
+kmscube
+libegl-mesa0
+libgl1-mesa-dri
+libgles2
+libinput-tools
+mesa-utils
+socat
+systemd-timesyncd
+weston
