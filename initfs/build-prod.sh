@@ -11,8 +11,8 @@
 #
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
-#   --tools DIR    把 parted / sgdisk / busybox-mt6771(mke2fs) 放进 /sbin、/bin（来自
-#                  mt6771 的 rescue-boot.img，见 tools/extract_rescue_tools.py）
+#   --tools DIR    把 parted / sgdisk / busybox-mt6771(mke2fs) 放进 /sbin、/bin
+#                  （默认 $REPO/artifacts/tools，来自 mt6771 的 rescue-boot.img，见其 README）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
 umask 022
@@ -21,7 +21,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
-TOOLS=""
+# 工具（parted/sgdisk/busybox-mt6771）默认就用仓库里的 artifacts/tools（不联网）
+TOOLS=$REPO/artifacts/tools
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
 CACHE=${V168_INITFS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/v168-initfs}
 MIRROR=${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine/v3.22/main/aarch64}
