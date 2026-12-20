@@ -143,6 +143,12 @@ setup_wmt() {
 		sleep 1
 	done
 	[ -s /tmp/wmt.log ] && sed 's/^/>>> wmt: /' /tmp/wmt.log | head -40
+	# 2026-12-21: 也要写 /dev/wmtWifi '1'（wmt_func_on(WIFI)）才会触发 wlanProbe → wlan0；
+	# 只做 loader+launcher 的话 wlan_gen2 永远停在「已注册 probe 回调」的状态。
+	(
+		sleep 5
+		if [ -e /dev/wmtWifi ]; then /sbin/wmtctl wifi on >/dev/kmsg 2>&1; fi
+	) &
 }
 
 # 早期阶段的结论同时写进 /dev/kmsg（→ dmesg → trail 文件），因为屏幕/UART 都没起来时
