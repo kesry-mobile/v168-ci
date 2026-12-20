@@ -36,6 +36,23 @@ ROOTFS=$(mktemp -d /var/tmp/v168-rootfs.XXXXXX)
 trap 'rm -rf "$ROOTFS"' EXIT
 log "rootfs 目录：$ROOTFS"
 
+# 2026-12-20: debootstrap 第二段 + apt 都是 qemu-user 模拟 arm64 的 dpkg（每包 ~1-3 秒），
+# 要 25-35 分钟。CI 里把「基础 rootfs」（debootstrap + apt 之后、装模块/overlay 之前）缓存起来，
+# 下次直接解包（ROOTFS_CACHE=<dir>），命中就跳过整段。
+CACHE=${ROOTFS_CACHE:-}
+BASE_TAR=""
+SKIP_BASE=0
+if [ -n "$CACHE" ]; then
+  BASE_TAR="$CACHE/v168-rootfs-base.tar"
+  if [ -f "$BASE_TAR" ]; then
+    log "命中基础 rootfs 缓存：$BASE_TAR（$(stat -c%s "$BASE_TAR") 字节）→ 跳过 debootstrap + apt"
+    tar -C "$ROOTFS" -xf "$BASE_TAR"
+    SKIP_BASE=1
+  fi
+fi
+
+if [ "$SKIP_BASE" = 0 ]; then
+
 # ---- 1) debootstrap（Debian 1.0.145 才有 trixie 脚本）-------------------------------
 if [ ! -f /usr/share/debootstrap/scripts/$SUITE ]; then
   log "装 Debian 的 debootstrap（$DEBOOTSTRAP_DEB）"
@@ -88,6 +105,14 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
     apt-get clean
     rm -rf /var/lib/apt/lists/*
   '
+
+if [ -n "$BASE_TAR" ]; then
+  mkdir -p "$CACHE"
+  tar -C "$ROOTFS" -cf "$BASE_TAR" .
+  log "已写基础 rootfs 缓存：$BASE_TAR（$(stat -c%s "$BASE_TAR") 字节）"
+fi
+
+fi   # SKIP_BASE
 
 # ---- 3) 内核模块 ------------------------------------------------------------------
 KVER=$(ls "$MODS" | head -1)
