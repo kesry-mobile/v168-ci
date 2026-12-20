@@ -84,7 +84,7 @@ concurrency:
 
 jobs:
   build:
-    name: 内核 + shim + initramfs + 两个 boot.img + Debian 13 rootfs
+    name: 内核 + shim + initramfs + 两个 boot.img
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -108,8 +108,7 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross ccache \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
-            gcc zlib1g-dev curl \
-            debootstrap binfmt-support e2fsprogs
+            gcc zlib1g-dev curl
           aarch64-linux-gnu-gcc --version | head -1
           ccache --version | head -1
 
@@ -546,17 +545,6 @@ jobs:
           PY
           rm -f out/ours.img out/aosp.img out/stock-repacked.img
 
-      - name: 构建 Debian 13 (trixie) arm64 rootfs（debootstrap + 内核模块 + USB 串口免密登录）
-        id: rootfs
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          # 模块树就是内核 step 里 make modules_install 出来的 out/modtree/lib/modules
-          ls -d out/modtree/lib/modules/*
-          sudo -E bash rootfs/debian13/build-rootfs.sh "$PWD/out" "$PWD/out/modtree/lib/modules"
-          [ -f out/v168-debian13-rootfs.img.gz ] || { echo "::error::rootfs 镜像没出来"; exit 1; }
-          echo "ok=1" >> "$GITHUB_OUTPUT"
-
       - name: 生成 build-info.txt 与 SHA256SUMS
         run: |
           set -euo pipefail
@@ -583,21 +571,13 @@ jobs:
             echo "          boot-linux-v168.img = 无 initramfs（ramdisk_size=0），cmdline 带 root=PARTLABEL=linux rootfstype=ext4 rootwait rw，内核自己挂根"
             echo
             echo "# 产物"
-            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168.img boot-linux-v168.img v168-debian13-rootfs.img.gz v168-debian13-rootfs.simg; do
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168.img boot-linux-v168.img; do
               [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
             done
-            echo
-            echo "# rootfs（rootfs/debian13/build-rootfs.sh）"
-            if [ -f out/rootfs-info.txt ]; then
-              grep -E '^(suite|arch|kernel_version_for_modules|modules|rootfs_used_mb|image_size_mb|usb_serial|login|root_password|image)=' out/rootfs-info.txt || true
-            else
-              echo "rootfs=未生成（看日志「构建 Debian 13 rootfs」步骤）"
-            fi
           } > out/build-info.txt
           ( cd out && : > SHA256SUMS
             for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz \
                      rescue-boot-v168.img boot-linux-v168.img \
-                     v168-debian13-rootfs.img.gz v168-debian13-rootfs.simg rootfs-info.txt \
                      build-info.txt initfs-info.txt initfs-prod-info.txt; do
               [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
             done )
@@ -618,9 +598,6 @@ jobs:
             out/initfs-prod-info.txt
             out/rescue-boot-v168.img
             out/boot-linux-v168.img
-            out/v168-debian13-rootfs.img.gz
-            out/v168-debian13-rootfs.simg
-            out/rootfs-info.txt
             out/build-info.txt
             out/SHA256SUMS
             kernel-build.log
@@ -658,9 +635,6 @@ jobs:
             out/v168.dtb
             out/v168-linux.dtb
             out/initramfs.cpio.gz
-            out/v168-debian13-rootfs.img.gz
-            out/v168-debian13-rootfs.simg
-            out/rootfs-info.txt
             out/build-info.txt
             out/SHA256SUMS
         env:
@@ -673,8 +647,118 @@ jobs:
             echo "## V168 build"
             echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`；defconfig：\`${{ steps.kernel.outputs.defconfig }}\`；initramfs：\`$INITRAMFS_KIND\`"
             echo "- rescue-boot-v168.img：$( [ -f out/rescue-boot-v168.img ] && stat -c%s out/rescue-boot-v168.img || echo 未生成 )；boot-linux-v168.img：$( [ -f out/boot-linux-v168.img ] && stat -c%s out/boot-linux-v168.img || echo 未生成 )（kernel_addr 0x40200000，zimage64 shim）"
-            echo "- rootfs：$( [ -f out/v168-debian13-rootfs.img.gz ] && stat -c%s out/v168-debian13-rootfs.img.gz || echo 未生成 )（Debian 13 trixie arm64 + 模块 + USB 串口免密登录）"
             echo '```'
             [ -f out/SHA256SUMS ] && cat out/SHA256SUMS || echo "（没有 SHA256SUMS）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rootfs:
+    name: Debian 13 rootfs（debootstrap + 内核模块 + USB 串口免密登录）—— 和 build 并行
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
+            bison flex bc libssl-dev libelf-dev libncurses-dev \
+            kmod python3 xz-utils zstd curl \
+            debootstrap binfmt-support e2fsprogs
+
+      - name: 克隆内核源码（取模块）
+        id: kernel
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          BRANCH="$KERNEL_BRANCH"
+          DIRECT="https://github.com/${KERNEL_REPO}.git"
+          PROXY="https://gh-proxy.com/https://github.com/${KERNEL_REPO}.git"
+          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" kernel; }
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf kernel; clone "$DIRECT"; }
+          else
+            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf kernel; clone "$PROXY"; }
+          fi
+          SHA=$(git -C kernel rev-parse HEAD)
+          echo "内核提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: 构建内核模块（arm64）
+        run: |
+          set -euo pipefail
+          # 必须先有 vmlinux（Image）再编模块：只 make modules 会 "vmlinux.o is missing"，
+          # modpost 解析不了符号（12k 个 undefined）→ 构建失败
+          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$KERNEL_DEFCONFIG"
+          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            -j"$(nproc)" Image modules
+          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            INSTALL_MOD_PATH="$PWD/modtree" INSTALL_MOD_STRIP=1 modules_install
+          ls -d modtree/lib/modules/*
+          du -sh modtree/lib/modules/*
+          echo "modules: $(find modtree/lib/modules -name '*.ko*' | wc -l)"
+
+      - name: 构建 Debian 13 (trixie) arm64 rootfs
+        run: |
+          set -euo pipefail
+          sudo -E bash rootfs/debian13/build-rootfs.sh "$PWD/out" "$PWD/modtree/lib/modules"
+          ls -l out/v168-debian13-rootfs.img.gz out/v168-debian13-rootfs.simg out/rootfs-info.txt
+
+      - name: 上传 artifact v168-rootfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rootfs
+          path: |
+            out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
+            out/rootfs-info.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: rootfs-${{ steps.kernel.outputs.short }}
+          name: rootfs ${{ steps.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            Debian 13 (trixie) arm64 rootfs：内核模块（`${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`）
+            + USB 串口免密登录（serial-getty@ttyGS0 --autologin root）
+            用法：`fastboot flash linux v168-debian13-rootfs.simg`（sparse 镜像，直接线刷）
+                  或 `gunzip -c v168-debian13-rootfs.img.gz | dd of=/dev/block/by-name/linux bs=4M`
+                  然后 `fastboot boot boot-linux-v168.img`（另一个 job 的产物 `v168-build`）
+          files: |
+            out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
+            out/rootfs-info.txt
+            out/SHA256SUMS
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 Debian 13 rootfs"
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`（模块来源），和 boot.img 那个 job 并行构建"
+            echo '```'
+            [ -f out/rootfs-info.txt ] && cat out/rootfs-info.txt || echo "（没有 rootfs-info.txt）"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
