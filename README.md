@@ -51,7 +51,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 
 - rootfs 基础 chroot 用 `actions/cache` 缓存，key = `hashFiles('rootfs/debian13/packages.list')`；
 - 原厂 LK 的 fastboot sparse 只认 RAW+DONT_CARE → **必须刷 `.simg`**（raw 镜像会被 fastboot 重编码出 FILL → `Unknown chunk type`）；
-- 本地解包的 artifact 统一放 `/workspace/default/v168-out/`（不留在工作区）。
+- 本地解包的 artifact **只用于临时验证**（刷机 / 校验 / debugfs 检查），验完即删，不留在工作区也不另存目录。
 
 ## 文档约定
 
