@@ -66,3 +66,4 @@ git config --local credential.helper store
 
 token 放在工作区的 `security/github_token`，不要写进任何被提交的文件。
 - [x] 双 boot 出包（2026-12-20）：`rescue-boot-v168.img` 13,381,632 B `1cc2b500…e726`（initramfs 不挂分区/不 switch_root）；`boot-linux-v168.img` 7,268,352 B `7c1af1e7…fa72`（无 initramfs，`root=PARTLABEL=linux rootfstype=ext4 rootwait rw`）；Image 23.5→17.2 MB；initramfs 加静态 `mkfs.ext4`
+- [x] 一个工作流两个并行 job 全绿（2026-12-20，run 50601307509 / `dd5ed20`）：`v168-build`（rescue-boot-v168.img 13,381,632 B `b88642eb…`、boot-linux-v168.img 7,268,352 B `596babdd…`）+ `v168-rootfs`（v168-debian13-rootfs.simg 226,391,424 B `db1ef92d…`、v168-debian13-rootfs.img.gz 94,188,890 B `e90d55b7…`）
