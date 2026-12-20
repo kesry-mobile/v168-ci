@@ -101,7 +101,7 @@ chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 
 log "apt 收尾（locale 不装，只确认 systemd/agetty/kmod 在）"
 chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  DEBIAN_FRONTEND=noninteractive bash -c '
+  DEBIAN_FRONTEND=noninteractive PKGS="$PKGS" bash -c '
     set -e
     apt-get update -qq
     apt-get install -y --no-install-recommends $PKGS >/dev/null
