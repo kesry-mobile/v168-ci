@@ -389,7 +389,7 @@ jobs:
           assert d[dtb_off:dtb_off+4] == b"\xd0\x0d\xfe\xed", "dtb_off 处不是 dtb"
           PY
 
-      - name: 打包 boot.img（kernel_addr 0x40200000，kernel 段 = shim 载荷）
+      - name: 打包两个 boot.img（rescue-boot-v168.img / boot-linux-v168.img）
         run: |
           set -euo pipefail
           mkdir -p out/bootdir
@@ -403,22 +403,71 @@ jobs:
           PY
           cp out/kernel.shim out/bootdir/kernel.zImage
           cp out/initramfs.cpio.gz out/bootdir/ramdisk.bin
-          python3 tools/bootimg.py pack out/bootdir out/boot.img \
+          # --- rescue-boot-v168.img：原来的 boot.img（initramfs 诊断/串口 shell/找不到 rootfs 就停在 initramfs）
+          python3 tools/bootimg.py pack out/bootdir out/rescue-boot-v168.img \
             --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
-          python3 tools/bootimg.py info out/boot.img | head -20
-          python3 - <<'PY'
+          echo "--- rescue-boot-v168.img ---"
+          python3 tools/bootimg.py info out/rescue-boot-v168.img | head -20
+
+          # --- boot-linux-v168.img：同一个内核 + 同一个 initramfs，只是 DTB 的
+          # /chosen/zimage64,cmdline-override 末尾多一个 v168_rootfs=partlabel:linux：
+          # init 见到它就按 GPT 分区标签（partlabel）"linux" 找 rootfs 分区并 switch_root。
+          cp out/v168.dtb out/v168-linux.dtb
+          BASE_CMD="$(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+          case "$BASE_CMD" in
+            *v168_rootfs=*) echo "::error::cmdline 里已经有 v168_rootfs="; exit 1 ;;
+          esac
+          fdtput -t s out/v168-linux.dtb /chosen zimage64,cmdline-override "$BASE_CMD v168_rootfs=partlabel:linux"
+          LINUX_CMD="$(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+          echo "linux dtb cmdline: $LINUX_CMD"
+          case "$LINUX_CMD" in *v168_rootfs=partlabel:linux) ;; *) echo "::error::linux cmdline 没写进去"; exit 1 ;; esac
+          RD_SIZE=$(stat -c%s out/initramfs.cpio.gz)
+          RD_START=$(( RAMDISK_ADDR ))
+          RD_END=$(( RAMDISK_ADDR + RD_SIZE ))
+          fdtput -t u out/v168-linux.dtb /chosen linux,initrd-start 0 "$RD_START"
+          fdtput -t u out/v168-linux.dtb /chosen linux,initrd-end   0 "$RD_END"
+          zimage64/mkzimage64 out/Image out/kernel-linux.shim out/v168-linux.dtb
+          cp out/kernel-linux.shim out/bootdir/kernel.zImage
+          python3 tools/bootimg.py pack out/bootdir out/boot-linux-v168.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          echo "--- boot-linux-v168.img ---"
+          python3 tools/bootimg.py info out/boot-linux-v168.img | head -20
+
+          for f in rescue-boot-v168.img boot-linux-v168.img; do
+            python3 - "$f" <<'PY'
           import json, subprocess, sys
-          i = json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", "out/boot.img"]))
+          f = sys.argv[1]
+          i = json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", "out/" + f]))
           h = i["header"]
           assert h["kernel_addr"] == "0x40200000", h["kernel_addr"]
           assert h["ramdisk_addr"] == "0x44000000", h["ramdisk_addr"]
           assert h["tags_addr"] == "0x4e000000", h["tags_addr"]
           assert h["page_size"] == 2048, h["page_size"]
-          print("boot.img 头部校验通过")
+          print(f, "头部校验通过")
           PY
-          SIZE=$(stat -c%s out/boot.img)
-          echo "boot.img = $SIZE 字节（boot 分区上限 16777216）"
-          if [ "$SIZE" -gt 16777216 ]; then echo "::warning::boot.img 超过 16 MiB"; fi
+            SIZE=$(stat -c%s "out/$f")
+            echo "$f = $SIZE 字节（boot 分区上限 16777216）"
+            if [ "$SIZE" -gt 16777216 ]; then echo "::warning::$f 超过 16 MiB"; fi
+          done
+          # 两个镜像的 ramdisk 必须字节一致（同一个 initramfs.cpio.gz），kernel 段不同（DTB cmdline 不同）
+          python3 - <<'PY'
+          import hashlib
+          def sections(p):
+              d = open(p, "rb").read()
+              import struct
+              ks, ka, rs, ra, ss, sa, ta, ps = struct.unpack("<8I", d[8:40])
+              k = d[ps:ps + ks]
+              r = d[(ps + (ks + ps - 1) // ps * ps):][:rs]
+              return hashlib.sha256(k).hexdigest(), hashlib.sha256(r).hexdigest()
+          kr, rr = sections("out/rescue-boot-v168.img")
+          kl, rl = sections("out/boot-linux-v168.img")
+          print("rescue: kernel", kr[:16], "ramdisk", rr[:16])
+          print("linux : kernel", kl[:16], "ramdisk", rl[:16])
+          assert rr == rl, "两个 boot.img 的 ramdisk 不一致"
+          assert kr != kl, "两个 boot.img 的 kernel 段一样（DTB/cmdline 没改？）"
+          print("OK：ramdisk 一致、kernel 段不同（boot-linux 带 v168_rootfs=partlabel:linux）")
+          PY
+          rm -f out/boot.img out/bootdir/kernel.zImage
 
       - name: 校验打包脚本（原机黄金回环 + AOSP mkbootimg 交叉）
         run: |
@@ -483,14 +532,19 @@ jobs:
             echo "bootimg_page_size=2048"
             echo "bootimg_cmdline=bootopt=${BOOTOPT}"
             echo "kernel_cmdline（DTB /chosen/zimage64,cmdline-override，DTS 自带）=$(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
+            echo "kernel_cmdline_linux（boot-linux-v168.img 的 DTB）= $(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+            echo "两张镜像：rescue-boot-v168.img = 原 boot.img（initramfs 诊断/串口 shell/停在 initramfs）；"
+            echo "          boot-linux-v168.img = 同内核同 initramfs，cmdline 多 v168_rootfs=partlabel:linux，"
+            echo "          init 按 GPT partlabel 'linux' 找 rootfs 分区并 switch_root"
             echo
             echo "# 产物"
-            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img; do
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168.img boot-linux-v168.img; do
               [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
             done
           } > out/build-info.txt
           ( cd out && : > SHA256SUMS
-            for f in Image v168.dtb kernel.shim initramfs.cpio.gz boot.img \
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz \
+                     rescue-boot-v168.img boot-linux-v168.img \
                      build-info.txt initfs-info.txt initfs-prod-info.txt; do
               [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
             done )
@@ -504,10 +558,13 @@ jobs:
             out/Image
             out/v168.dtb
             out/kernel.shim
+            out/v168-linux.dtb
+            out/kernel-linux.shim
             out/initramfs.cpio.gz
             out/initfs-info.txt
             out/initfs-prod-info.txt
-            out/boot.img
+            out/rescue-boot-v168.img
+            out/boot-linux-v168.img
             out/build-info.txt
             out/SHA256SUMS
             kernel-build.log
@@ -533,12 +590,17 @@ jobs:
           body: |
             自动构建：内核 `${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`
             boot.img：kernel_addr `0x40200000`（zimage64 shim），cmdline 走 DTB，initramfs = `${{ env.INITRAMFS_KIND }}`
-            用法：`fastboot boot boot.img`（原厂 LK，不改 LK、不写分区）
+            用法：`fastboot boot rescue-boot-v168.img`（原 boot.img：initramfs 诊断/串口 shell）
+                  `fastboot boot boot-linux-v168.img`（cmdline 多 `v168_rootfs=partlabel:linux`，
+                   引导 GPT partlabel 为 `linux` 的 rootfs 分区）
           files: |
-            out/boot.img
+            out/rescue-boot-v168.img
+            out/boot-linux-v168.img
             out/kernel.shim
+            out/kernel-linux.shim
             out/Image
             out/v168.dtb
+            out/v168-linux.dtb
             out/initramfs.cpio.gz
             out/build-info.txt
             out/SHA256SUMS
@@ -551,7 +613,7 @@ jobs:
           {
             echo "## V168 build"
             echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`；defconfig：\`${{ steps.kernel.outputs.defconfig }}\`；initramfs：\`$INITRAMFS_KIND\`"
-            echo "- boot.img：$( [ -f out/boot.img ] && stat -c%s out/boot.img || echo 未生成 )（kernel_addr 0x40200000，zimage64 shim）"
+            echo "- rescue-boot-v168.img：$( [ -f out/rescue-boot-v168.img ] && stat -c%s out/rescue-boot-v168.img || echo 未生成 )；boot-linux-v168.img：$( [ -f out/boot-linux-v168.img ] && stat -c%s out/boot-linux-v168.img || echo 未生成 )（kernel_addr 0x40200000，zimage64 shim）"
             echo '```'
             [ -f out/SHA256SUMS ] && cat out/SHA256SUMS || echo "（没有 SHA256SUMS）"
             echo '```'

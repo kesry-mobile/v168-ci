@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# V168 · Debian 13 (trixie) arm64 rootfs 构建脚本
+#
+#   用法: sudo bash rootfs/debian13/build-rootfs.sh <outdir> <modtree/lib/modules>
+#   输出: <outdir>/v168-debian13-rootfs.img.gz（ext4，-L v168-rootfs）、rootfs-info.txt、SHA256SUMS
+#
+# 做的事：
+#   1) debootstrap --arch=arm64 --foreign trixie（用 Debian 自己的 debootstrap —— Ubuntu 24.04
+#      自带的那份不认识 trixie）
+#   2) 第二段（qemu-user-static + chroot）装 systemd 等
+#   3) 内核模块（make modules_install 的输出）装进 /lib/modules/<kver> + depmod
+#   4) USB 串口：configfs acm.gs0 gadget（v168-usbserial.service）+
+#      serial-getty@ttyGS0 自动登录 root（免密码）
+#   5) 打 ext4 镜像并 gzip
+set -euo pipefail
+
+OUT=${1:?用法: build-rootfs.sh <outdir> <modtree/lib/modules>}
+MODS=${2:?用法: build-rootfs.sh <outdir> <modtree/lib/modules>}
+SUITE=${DEBIAN_SUITE:-trixie}
+MIRROR=${DEBIAN_MIRROR:-http://deb.debian.org/debian}
+SIZE_MB=${ROOTFS_SIZE_MB:-1536}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+DEBOOTSTRAP_DEB=${DEBOOTSTRAP_DEB:-http://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.145_all.deb}
+DEBOOTSTRAP_SHA256=${DEBOOTSTRAP_SHA256:-2f044d9eac26e91bdee55e2d5907216c62c094ef21a88b4482cfa154b3c70c03}
+
+log() { echo ">>> $*"; }
+die() { echo "!!! $*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "要以 root 跑（debootstrap/chroot/mkfs）"
+[ -d "$MODS" ] || die "找不到模块目录：$MODS"
+mkdir -p "$OUT"
+
+ROOTFS=$(mktemp -d /var/tmp/v168-rootfs.XXXXXX)
+trap 'rm -rf "$ROOTFS"' EXIT
+log "rootfs 目录：$ROOTFS"
+
+# ---- 1) debootstrap（Debian 1.0.145 才有 trixie 脚本）-------------------------------
+if [ ! -f /usr/share/debootstrap/scripts/$SUITE ]; then
+  log "装 Debian 的 debootstrap（$DEBOOTSTRAP_DEB）"
+  curl -fsSL -o /tmp/debootstrap.deb "$DEBOOTSTRAP_DEB"
+  echo "$DEBOOTSTRAP_SHA256  /tmp/debootstrap.deb" | sha256sum -c -
+  dpkg-deb -x /tmp/debootstrap.deb /tmp/dbs
+  apt-get install -y --no-install-recommends debootstrap >/dev/null
+  cp -a /tmp/dbs/usr/share/debootstrap/. /usr/share/debootstrap/
+  cp -f /tmp/dbs/usr/sbin/debootstrap /usr/sbin/debootstrap
+fi
+[ -f /usr/share/debootstrap/scripts/$SUITE ] || die "debootstrap 仍然没有 $SUITE 脚本"
+
+log "debootstrap --arch=arm64 --foreign $SUITE（minbase + systemd）"
+debootstrap --arch=arm64 --foreign --variant=minbase \
+  --include=systemd,systemd-sysv,udev,kmod,util-linux,procps,ca-certificates,iproute2,iputils-ping,less,nano,e2fsprogs \
+  "$SUITE" "$ROOTFS" "$MIRROR"
+
+# ---- 2) 第二段（qemu-user-static）--------------------------------------------------
+[ -x /usr/bin/qemu-aarch64-static ] || die "缺 qemu-aarch64-static（qemu-user-static 包）"
+cp -a /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/"
+update-binfmts --enable qemu-aarch64 2>/dev/null || true
+log "debootstrap 第二段（chroot + qemu）"
+chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
+
+log "apt 收尾（locale 不装，只确认 systemd/agetty/kmod 在）"
+chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  DEBIAN_FRONTEND=noninteractive bash -c '
+    set -e
+    apt-get update -qq
+    apt-get install -y --no-install-recommends dbus systemd-timesyncd >/dev/null
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+  '
+
+# ---- 3) 内核模块 ------------------------------------------------------------------
+KVER=$(ls "$MODS" | head -1)
+[ -n "$KVER" ] || die "$MODS 里没有内核版本目录"
+log "内核模块：$MODS/$KVER -> /lib/modules/$KVER"
+mkdir -p "$ROOTFS/lib/modules/$KVER"
+cp -a "$MODS/$KVER/." "$ROOTFS/lib/modules/$KVER/"
+depmod -b "$ROOTFS" "$KVER"
+echo "模块数：$(find "$ROOTFS/lib/modules/$KVER" -name '*.ko*' | wc -l)（含 modules.dep/alises）"
+
+# ---- 4) overlay（usb 串口 gadget + 自动登录 + hostname）----------------------------
+log "覆盖层：$HERE/overlay"
+cp -a "$HERE/overlay/." "$ROOTFS/"
+chmod 0755 "$ROOTFS/usr/local/sbin/v168-usbserial-up.sh"
+# agetty 的登录程序 /etc/securetty 加上 ttyGS0
+if [ -f "$ROOTFS/etc/securetty" ]; then
+  grep -qx 'ttyGS0' "$ROOTFS/etc/securetty" || echo 'ttyGS0' >> "$ROOTFS/etc/securetty"
+else
+  echo 'ttyGS0' > "$ROOTFS/etc/securetty"
+fi
+# 自动登录 drop-in 用的 getty 单元来自 systemd 包
+GETTY_UNIT=$(ls "$ROOTFS"/usr/lib/systemd/system/serial-getty@.service 2>/dev/null || \
+             ls "$ROOTFS"/lib/systemd/system/serial-getty@.service 2>/dev/null || true)
+[ -n "$GETTY_UNIT" ] || die "rootfs 里没有 serial-getty@.service"
+GETTY_UNIT_IN=${GETTY_UNIT#"$ROOTFS"}   # rootfs 里看到的路径（/usr/lib/... 或 /lib/...）
+mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
+         "$ROOTFS/etc/systemd/system/getty.target.wants"
+ln -sfn /etc/systemd/system/v168-usbserial.service \
+        "$ROOTFS/etc/systemd/system/multi-user.target.wants/v168-usbserial.service"
+ln -sfn "$GETTY_UNIT_IN" \
+        "$ROOTFS/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+# machine-id（空文件 → systemd 首次启动生成）
+: > "$ROOTFS/etc/machine-id"
+# fstab：root 由 initramfs 挂好并 switch_root，这里不写 root 项
+cat > "$ROOTFS/etc/fstab" <<'FSTAB'
+# V168: root 由 initramfs 挂好并 switch_root 过来，不在 fstab 里重挂
+FSTAB
+# 串口免密：root 密码置空（agetty --autologin 已经免密，这里再兜底 console 登录）
+chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin bash -c 'passwd -d root >/dev/null 2>&1 || true'
+
+echo "overlay 清单："
+( cd "$ROOTFS" && find etc/systemd/system etc/hostname etc/hosts usr/local/sbin -maxdepth 4 2>/dev/null | sort )
+
+# ---- 5) 打 ext4 镜像 ---------------------------------------------------------------
+IMG="$OUT/v168-debian13-rootfs.img"
+USED_MB=$(du -sm "$ROOTFS" | cut -f1)
+log "rootfs 内容 ${USED_MB} MB → 镜像 ${SIZE_MB} MB"
+rm -f "$IMG"
+truncate -s "${SIZE_MB}M" "$IMG"
+mkfs.ext4 -q -F -L v168-rootfs -d "$ROOTFS" "$IMG"
+gzip -f -1 "$IMG"
+ls -l "$OUT/v168-debian13-rootfs.img.gz"
+
+# ---- 6) 信息 ----------------------------------------------------------------------
+{
+  echo "# V168 Debian 13 rootfs 构建信息"
+  echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "suite=$SUITE"
+  echo "arch=arm64"
+  echo "kernel_version_for_modules=$KVER"
+  echo "modules=$(find "$ROOTFS/lib/modules/$KVER" -name '*.ko*' | wc -l)"
+  echo "rootfs_used_mb=$USED_MB"
+  echo "image_size_mb=$SIZE_MB"
+  echo "image_label=v168-rootfs"
+  echo "usb_serial=configfs acm.gs0 (v168-usbserial.service) -> /dev/ttyGS0"
+  echo "login=serial-getty@ttyGS0 agetty --autologin root（免密码）"
+  echo "root_password=空（passwd -d root）"
+  echo "image=v168-debian13-rootfs.img.gz size=$(stat -c%s "$OUT/v168-debian13-rootfs.img.gz") sha256=$(sha256sum "$OUT/v168-debian13-rootfs.img.gz" | cut -d' ' -f1)"
+  echo
+  echo "# 用法"
+  echo "1) 设备上有一个 GPT partlabel 为 'linux' 的分区（/sys/class/block/*/uevent 的 PARTNAME=linux）"
+  echo "2) 解压并写到该分区： gunzip -c v168-debian13-rootfs.img.gz | dd of=/dev/mmcblk0pN bs=4M"
+  echo "   （或 fastboot flash linux：需要把 img.gz 解压成 img）"
+  echo "3) fastboot boot boot-linux-v168.img（cmdline 带 v168_rootfs=partlabel:linux）"
+  echo "4) USB 插上主机 → /dev/ttyACM* 或 COM 口 → 直接 root shell（systemd 起来前串口上还能看到内核日志）"
+} > "$OUT/rootfs-info.txt"
+cat "$OUT/rootfs-info.txt"
+( cd "$OUT" && : > SHA256SUMS && for f in v168-debian13-rootfs.img.gz rootfs-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS; done )

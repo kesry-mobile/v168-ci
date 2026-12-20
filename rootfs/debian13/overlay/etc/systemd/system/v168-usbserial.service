@@ -1,0 +1,14 @@
+# V168: USB 串口（acm.gs0 → /dev/ttyGS0）的 gadget，开机绑一次。
+[Unit]
+Description=V168 USB serial gadget (acm.gs0 -> /dev/ttyGS0)
+After=sysinit.target
+Before=getty.target
+ConditionPathExists=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-usbserial-up.sh
+
+[Install]
+WantedBy=multi-user.target
