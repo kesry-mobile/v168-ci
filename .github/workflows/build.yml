@@ -192,7 +192,8 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/pick_modules.py" \
             "$GITHUB_WORKSPACE/out/modtree/lib/modules" "$GITHUB_WORKSPACE/out/modules"
           du -sh "$GITHUB_WORKSPACE/out/modules"
-          for m in panel-v168-nt35521.ko usb-conn-gpio.ko; do
+          # 2026-12-20: 面板驱动改成内置（defconfig =y），不再有 panel-v168-nt35521.ko
+          for m in usb-conn-gpio.ko; do
             [ -f "$GITHUB_WORKSPACE/out/modules/$m" ] || echo "::warning::模块 $m 没挑出来"
           done
           # 树外模块 v168_fastboot.ko（tools/fastboot-mode）：initramfs 复位前用它清 PMIC
@@ -302,6 +303,13 @@ jobs:
           ls -l zimage64/payload.bin zimage64/mkzimage64
           aarch64-linux-gnu-readelf -h zimage64/payload.elf | grep -i 'entry point'
           aarch64-linux-gnu-readelf -SW zimage64/payload.elf | grep ' \.text '
+
+      - name: 上传 artifact v168-modules（完整模块树，rootfs job 复用，不再自己编内核）
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-modules
+          path: out/modtree/lib/modules
+          if-no-files-found: error
 
       - name: 选 dtb、补 /chosen 属性、生成 shim 载荷
         id: payload
@@ -654,8 +662,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   rootfs:
-    name: Debian 13 rootfs（debootstrap + 内核模块 + USB 串口免密登录）—— 和 build 并行
+    name: Debian 13 rootfs（debootstrap + 模块来自 build 的 v168-modules artifact）
     runs-on: ubuntu-latest
+    # 2026-12-20: 不再自己克隆内核 + 编 modules（和 build job 重复，白等 ~8 分钟）——
+    # 等 build 完事，直接下它的 v168-modules artifact（out/modtree/lib/modules）。
+    needs: build
     timeout-minutes: 240
     steps:
       - name: 检出 v168-ci
@@ -678,39 +689,21 @@ jobs:
             kmod python3 xz-utils zstd curl \
             debootstrap binfmt-support e2fsprogs
 
-      - name: 克隆内核源码（取模块）
+      - name: 取内核提交（模块由 build job 的 v168-modules artifact 提供）
         id: kernel
-        env:
-          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
         run: |
           set -euo pipefail
-          BRANCH="$KERNEL_BRANCH"
-          DIRECT="https://github.com/${KERNEL_REPO}.git"
-          PROXY="https://gh-proxy.com/https://github.com/${KERNEL_REPO}.git"
-          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" kernel; }
-          if [ "${USE_PROXY:-true}" = "true" ]; then
-            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf kernel; clone "$DIRECT"; }
-          else
-            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf kernel; clone "$PROXY"; }
-          fi
-          SHA=$(git -C kernel rev-parse HEAD)
+          SHA=$(git ls-remote "https://github.com/${KERNEL_REPO}.git" "refs/heads/${KERNEL_BRANCH}" | cut -f1)
+          [ -n "$SHA" ] || { echo "::error::ls-remote 没取到 $KERNEL_BRANCH 的 sha"; exit 1; }
           echo "内核提交：$SHA"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
 
-      - name: 构建内核模块（arm64）
-        run: |
-          set -euo pipefail
-          # 必须先有 vmlinux（Image）再编模块：只 make modules 会 "vmlinux.o is missing"，
-          # modpost 解析不了符号（12k 个 undefined）→ 构建失败
-          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$KERNEL_DEFCONFIG"
-          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            -j"$(nproc)" Image modules
-          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            INSTALL_MOD_PATH="$PWD/modtree" INSTALL_MOD_STRIP=1 modules_install
-          ls -d modtree/lib/modules/*
-          du -sh modtree/lib/modules/*
-          echo "modules: $(find modtree/lib/modules -name '*.ko*' | wc -l)"
+      - name: 下载 v168-modules（build job 的完整模块树）
+        uses: actions/download-artifact@v4
+        with:
+          name: v168-modules
+          path: out/modtree/lib/modules
 
       - name: 安装 Go（构建 WMT 用户态 wmtctl，装进 rootfs）
         uses: actions/setup-go@v5
@@ -731,8 +724,9 @@ jobs:
       - name: 构建 Debian 13 (trixie) arm64 rootfs
         run: |
           set -euo pipefail
+          ls -d "$PWD/out/modtree/lib/modules"/* 2>/dev/null || { echo "::error::没有 out/modtree/lib/modules（v168-modules artifact 没解出来）"; exit 1; }
           sudo -E env WMTCTL_BIN="$PWD/out/wmtctl" \
-            bash rootfs/debian13/build-rootfs.sh "$PWD/out" "$PWD/modtree/lib/modules"
+            bash rootfs/debian13/build-rootfs.sh "$PWD/out" "$PWD/out/modtree/lib/modules"
           ls -l out/v168-debian13-rootfs.img.gz out/v168-debian13-rootfs.simg out/rootfs-info.txt
 
       - name: 上传 artifact v168-rootfs
@@ -775,7 +769,7 @@ jobs:
         run: |
           {
             echo "## V168 Debian 13 rootfs"
-            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`（模块来源），和 boot.img 那个 job 并行构建"
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`（模块来自 build job 的 v168-modules artifact）"
             echo '```'
             [ -f out/rootfs-info.txt ] && cat out/rootfs-info.txt || echo "（没有 rootfs-info.txt）"
             echo '```'
