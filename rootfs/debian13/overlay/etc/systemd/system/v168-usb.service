@@ -1,0 +1,14 @@
+# V168: USB gadget（RNDIS 网络 + ACM 串口）
+[Unit]
+Description=V168 USB gadget (RNDIS net 10.42.2.2/24 + ACM serial ttyGS0)
+After=sysinit.target
+Before=getty.target
+ConditionPathExists=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-usb-up.sh
+
+[Install]
+WantedBy=multi-user.target

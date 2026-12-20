@@ -82,7 +82,9 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
   DEBIAN_FRONTEND=noninteractive bash -c '
     set -e
     apt-get update -qq
-    apt-get install -y --no-install-recommends dbus systemd-timesyncd >/dev/null
+    apt-get install -y --no-install-recommends dbus systemd-timesyncd \
+      network-manager wpa_supplicant wireless-tools iw rfkill net-tools \
+      curl wget htop tree unzip zip file strace tcpdump usbutils psmisc vim-tiny >/dev/null
     apt-get clean
     rm -rf /var/lib/apt/lists/*
   '
@@ -96,10 +98,27 @@ cp -a "$MODS/$KVER/." "$ROOTFS/lib/modules/$KVER/"
 depmod -b "$ROOTFS" "$KVER"
 echo "模块数：$(find "$ROOTFS/lib/modules/$KVER" -name '*.ko*' | wc -l)（含 modules.dep/alises）"
 
+# ---- 3b) WMT 固件 + wmtctl（WiFi/BT/GNSS 用户态）------------------------------------
+WMT_FW=${WMT_FIRMWARE_DIR:-$HERE/../../artifacts/wmt/firmware}
+if [ -d "$WMT_FW" ]; then
+  mkdir -p "$ROOTFS/vendor/firmware"
+  cp -a "$WMT_FW/." "$ROOTFS/vendor/firmware/"
+  chmod -R a+r "$ROOTFS/vendor/firmware"
+  log "WMT 固件：$(find "$ROOTFS/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+else
+  log "警告：找不到 WMT 固件目录 $WMT_FW（WiFi 会起不来）"
+fi
+if [ -n "${WMTCTL_BIN:-}" ] && [ -f "$WMTCTL_BIN" ]; then
+  install -m 0755 "$WMTCTL_BIN" "$ROOTFS/sbin/wmtctl"
+  log "wmtctl：$WMTCTL_BIN（$(stat -c%s "$WMTCTL_BIN") 字节）-> /sbin/wmtctl"
+else
+  log "警告：没给 WMTCTL_BIN（wmtctl 不装，WiFi 用户态缺失）"
+fi
+
 # ---- 4) overlay（usb 串口 gadget + 自动登录 + hostname）----------------------------
 log "覆盖层：$HERE/overlay"
 cp -a "$HERE/overlay/." "$ROOTFS/"
-chmod 0755 "$ROOTFS/usr/local/sbin/v168-usbserial-up.sh"
+chmod 0755 "$ROOTFS/usr/local/sbin/v168-usb-up.sh" "$ROOTFS/usr/local/sbin/v168-wmt-up.sh"
 # agetty 的登录程序 /etc/securetty 加上 ttyGS0
 if [ -f "$ROOTFS/etc/securetty" ]; then
   grep -qx 'ttyGS0' "$ROOTFS/etc/securetty" || echo 'ttyGS0' >> "$ROOTFS/etc/securetty"
@@ -113,8 +132,9 @@ GETTY_UNIT=$(ls "$ROOTFS"/usr/lib/systemd/system/serial-getty@.service 2>/dev/nu
 GETTY_UNIT_IN=${GETTY_UNIT#"$ROOTFS"}   # rootfs 里看到的路径（/usr/lib/... 或 /lib/...）
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
          "$ROOTFS/etc/systemd/system/getty.target.wants"
-ln -sfn /etc/systemd/system/v168-usbserial.service \
-        "$ROOTFS/etc/systemd/system/multi-user.target.wants/v168-usbserial.service"
+for u in v168-usb.service v168-wmt.service; do
+  ln -sfn "/etc/systemd/system/$u" "$ROOTFS/etc/systemd/system/multi-user.target.wants/$u"
+done
 ln -sfn "$GETTY_UNIT_IN" \
         "$ROOTFS/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 # machine-id（空文件 → systemd 首次启动生成）
@@ -127,7 +147,7 @@ FSTAB
 chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin bash -c 'passwd -d root >/dev/null 2>&1 || true'
 
 echo "overlay 清单："
-( cd "$ROOTFS" && find etc/systemd/system etc/hostname etc/hosts usr/local/sbin -maxdepth 4 2>/dev/null | sort )
+( cd "$ROOTFS" && find etc/systemd/system etc/NetworkManager etc/hostname etc/hosts usr/local/sbin sbin/wmtctl vendor/firmware -maxdepth 4 2>/dev/null | sort | head -40 )
 
 # ---- 5) 打 ext4 镜像 ---------------------------------------------------------------
 IMG="$OUT/v168-debian13-rootfs.img"
@@ -158,7 +178,7 @@ ls -l "$OUT/v168-debian13-rootfs.img.gz" "$OUT/v168-debian13-rootfs.simg"
   echo "rootfs_used_mb=$USED_MB"
   echo "image_size_mb=$SIZE_MB"
   echo "image_label=v168-rootfs"
-  echo "usb_serial=configfs acm.gs0 (v168-usbserial.service) -> /dev/ttyGS0"
+  echo "usb_gadget=configfs rndis.usb0 (usb0 10.42.2.2/24, 无网关) + acm.gs0 (/dev/ttyGS0) (v168-usb.service)"
   echo "login=serial-getty@ttyGS0 agetty --autologin root（免密码）"
   echo "root_password=空（passwd -d root）"
   echo "image=v168-debian13-rootfs.img.gz size=$(stat -c%s "$OUT/v168-debian13-rootfs.img.gz") sha256=$(sha256sum "$OUT/v168-debian13-rootfs.img.gz" | cut -d' ' -f1)"

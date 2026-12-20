@@ -13,8 +13,7 @@ import sys
 
 # 想要的名字（不带 .ko）
 WANT = [
-    # 显示：面板驱动（DRM/DSI 是内置的）
-    "panel-v168-nt35521",
+    # 显示：面板驱动 2026-12-20 起内置（defconfig =y + enable 默认 1），不再从 initramfs 加载
     # USB：OTG 角色切换（USB 串口控制台 / adb gadget 都要）
     "usb-conn-gpio",
     # WMT / WiFi / BT / GNSS

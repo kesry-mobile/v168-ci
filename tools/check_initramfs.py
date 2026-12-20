@@ -10,8 +10,8 @@ import gzip
 import sys
 
 REQUIRED = [
-    # 面板 → DRM/DSI → fbcon（屏幕上的内核日志）
-    "lib/modules/7.0.10/panel-v168-nt35521.ko",
+    # 面板驱动 2026-12-20 起改成内置（CONFIG_DRM_PANEL_V168_NT35521=y + enable 默认 1），
+    # 这样 boot-linux（无 initramfs）启动时也有 fbcon/屏幕日志 —— 不再要求 initramfs 里有 .ko。
     # OTG 角色切换 → musb 进 device → USB 串口控制台能绑上
     "lib/modules/7.0.10/usb-conn-gpio.ko",
     # WMT / WiFi / BT / GNSS 用户态 + 固件

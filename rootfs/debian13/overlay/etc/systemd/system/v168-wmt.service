@@ -1,0 +1,14 @@
+# V168: WMT/WiFi 用户态（wmtctl all = loader + launcher，常驻）
+[Unit]
+Description=V168 WMT/WiFi userspace (wmtctl all)
+After=systemd-modules-load.service
+ConditionPathExists=/dev/wmtdetect
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/v168-wmt-up.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
