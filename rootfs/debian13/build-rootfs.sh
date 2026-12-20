@@ -200,7 +200,7 @@ fi
 # ---- 4) overlay（usb 串口 gadget + 自动登录 + hostname）----------------------------
 log "覆盖层：$HERE/overlay"
 cp -a "$HERE/overlay/." "$ROOTFS/"
-chmod 0755 "$ROOTFS/usr/local/sbin/v168-usb-up.sh" "$ROOTFS/usr/local/sbin/v168-wmt-up.sh"
+chmod 0755 "$ROOTFS/usr/local/sbin/v168-usb-up.sh" "$ROOTFS/usr/local/sbin/v168-wmt-up.sh" "$ROOTFS/usr/local/sbin/v168-wifi-up.sh"
 # agetty 的登录程序 /etc/securetty 加上 ttyGS0
 if [ -f "$ROOTFS/etc/securetty" ]; then
   grep -qx 'ttyGS0' "$ROOTFS/etc/securetty" || echo 'ttyGS0' >> "$ROOTFS/etc/securetty"
@@ -214,7 +214,7 @@ GETTY_UNIT=$(ls "$ROOTFS"/usr/lib/systemd/system/serial-getty@.service 2>/dev/nu
 GETTY_UNIT_IN=${GETTY_UNIT#"$ROOTFS"}   # rootfs 里看到的路径（/usr/lib/... 或 /lib/...）
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
          "$ROOTFS/etc/systemd/system/getty.target.wants"
-for u in v168-usb.service v168-wmt.service; do
+for u in v168-usb.service v168-wmt.service v168-wifi.service; do
   ln -sfn "/etc/systemd/system/$u" "$ROOTFS/etc/systemd/system/multi-user.target.wants/$u"
 done
 ln -sfn "$GETTY_UNIT_IN" \

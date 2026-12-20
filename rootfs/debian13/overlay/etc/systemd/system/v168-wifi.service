@@ -1,0 +1,18 @@
+# V168: WLAN 上电 —— `wmtctl wifi on`（写 /dev/wmtWifi '1' → wmt_func_on(WIFI) → wlanProbe → wlan0）
+# 2026-12-21: 之前只有 v168-wmt.service（loader + launcher），没有任何服务调 `wmtctl wifi on`
+# → wlan_gen2 加载了但 wlanProbe 永不触发 → wlan0 不出现。
+[Unit]
+Description=V168 WLAN power-on (wmtctl wifi on -> wlan0)
+After=v168-wmt.service
+Wants=v168-wmt.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/v168-wifi-up.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
