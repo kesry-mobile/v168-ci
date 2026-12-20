@@ -1,7 +1,9 @@
 # rootfs/debian13 —— V168 的 Debian 13 (trixie) arm64 rootfs 构建
 
-配套工作流：`.github/workflows/rootfs.yml`（`rootfs`）。
+在唯一的工作流 `.github/workflows/build.yml` 里**和两个 boot.img 一起构建**（同一个 job；模块树直接
+复用该 job 里内核 step 的 `out/modtree/lib/modules`，不再单独编一次内核、也不再单独一个工作流）。
 只出一份 **Debian 13 rootfs**（ext4 镜像，gzip）：内核模块 + USB 串口免密登录。
+产物进同一个 artifact `v168-build`：`v168-debian13-rootfs.img.gz`、`rootfs-info.txt`。
 
 ## 里面有什么
 
@@ -41,4 +43,5 @@ sudo bash rootfs/debian13/build-rootfs.sh out modtree/lib/modules
 #   环境变量：DEBIAN_SUITE=trixie DEBIAN_MIRROR=http://deb.debian.org/debian ROOTFS_SIZE_MB=1536
 ```
 
-工作流里模块是在 CI 里现编的（`make v168_defconfig && make modules && make modules_install`）。
+工作流里模块就是内核 step 的 `make modules_install INSTALL_MOD_STRIP=1`（`out/modtree/lib/modules`）。
+rootfs 步骤 `continue-on-error: true`：它失败时两个 boot.img 照样上传（日志里看「构建 Debian 13 rootfs」步骤）。
