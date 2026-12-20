@@ -583,7 +583,7 @@ jobs:
             echo "          boot-linux-v168.img = 无 initramfs（ramdisk_size=0），cmdline 带 root=PARTLABEL=linux rootfstype=ext4 rootwait rw，内核自己挂根"
             echo
             echo "# 产物"
-            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168.img boot-linux-v168.img v168-debian13-rootfs.img.gz; do
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168.img boot-linux-v168.img v168-debian13-rootfs.img.gz v168-debian13-rootfs.simg; do
               [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
             done
             echo
@@ -597,7 +597,7 @@ jobs:
           ( cd out && : > SHA256SUMS
             for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz \
                      rescue-boot-v168.img boot-linux-v168.img \
-                     v168-debian13-rootfs.img.gz rootfs-info.txt \
+                     v168-debian13-rootfs.img.gz v168-debian13-rootfs.simg rootfs-info.txt \
                      build-info.txt initfs-info.txt initfs-prod-info.txt; do
               [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
             done )
@@ -619,6 +619,7 @@ jobs:
             out/rescue-boot-v168.img
             out/boot-linux-v168.img
             out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
             out/rootfs-info.txt
             out/build-info.txt
             out/SHA256SUMS
@@ -658,6 +659,7 @@ jobs:
             out/v168-linux.dtb
             out/initramfs.cpio.gz
             out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
             out/rootfs-info.txt
             out/build-info.txt
             out/SHA256SUMS

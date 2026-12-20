@@ -136,8 +136,10 @@ log "rootfs 内容 ${USED_MB} MB → 镜像 ${SIZE_MB} MB"
 rm -f "$IMG"
 truncate -s "${SIZE_MB}M" "$IMG"
 mkfs.ext4 -q -F -L v168-rootfs -d "$ROOTFS" "$IMG"
+# Android sparse 镜像（simg）：fastboot flash 线刷用（少传全零块）
+python3 "$HERE/../../tools/raw2simg.py" "$IMG" "$OUT/v168-debian13-rootfs.simg"
 gzip -f -1 "$IMG"
-ls -l "$OUT/v168-debian13-rootfs.img.gz"
+ls -l "$OUT/v168-debian13-rootfs.img.gz" "$OUT/v168-debian13-rootfs.simg"
 
 # ---- 6) 信息 ----------------------------------------------------------------------
 {
@@ -154,13 +156,14 @@ ls -l "$OUT/v168-debian13-rootfs.img.gz"
   echo "login=serial-getty@ttyGS0 agetty --autologin root（免密码）"
   echo "root_password=空（passwd -d root）"
   echo "image=v168-debian13-rootfs.img.gz size=$(stat -c%s "$OUT/v168-debian13-rootfs.img.gz") sha256=$(sha256sum "$OUT/v168-debian13-rootfs.img.gz" | cut -d' ' -f1)"
+  echo "simg=v168-debian13-rootfs.simg size=$(stat -c%s "$OUT/v168-debian13-rootfs.simg") sha256=$(sha256sum "$OUT/v168-debian13-rootfs.simg" | cut -d' ' -f1)"
   echo
   echo "# 用法"
   echo "1) 设备上有一个 GPT partlabel 为 'linux' 的分区（/sys/class/block/*/uevent 的 PARTNAME=linux）"
-  echo "2) 解压并写到该分区： gunzip -c v168-debian13-rootfs.img.gz | dd of=/dev/mmcblk0pN bs=4M"
-  echo "   （或 fastboot flash linux：需要把 img.gz 解压成 img）"
-  echo "3) fastboot boot boot-linux-v168.img（cmdline 带 v168_rootfs=partlabel:linux）"
+  echo "2a) fastboot 线刷（用 sparse 镜像，不用解压）： fastboot flash linux v168-debian13-rootfs.simg"
+  echo "2b) 或从 Android/Linux 侧 dd： gunzip -c v168-debian13-rootfs.img.gz | dd of=/dev/block/by-name/linux bs=4M"
+  echo "3) fastboot boot boot-linux-v168.img（无 initramfs，cmdline root=PARTLABEL=linux rootfstype=ext4 rootwait rw）"
   echo "4) USB 插上主机 → /dev/ttyACM* 或 COM 口 → 直接 root shell（systemd 起来前串口上还能看到内核日志）"
 } > "$OUT/rootfs-info.txt"
 cat "$OUT/rootfs-info.txt"
-( cd "$OUT" && : > SHA256SUMS && for f in v168-debian13-rootfs.img.gz rootfs-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS; done )
+( cd "$OUT" && : > SHA256SUMS && for f in v168-debian13-rootfs.img.gz v168-debian13-rootfs.simg rootfs-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS; done )
