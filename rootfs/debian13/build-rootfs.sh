@@ -5,13 +5,15 @@
 #   输出: <outdir>/v168-debian13-rootfs.img.gz（ext4，-L v168-rootfs）、rootfs-info.txt、SHA256SUMS
 #
 # 做的事：
-#   1) debootstrap --arch=arm64 --foreign trixie（用 Debian 自己的 debootstrap —— Ubuntu 24.04
-#      自带的那份不认识 trixie）
-#   2) 第二段（qemu-user-static + chroot）装 systemd 等
-#   3) 内核模块（make modules_install 的输出）装进 /lib/modules/<kver> + depmod
-#   4) USB 串口：configfs acm.gs0 gadget（v168-usbserial.service）+
-#      serial-getty@ttyGS0 自动登录 root（免密码）
-#   5) 打 ext4 镜像并 gzip
+#   1) 解包官方 Debian 13 arm64 云镜像 rootfs（debian-13-generic-arm64.tar.xz，sha512 钉死）
+#      —— 2026-12-20 换掉 debootstrap：它 + qemu 模拟 dpkg 要 40+ 分钟，云镜像直接解包几秒
+#   2) chroot（qemu-user-static + binfmt）里 apt 装 packages.list 的额外包；清 cloud-init 和
+#      Debian 自带内核；生成 ssh host key
+#   3) 内核模块（build job 的 v168-modules artifact）装进 /lib/modules/<kver> + depmod
+#   4) WMT 固件 → /etc/firmware（内核 WMT 驱动 + wmtctl 都读这里）+ /sbin/wmtctl
+#   5) overlay：USB gadget（RNDIS 网络 usb0 10.42.2.2/24 + ACM 串口 ttyGS0 自动登录 root）、
+#      v168-wmt.service、NetworkManager 不管 usb0、ShutdownWatchdogSec=60、sshd 配置
+#   6) 打 ext4 镜像并 gzip（镜像大小按内容自动算：USED + 25% + 32 MB）
 set -euo pipefail
 
 OUT=${1:?用法: build-rootfs.sh <outdir> <modtree/lib/modules>}
@@ -25,15 +27,13 @@ PKGS_FILE="$HERE/packages.list"
 [ -f "$PKGS_FILE" ] || { echo "!!! 找不到 $PKGS_FILE" >&2; exit 1; }
 PKGS=$(grep -vE '^[[:space:]]*(#|$)' "$PKGS_FILE" | tr '\n' ' ')
 PKGS_INC=$(echo $PKGS | tr ' ' ',')
-DEBOOTSTRAP_DEB=${DEBOOTSTRAP_DEB:-http://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.145_all.deb}
-DEBOOTSTRAP_SHA256=${DEBOOTSTRAP_SHA256:-2f044d9eac26e91bdee55e2d5907216c62c094ef21a88b4482cfa154b3c70c03}
 QEMU_TARBALL_URL=${QEMU_TARBALL_URL:-https://github.com/multiarch/qemu-user-static/releases/download/v7.2.0-1/qemu-aarch64-static.tar.gz}
 QEMU_TARBALL_SHA256=${QEMU_TARBALL_SHA256:-b5dd968d522fd5d615d27c77fb1ca0847455d0b8badd7492647e7ab674339247}
 
 log() { echo ">>> $*"; }
 die() { echo "!!! $*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "要以 root 跑（debootstrap/chroot/mkfs）"
+[ "$(id -u)" = 0 ] || die "要以 root 跑（chroot/mkfs）"
 [ -d "$MODS" ] || die "找不到模块目录：$MODS"
 mkdir -p "$OUT"
 
@@ -41,8 +41,8 @@ ROOTFS=$(mktemp -d /var/tmp/v168-rootfs.XXXXXX)
 trap 'rm -rf "$ROOTFS"' EXIT
 log "rootfs 目录：$ROOTFS"
 
-# 2026-12-20: debootstrap 第二段 + apt 都是 qemu-user 模拟 arm64 的 dpkg（每包 ~1-3 秒），
-# 要 25-35 分钟。CI 里把「基础 rootfs」（debootstrap + apt 之后、装模块/overlay 之前）缓存起来，
+# 2026-12-20: chroot 里的 apt 是 qemu-user 模拟 arm64 的 dpkg（每包 ~1-3 秒）。
+# CI 里把「基础 rootfs」（云镜像解包 + apt 之后、装模块/overlay 之前）缓存起来，
 # 下次直接解包（ROOTFS_CACHE=<dir>），命中就跳过整段。
 CACHE=${ROOTFS_CACHE:-}
 BASE_TAR=""
@@ -50,7 +50,7 @@ SKIP_BASE=0
 if [ -n "$CACHE" ]; then
   BASE_TAR="$CACHE/v168-rootfs-base.tar"
   if [ -f "$BASE_TAR" ]; then
-    log "命中基础 rootfs 缓存：$BASE_TAR（$(stat -c%s "$BASE_TAR") 字节）→ 跳过 debootstrap + apt"
+    log "命中基础 rootfs 缓存：$BASE_TAR（$(stat -c%s "$BASE_TAR") 字节）→ 跳过 云镜像解包 + apt"
     tar -C "$ROOTFS" -xf "$BASE_TAR"
     SKIP_BASE=1
   fi
@@ -58,24 +58,22 @@ fi
 
 if [ "$SKIP_BASE" = 0 ]; then
 
-# ---- 1) debootstrap（Debian 1.0.145 才有 trixie 脚本）-------------------------------
-if [ ! -f /usr/share/debootstrap/scripts/$SUITE ]; then
-  log "装 Debian 的 debootstrap（$DEBOOTSTRAP_DEB）"
-  curl -fsSL -o /tmp/debootstrap.deb "$DEBOOTSTRAP_DEB"
-  echo "$DEBOOTSTRAP_SHA256  /tmp/debootstrap.deb" | sha256sum -c -
-  dpkg-deb -x /tmp/debootstrap.deb /tmp/dbs
-  apt-get install -y --no-install-recommends debootstrap >/dev/null
-  cp -a /tmp/dbs/usr/share/debootstrap/. /usr/share/debootstrap/
-  cp -f /tmp/dbs/usr/sbin/debootstrap /usr/sbin/debootstrap
+# ---- 1) 官方 Debian 13 (trixie) arm64 云镜像 rootfs（替代 debootstrap）----------------
+# 2026-12-20: 原来用 debootstrap + qemu 模拟 dpkg 要 40+ 分钟。改成直接解包官方云镜像的
+# rootfs（debian-13-generic-arm64.tar.xz，已经装好 systemd/ssh/...），只在 qemu 里 apt 装
+# 我们额外要的包（packages.list 里 network-manager / openssh-server 等）。
+CLOUD_TAR_URL=${CLOUD_TAR_URL:-https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-arm64.tar.xz}
+CLOUD_TAR_SHA512=${CLOUD_TAR_SHA512:-4e95f6b1aef793c79ebb51151c85fe7f2c110a064fed3ebc8a717288d9a56e0a19a792a53475dc2d93ebf1d7c0ba2fc9b19095fd229a04f24babb545eabb2207}
+CLOUD_TAR=${CLOUD_TAR:-/var/tmp/v168-cloud-rootfs.tar.xz}
+if [ ! -f "$CLOUD_TAR" ]; then
+  log "下载官方 Debian 13 arm64 云镜像 rootfs：$CLOUD_TAR_URL"
+  curl -fsSL -o "$CLOUD_TAR" "$CLOUD_TAR_URL"
 fi
-[ -f /usr/share/debootstrap/scripts/$SUITE ] || die "debootstrap 仍然没有 $SUITE 脚本"
+echo "$CLOUD_TAR_SHA512  $CLOUD_TAR" | sha512sum -c - || die "云镜像 rootfs 的 sha512 不对（上游更新了？更新 CLOUD_TAR_SHA512）"
+log "解包官方 rootfs（$(stat -c%s "$CLOUD_TAR") 字节）"
+tar -C "$ROOTFS" -xJf "$CLOUD_TAR"
 
-log "debootstrap --arch=arm64 --foreign $SUITE（minbase + systemd）"
-debootstrap --arch=arm64 --foreign --variant=minbase \
-  --include="$PKGS_INC" \
-  "$SUITE" "$ROOTFS" "$MIRROR"
-
-# ---- 2) 第二段（qemu-user-static）--------------------------------------------------
+# ---- 2) qemu-user-static + binfmt（chroot 里跑 arm64 的 apt/dpkg 要用）----------------
 # Ubuntu 26.04 (resolute) 上 `qemu-user-static` 成了虚拟包（apt 装不了：no installation
 # candidate）→ 没有 /usr/bin/qemu-aarch64-static 就下 multiarch/qemu-user-static 的静态
 # qemu-aarch64-static（v7.2.0-1，sha256 钉死）
@@ -96,17 +94,25 @@ if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
 fi
 update-binfmts --enable qemu-aarch64 2>/dev/null || true
 ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 2>/dev/null || die "binfmt_misc qemu-aarch64 没注册上（/proc/sys/fs/binfmt_misc 挂了吗？）"
-log "debootstrap 第二段（chroot + qemu）"
-chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 
-log "apt 收尾（locale 不装，只确认 systemd/agetty/kmod 在）"
+# 云镜像的 /etc/resolv.conf 通常是指向 systemd-resolved 的符号链接 → chroot 里 DNS 不通，换成普通文件
+rm -f "$ROOTFS/etc/resolv.conf"
+printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$ROOTFS/etc/resolv.conf"
+
+log "apt：装 packages.list 里的包 + 清 cloud-init / Debian 自带内核"
 chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   DEBIAN_FRONTEND=noninteractive PKGS="$PKGS" bash -c '
     set -e
     apt-get update -qq
     apt-get install -y --no-install-recommends $PKGS >/dev/null
+    # cloud-init 不用（每次启动找元数据服务）；Debian 自带内核也不用（我们跑自己的 7.0.10+）
+    apt-get purge -y cloud-init >/dev/null 2>&1 || true
+    apt-get purge -y "linux-image-*" "linux-headers-*" "linux-kbuild-*" "firmware-linux*" >/dev/null 2>&1 || true
+    apt-get autoremove -y >/dev/null 2>&1 || true
     apt-get clean
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* /etc/cloud /var/lib/cloud /var/log/cloud-init* /boot/*
+    ssh-keygen -A >/dev/null 2>&1 || true
+    systemctl disable systemd-networkd >/dev/null 2>&1 || true
   '
 
 if [ -n "$BASE_TAR" ]; then

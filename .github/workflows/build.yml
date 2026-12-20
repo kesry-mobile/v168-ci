@@ -676,7 +676,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   rootfs:
-    name: Debian 13 rootfs（debootstrap + 模块来自 build 的 v168-modules artifact）
+    name: Debian 13 rootfs（官方云镜像 rootfs + 模块来自 build 的 v168-modules artifact）
     runs-on: ubuntu-latest
     # 2026-12-20: 不再自己克隆内核 + 编 modules（和 build job 重复，白等 ~8 分钟）——
     # 等 build 完事，直接下它的 v168-modules artifact（out/modtree/lib/modules）。
@@ -701,7 +701,7 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             kmod python3 xz-utils zstd curl \
-            debootstrap binfmt-support e2fsprogs
+            binfmt-support e2fsprogs
 
       - name: 取内核提交（模块由 build job 的 v168-modules artifact 提供）
         id: kernel
@@ -735,12 +735,13 @@ jobs:
             go build -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/out/wmtctl" .
           ls -l "$GITHUB_WORKSPACE/out/wmtctl"
 
-      - name: 缓存基础 rootfs（debootstrap + apt 之后的 chroot，省 25+ 分钟 qemu 模拟）
+      - name: 缓存基础 rootfs（官方云镜像解包 + apt 之后的 chroot）
         uses: actions/cache@v4
         with:
           path: rootfs-cache
-          # key 只用 packages.list 的 hash：改脚本其它部分（固件路径、overlay 等）不会让缓存失效
-          key: rootfs-base-${{ hashFiles('rootfs/debian13/packages.list') }}-v1
+          # key 只用 packages.list 的 hash：改脚本其它部分（固件路径、overlay 等）不会让缓存失效；
+          # 2026-12-20 换成官方云镜像 rootfs → bump 到 v2（旧缓存是 debootstrap 出的，不能用）
+          key: rootfs-base-${{ hashFiles('rootfs/debian13/packages.list') }}-v2
 
       - name: 构建 Debian 13 (trixie) arm64 rootfs
         run: |
