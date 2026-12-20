@@ -70,8 +70,25 @@ if [ ! -f "$CLOUD_TAR" ]; then
   curl -fsSL -o "$CLOUD_TAR" "$CLOUD_TAR_URL"
 fi
 echo "$CLOUD_TAR_SHA512  $CLOUD_TAR" | sha512sum -c - || die "云镜像 rootfs 的 sha512 不对（上游更新了？更新 CLOUD_TAR_SHA512）"
-log "解包官方 rootfs（$(stat -c%s "$CLOUD_TAR") 字节）"
-tar -C "$ROOTFS" -xJf "$CLOUD_TAR"
+# 注意：云镜像的 tar.xz 里是一个 sparse 的 disk.raw（3 GiB 磁盘镜像，GPT 只有一个分区
+# p1 = Linux root (arm64)，ext4）→ 解出来用 losetup -P 挂上，把根文件系统拷进 $ROOTFS。
+CLOUD_DISK=${CLOUD_DISK:-/var/tmp/v168-cloud-disk.raw}
+log "解包云镜像 disk.raw（$(stat -c%s "$CLOUD_TAR") 字节的 tar.xz）"
+rm -f "$CLOUD_DISK"
+tar -xJf "$CLOUD_TAR" -C /var/tmp disk.raw
+mv -f /var/tmp/disk.raw "$CLOUD_DISK"
+ls -lsh "$CLOUD_DISK"
+LOOP=$(losetup -Pf --show "$CLOUD_DISK") || die "losetup 失败（$CLOUD_DISK）"
+MNT=$(mktemp -d /var/tmp/v168-cloudmnt.XXXXXX)
+trap 'umount "$MNT" 2>/dev/null; rmdir "$MNT" 2>/dev/null; losetup -d "$LOOP" 2>/dev/null; rm -rf "$ROOTFS"' EXIT
+log "挂载 ${LOOP}p1 → 拷 rootfs 到 $ROOTFS"
+mount -o ro "${LOOP}p1" "$MNT" || die "mount ${LOOP}p1 失败"
+cp -a "$MNT/." "$ROOTFS/"
+sync
+umount "$MNT"; rmdir "$MNT"; losetup -d "$LOOP"
+log "云镜像 rootfs 已拷出（$(du -sm "$ROOTFS" | cut -f1) MB）"
+# 云镜像的 /etc/fstab 写的是 /dev/vda1 之类，对我们没意义（根分区由 cmdline root= 给）
+rm -f "$ROOTFS/etc/fstab"
 
 # ---- 2) qemu-user-static + binfmt（chroot 里跑 arm64 的 apt/dpkg 要用）----------------
 # Ubuntu 26.04 (resolute) 上 `qemu-user-static` 成了虚拟包（apt 装不了：no installation

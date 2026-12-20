@@ -23,7 +23,10 @@ artifacts/       原机镜像的解包产物（boot.img → header/dtb/dts/ramdi
 initfs/          rescue initramfs 的源码与构建脚本（CI 里构建 initramfs.cpio.gz）
 wmt/             WMT/WiFi 用户态 wmtctl（Go，替代原厂 bionic wmt_loader/6620_launcher）
 zimage64/        zimage64 shim（GPL-2.0，上游 + 我们改的 main.c）：不改 LK 的 64 位引导
-rootfs/          7.0.10 用户态集成包（源码/单元/配置、生产 initramfs、包清单 + 包集）
+rootfs/          用户态集成包：initramfs 的 init（rescue 用）+ debian13/（Debian 13 rootfs 构建：
+                 build-rootfs.sh 从官方 Debian 13 arm64 云镜像 disk.raw 拷出根文件系统、chroot 里
+                 apt 装 packages.list、装模块/WMT 固件(/etc/firmware)/wmtctl/overlay、打 ext4 +
+                 Android sparse 镜像）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：**只有 build.yml 一个** —— 内核 + zimage64 shim + initramfs（prod/rescue）
                  + boot.img（tools/bootimg.py）+ 打包脚本校验，产物 artifact `v168-build`
@@ -35,6 +38,20 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 > `defconfig`（默认 `v168_defconfig`）、`initramfs`（`prod` 默认 / `rescue`）、`use_proxy`、`upload_release`。
 
 `docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
+
+### CI 产物（2026-12-20 起）
+
+`build.yml` 两个 job（`rootfs` 依赖 `build`）：
+
+| job | artifact | 内容 |
+| --- | --- | --- |
+| `build` | `v168-build` | `rescue-boot-v168.img`（带 initramfs、不挂分区）、`boot-linux-v168.img`（无 initramfs，`root=PARTLABEL=linux`）、`Image`、`v168.dtb`/`v168-linux.dtb`、`kernel*.shim`、`initramfs.cpio.gz`、`build-info.txt`、`SHA256SUMS` |
+| `build` | `v168-modules` | `out/modtree/lib/modules/**/*.ko*` + `modules.*`（247 个 `.ko.zst`，给 rootfs job 复用，不自己编内核） |
+| `rootfs` | `v168-rootfs` | `v168-debian13-rootfs.simg`（Android sparse，**线刷用**）、`v168-debian13-rootfs.img.gz`、`rootfs-info.txt`、`SHA256SUMS` |
+
+- rootfs 基础 chroot 用 `actions/cache` 缓存，key = `hashFiles('rootfs/debian13/packages.list')`；
+- 原厂 LK 的 fastboot sparse 只认 RAW+DONT_CARE → **必须刷 `.simg`**（raw 镜像会被 fastboot 重编码出 FILL → `Unknown chunk type`）；
+- 本地解包的 artifact 统一放 `/workspace/default/v168-out/`（不留在工作区）。
 
 ## 文档约定
 
