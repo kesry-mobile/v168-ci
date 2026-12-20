@@ -51,7 +51,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 
 - rootfs 基础 chroot 用 `actions/cache` 缓存，key = `hashFiles('rootfs/debian13/packages.list')`；
 - 原厂 LK 的 fastboot sparse 只认 RAW+DONT_CARE → **必须刷 `.simg`**（raw 镜像会被 fastboot 重编码出 FILL → `Unknown chunk type`）；
-- rootfs 的 `v168-wmt.service` 走 `v168-wmt-up.sh`：modprobe WMT 模块 → `wmtctl loader` → `modprobe wlan_gen2` → launcher（后台）→ **`wmtctl wifi on`**（写 `/dev/wmtWifi` `'1'` → `wmt_func_on(WIFI)` → `wlanProbe` → `wlan0`；这一步缺了 wlan0 永远不会出现，2026-12-21 定位）；
+- rootfs 里 WMT/WLAN 是两个服务：`v168-wmt.service` = `v168-wmt-up.sh`（modprobe WMT 模块 → `wmtctl loader` → `modprobe wlan_gen2` → `exec wmtctl launcher -p /etc/firmware`）；**`v168-wifi.service`** = `v168-wifi-up.sh`（等 `/dev/wmtWifi` → **`wmtctl wifi on`**（写 `/dev/wmtWifi` `'1'` → `wmt_func_on(WIFI)` → `wlanProbe` → `wlan0`）→ 等 `/sys/class/net/wlan0`）；这一步缺了 wlan0 永远不会出现（2026-12-21 定位）；
 - rootfs 基础 chroot 的 qemu+binfmt 注册放在 `SKIP_BASE` 判断**之前**（缓存命中时也要注册，否则 `chroot` 报 `Exec format error`）；
 - 本地解包的 artifact **只用于临时验证**（刷机 / 校验 / debugfs 检查），验完即删，不留在工作区也不另存目录。
 
