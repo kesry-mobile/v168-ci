@@ -2,7 +2,9 @@
 [Unit]
 Description=V168 WMT/WiFi userspace (wmtctl all)
 After=systemd-modules-load.service
-ConditionPathExists=/dev/wmtdetect
+# 注意：这里原来有 ConditionPathExists=/dev/wmtdetect —— /dev/wmtdetect 是 mtk_wmt_detect
+# 模块加载后才出现的，unit 启动时它还不存在 → 整个 service 被跳过 → wlan0 永远不出现
+# （2026-12-20 实机 dmesg 里一条 WMT 日志都没有）。改成在脚本里自己 modprobe 再检查。
 
 [Service]
 Type=simple

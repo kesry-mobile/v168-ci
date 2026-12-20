@@ -101,7 +101,8 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
     apt-get update -qq
     apt-get install -y --no-install-recommends dbus systemd-timesyncd \
       network-manager wpasupplicant wireless-tools iw rfkill net-tools \
-      curl wget htop tree unzip zip file strace tcpdump usbutils psmisc vim-tiny >/dev/null
+      curl wget htop tree unzip zip file strace tcpdump usbutils psmisc vim-tiny \
+      openssh-server >/dev/null
     apt-get clean
     rm -rf /var/lib/apt/lists/*
   '
