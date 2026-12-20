@@ -80,7 +80,18 @@ mv -f /var/tmp/disk.raw "$CLOUD_DISK"
 ls -lsh "$CLOUD_DISK"
 LOOP=$(losetup -Pf --show "$CLOUD_DISK") || die "losetup 失败（$CLOUD_DISK）"
 MNT=$(mktemp -d /var/tmp/v168-cloudmnt.XXXXXX)
-trap 'umount "$MNT" 2>/dev/null; rmdir "$MNT" 2>/dev/null; losetup -d "$LOOP" 2>/dev/null; rm -rf "$ROOTFS"' EXIT
+# 清理做成幂等（|| true）+ 保留原退出码：脚本第 88 行已经手动 umount 过一次，
+# 正常结束时 trap 再 umount 会返回 32，而 set -e 在 trap 里同样生效 → 整个脚本退出码变 32
+# （2026-12-20 实机：rootfs 全建好了却因这个 exit 32 导致 artifact 上传被 skip）。
+cleanup() {
+  local rc=$?
+  umount "$MNT" 2>/dev/null || true
+  rmdir "$MNT" 2>/dev/null || true
+  losetup -d "$LOOP" 2>/dev/null || true
+  rm -rf "$ROOTFS" 2>/dev/null || true
+  exit "$rc"
+}
+trap cleanup EXIT
 log "挂载 ${LOOP}p1 → 拷 rootfs 到 $ROOTFS"
 mount -o ro "${LOOP}p1" "$MNT" || die "mount ${LOOP}p1 失败"
 cp -a "$MNT/." "$ROOTFS/"
