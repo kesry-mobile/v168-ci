@@ -79,7 +79,10 @@ jobs:
         run: |
           set -euo pipefail
           make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$KERNEL_DEFCONFIG"
-          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" modules
+          # 必须先有 vmlinux（Image）再编模块：只 `make modules` 会报 "vmlinux.o is missing"，
+          # modpost 解析不了符号（12k 个 undefined）→ 构建失败
+          make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            -j"$(nproc)" Image modules
           make -C kernel O="$PWD/kbuild" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             INSTALL_MOD_PATH="$PWD/modtree" INSTALL_MOD_STRIP=1 modules_install
           ls -d modtree/lib/modules/*
