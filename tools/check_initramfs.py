@@ -21,6 +21,7 @@ REQUIRED = [
     # 扩容：resize2fs（Alpine e2fsprogs-extra）+ musl 加载器
     "sbin/resize2fs",
     "sbin/e2fsck",
+    "sbin/mkfs.ext4",
     "lib/ld-musl-aarch64.so.1",
     "vendor/firmware/WMT_SOC.cfg",
 ]

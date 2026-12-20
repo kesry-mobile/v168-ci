@@ -723,79 +723,14 @@ setup_usb() {
 #setup_usb 2>&1 | tee -a $LOG
 
 # ---------------------------------------------------------------------------
-# Debian root filesystem: an ext4 image inside Android's /data.  No flash
-# partition is modified, so Android stays usable as rescue and log channel.
+# 2026-12-20: rescue initramfs **不挂载任何分区**。
+#   - 不进 userdata（/dev/mmcblk0p21）、不找 /mnt/data 的 rootfs.img、不扫分区、不 switch_root；
+#   - 只进 initramfs：屏幕/串口日志 + USB 串口 shell + 工具（parted/sgdisk/mkfs.ext4/e2fsck/
+#     resize2fs/mke2fs...）；
+#   - 「引导 linux 分区上的 rootfs」交给另一张镜像 boot-linux-v168.img：它不带 initramfs，
+#     内核 cmdline 是 root=PARTLABEL=linux rootfstype=ext4 rootwait rw，内核自己挂根。
 # ---------------------------------------------------------------------------
-# 2026-12-20: boot-linux-v168.img 的 DTB cmdline 里多一个 `v168_rootfs=partlabel:linux`。
-# 带这个标记时：不走 userdata 里的 rootfs.img，直接按 GPT 分区标签（partlabel）找
-# PARTNAME=linux 的分区，挂上它、有 /sbin/init 就 switch_root。
-# 不带标记（rescue-boot-v168.img / 原来的 boot.img）= 原来的行为。
-V168_ROOTFS=$(sed -n 's/.*v168_rootfs=\([^ ]*\).*/\1/p' /proc/cmdline 2>/dev/null)
-[ -n "$V168_ROOTFS" ] && echo ">>> v168_rootfs=$V168_ROOTFS"
-
-partlabel_dev() {
-	_lbl=$1
-	for _d in /sys/class/block/*; do
-		[ -f "$_d/uevent" ] || continue
-		grep -q "^PARTNAME=${_lbl}$" "$_d/uevent" 2>/dev/null || continue
-		[ -b "/dev/$(basename "$_d")" ] && { echo "/dev/$(basename "$_d")"; return 0; }
-	done
-	return 1
-}
-
 DEBIAN_MOUNTED=0
-mkdir -p /mnt/data /newroot
-# 2026-12-20: 分区表改过之后 userdata 有可能只能 ro 挂（fs 有错 / 需要 e2fsck）——先把 rw 挂上，
-# 挂不上就试 ro（能用但写不了 trail）；如果 initramfs 里带了 e2fsck，先修一下再重试 rw。
-UD_MOUNTED=""
-if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
-	UD_MOUNTED=rw
-elif [ -x /sbin/e2fsck ] && [ -b /dev/mmcblk0p21 ]; then
-	echo ">>> userdata rw 挂不上 —— 试 e2fsck -y /dev/mmcblk0p21"
-	e2fsck -y /dev/mmcblk0p21 2>&1 | tail -5
-	if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
-		UD_MOUNTED=rw
-		echo ">>> userdata 修好后 rw 挂上了"
-	fi
-fi
-if [ -z "$UD_MOUNTED" ] && mount -t ext4 -o ro /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
-	UD_MOUNTED=ro
-	echo ">>> userdata /dev/mmcblk0p21 只挂成了只读（rw 失败）—— 分区表改过 / fs 需要 e2fsck"
-	echo "v168-init: userdata mounted read-only (rw mount failed)" > /dev/kmsg 2>/dev/null
-fi
-if [ -n "$UD_MOUNTED" ]; then
-	trail_start
-	trail_snap "after_userdata_mount"
-	# 2026-12-20: 带 v168_rootfs=partlabel:linux 的 boot-linux 镜像不走 userdata 的 rootfs.img
-	IMG=""
-	if [ -z "$V168_ROOTFS" ]; then
-	for IMG in /mnt/data/v168/rootfs.img \
-		   /mnt/data/local/tmp/v168-rootfs.img \
-		   /mnt/data/local/tmp/rootfs.img; do
-		IMG_SIZE=$(stat -c %s "$IMG" 2>/dev/null)
-		[ -n "$IMG_SIZE" ] && [ "$IMG_SIZE" -gt 1048576 ] && break
-		IMG=""
-	done
-	fi
-	if [ -n "$IMG" ]; then
-		LOOP=$(losetup -f 2>/dev/null)
-		[ -n "$LOOP" ] || LOOP=/dev/loop0
-		if losetup "$LOOP" "$IMG" 2>/dev/null; then
-			if mount -t ext4 -o rw "$LOOP" /newroot 2>/dev/null; then
-				DEBIAN_MOUNTED=1
-				echo ">>> debian rootfs: $LOOP (from /mnt/data/v168/rootfs.img)"
-				if [ -f /newroot/var/log/v168-boot.log ]; then
-					cp /newroot/var/log/v168-boot.log /tmp/debian-boot.log 2>/dev/null
-				fi
-			else
-				echo ">>> the debian rootfs image could not be mounted"
-				losetup -d "$LOOP" 2>/dev/null
-			fi
-		else
-			echo ">>> could not set up a loop device for the debian rootfs"
-		fi
-	fi
-fi
 
 # ---------------------------------------------------------------------------
 # Agent installed into the Debian rootfs on every boot (so the 1.3 GB image
@@ -1748,73 +1683,7 @@ usb_diag() {
 	sync
 }
 
-if [ "$DEBIAN_MOUNTED" = "1" ] && [ -x /newroot/sbin/init ]; then
-	echo ">>> switching root to debian"
-	teardown_usbserial
-	debian_agent
-	debian_watch
-	usb_diag
-	dump_log
-	mount -t proc proc /newroot/proc 2>/dev/null
-	mount -t sysfs sysfs /newroot/sys 2>/dev/null
-	mount -t devtmpfs devtmpfs /newroot/dev 2>/dev/null
-	mount -t devpts devpts /newroot/dev/pts 2>/dev/null
-	load_disp_debug
-	trail_snap "pre-switch_root"
-	# PORT(v168) TEMPORARY - remove when the port is finished.
-	# Watchdog keeping + FAST_BOOT arming exist only so a hang during
-	# bring-up comes back to fastboot instead of stranding the phone in
-	# the charging UI.  Shipping logic must reboot/shutdown normally.
-	# R162: arm the PMIC RTC FAST_BOOT bit before handing over, so a
-	# watchdog reset comes back in fastboot instead of the MTK charging UI.
-	# v168-fastboot-arm: /root/v168_fastboot.ko sets RTC_PDN1 bit13 and logs
-	# "SET FAST_BOOT"; LK consumes the bit on the next boot.
-	if [ -f /newroot/root/v168_fastboot.ko ]; then
-		insmod /newroot/root/v168_fastboot.ko 2>&1 | tee -a $LOG
-		dmesg | grep v168_fastboot | tail -2 | tee -a $LOG
-	fi
-	exec switch_root /newroot /sbin/init
-fi
-
-# ---------------------------------------------------------------------------
-# Otherwise hand over to a real rootfs when one exists on a partition.
-# ---------------------------------------------------------------------------
-# 2026-12-20: v168_rootfs=partlabel:<label> → 先按 GPT 分区标签找那个分区，排在最前面
-ROOTFS_PARTS=""
-case "$V168_ROOTFS" in
-partlabel:*)
-	_PL="${V168_ROOTFS#partlabel:}"
-	_PDEV=$(partlabel_dev "$_PL")
-	if [ -n "$_PDEV" ]; then
-		echo ">>> v168_rootfs=partlabel:$_PL -> $_PDEV"
-		ROOTFS_PARTS="$_PDEV"
-	else
-		echo ">>> v168_rootfs=partlabel:$_PL: no partition with that GPT partlabel"
-	fi
-	;;
-esac
-
-for p in $ROOTFS_PARTS /dev/mmcblk0p19 /dev/mmcblk0p21 /dev/mmcblk1p1 /dev/mmcblk1p2; do
-	[ -b "$p" ] || continue
-	umount /newroot 2>/dev/null
-	if mount -t ext4 -o ro "$p" /newroot 2>/dev/null; then
-		if [ -x /newroot/sbin/init ]; then
-			echo ">>> rootfs found on $p - switching root"
-			teardown_usbserial
-			load_disp_debug
-			dump_log
-			mount -o remount,rw /newroot 2>/dev/null
-			mount -t proc proc /newroot/proc 2>/dev/null
-			mount -t sysfs sysfs /newroot/sys 2>/dev/null
-			mount -t devtmpfs devtmpfs /newroot/dev 2>/dev/null
-			trail_snap "pre-switch_root"
-	exec switch_root /newroot /sbin/init
-		fi
-		echo ">>> $p has no /sbin/init, ignoring"
-		umount /newroot
-	fi
-done
-
+# 2026-12-20: rescue initramfs 不 switch_root、不挂任何分区（见前面的说明）
 echo ""
 # 没有 rootfs：有意停在 initramfs，打上 stay 标记（boot_watchdog 就不在 150 s 复位了）
 : > /tmp/v168-stay

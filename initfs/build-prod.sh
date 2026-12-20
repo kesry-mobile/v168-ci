@@ -12,7 +12,8 @@
 # 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
 #   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
 #   --tools DIR    把 parted / sgdisk / resize2fs（+ musl 与 e2fsprogs 的 .so）放进 /sbin、/lib
-#   --busybox BIN  用自己编的 busybox（Alpine 配置 + 静态 + mke2fs）代替下载 Alpine busybox-static
+#   --busybox BIN  用自己编的 busybox（Alpine 配置 + 静态）代替下载 Alpine busybox-static
+#   --e2fs-tools DIR  里面的 mkfs.ext4（静态 mke2fs，CI 现编）→ /sbin/mkfs.ext4（+ mkfs.ext2/3 软链）
 #                  （默认 $REPO/artifacts/tools，来自 mt6771 的 rescue-boot.img，见其 README）
 # 产物：<out>/initramfs.cpio.gz、<out>/initfs-prod-info.txt
 set -euo pipefail
@@ -23,6 +24,7 @@ REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
 BUSYBOX_BIN=""
+E2FS_TOOLS=""
 # 工具（parted/sgdisk）默认就用仓库里的 artifacts/tools（不联网）
 TOOLS=$REPO/artifacts/tools
 WORK=${TMPDIR:-/tmp}/v168-initfs-prod
@@ -42,6 +44,7 @@ while [ $# -gt 0 ]; do
         --modules) MODS=$2; shift 2 ;;
         --tools) TOOLS=$2; shift 2 ;;
         --busybox) BUSYBOX_BIN=$2; shift 2 ;;
+        --e2fs-tools) E2FS_TOOLS=$2; shift 2 ;;
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "未知参数：$1" ;;
     esac
@@ -124,6 +127,13 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
             ln -sfn "../sbin/$t" "$ROOT/bin/$t"
         fi
     done
+    # mkfs.ext4：CI 现编的静态 e2fsprogs mke2fs（busybox 只有 ext2 的 mkfs.ext2，没有 ext4）
+    if [ -n "$E2FS_TOOLS" ] && [ -f "$E2FS_TOOLS/mkfs.ext4" ]; then
+        cp "$E2FS_TOOLS/mkfs.ext4" "$ROOT/sbin/mkfs.ext4"; chmod 0755 "$ROOT/sbin/mkfs.ext4"
+        ln -sfn mkfs.ext4 "$ROOT/sbin/mkfs.ext2"
+        ln -sfn mkfs.ext4 "$ROOT/sbin/mkfs.ext3"
+        info "mkfs.ext4：$E2FS_TOOLS/mkfs.ext4（$(stat -c%s "$E2FS_TOOLS/mkfs.ext4") 字节，静态）"
+    fi
     # e2fsck：Alpine e2fsprogs 的动态二进制（和 resize2fs 共用 /lib 里那几个 .so）
     # 2026-12-20: 分区表改过之后 userdata 可能只能 ro 挂，init 见到 /sbin/e2fsck 会先 e2fsck -y 再重试 rw
     if [ -f "$TOOLS/e2fsck" ]; then
