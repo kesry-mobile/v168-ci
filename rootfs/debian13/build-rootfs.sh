@@ -18,7 +18,7 @@ OUT=${1:?用法: build-rootfs.sh <outdir> <modtree/lib/modules>}
 MODS=${2:?用法: build-rootfs.sh <outdir> <modtree/lib/modules>}
 SUITE=${DEBIAN_SUITE:-trixie}
 MIRROR=${DEBIAN_MIRROR:-http://deb.debian.org/debian}
-SIZE_MB=${ROOTFS_SIZE_MB:-1536}
+SIZE_MB=${ROOTFS_SIZE_MB:-0}   # 0 = 按内容自动算
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEBOOTSTRAP_DEB=${DEBOOTSTRAP_DEB:-http://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.145_all.deb}
 DEBOOTSTRAP_SHA256=${DEBOOTSTRAP_SHA256:-2f044d9eac26e91bdee55e2d5907216c62c094ef21a88b4482cfa154b3c70c03}
@@ -132,7 +132,13 @@ echo "overlay 清单："
 # ---- 5) 打 ext4 镜像 ---------------------------------------------------------------
 IMG="$OUT/v168-debian13-rootfs.img"
 USED_MB=$(du -sm "$ROOTFS" | cut -f1)
-log "rootfs 内容 ${USED_MB} MB → 镜像 ${SIZE_MB} MB"
+# 2026-12-20: 镜像大小按实际内容算（不要固定 1536 MB）—— USED + 25% + 32 MB 余量；
+# 要固定大小就设 ROOTFS_SIZE_MB=<MB>。
+AUTO_SIZE=0
+if [ "${SIZE_MB:-0}" -le 0 ] 2>/dev/null; then
+  SIZE_MB=$(( USED_MB + USED_MB / 4 + 32 )); AUTO_SIZE=1
+fi
+log "rootfs 内容 ${USED_MB} MB → 镜像 ${SIZE_MB} MB（auto=$AUTO_SIZE）"
 rm -f "$IMG"
 truncate -s "${SIZE_MB}M" "$IMG"
 mkfs.ext4 -q -F -L v168-rootfs -d "$ROOTFS" "$IMG"
