@@ -133,12 +133,25 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
     set -e
     apt-get update -qq
     apt-get install -y --no-install-recommends $PKGS >/dev/null
-    # cloud-init 不用（每次启动找元数据服务）；Debian 自带内核也不用（我们跑自己的 7.0.10+）
-    apt-get purge -y cloud-init >/dev/null 2>&1 || true
-    apt-get purge -y "linux-image-*" "linux-headers-*" "linux-kbuild-*" "firmware-linux*" >/dev/null 2>&1 || true
-    apt-get autoremove -y >/dev/null 2>&1 || true
+    # 云镜像自带、我们不要的东西全清掉（2026-12-20 用户要求「清干净点」）：
+    #   cloud-init（每次启动找元数据）、Debian 内核/模块/固件、grub/shim、man、文档、多语言、字体
+    apt-get purge -y cloud-init cloud-guest-utils cloud-utils >/dev/null 2>&1 || true
+    apt-get purge -y "linux-image-*" "linux-headers-*" "linux-kbuild-*" "firmware-linux*" \
+                     "grub-*" "shim-*" "fonts-*" man-db manpages >/dev/null 2>&1 || true
+    apt-get autoremove --purge -y >/dev/null 2>&1 || true
     apt-get clean
-    rm -rf /var/lib/apt/lists/* /etc/cloud /var/lib/cloud /var/log/cloud-init* /boot/*
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/cache/debconf/*.dat-old \
+           /etc/cloud /var/lib/cloud /var/log/cloud-init* \
+           /boot/* /usr/lib/firmware/* \
+           /usr/share/doc/* /usr/share/man/* /usr/share/info/* /usr/share/lintian \
+           /usr/share/locale/* \
+           /etc/grub.d /boot/grub /usr/share/grub /etc/default/grub \
+           /var/log/* /tmp/* /var/tmp/*
+    # 机器相关：ssh host key、machine-id 清掉（首次启动重新生成，ssh-keygen -A 现在生成一次）
+    rm -f /etc/ssh/ssh_host_*
+    rm -f /etc/machine-id; : > /etc/machine-id
+    # 云镜像的 debian 用户（uid 1000，带 NOPASSWD sudo）删掉，只留 root（串口自动登录 / ssh 空密码）
+    userdel -r debian >/dev/null 2>&1 || true
     ssh-keygen -A >/dev/null 2>&1 || true
     systemctl disable systemd-networkd >/dev/null 2>&1 || true
   '
