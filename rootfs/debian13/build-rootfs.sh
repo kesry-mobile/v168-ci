@@ -56,6 +56,32 @@ if [ -n "$CACHE" ]; then
   fi
 fi
 
+# 2026-12-21: qemu + binfmt 注册必须在缓存命中时也跑（放在 SKIP_BASE 判断之前）——
+# 命中缓存时跳过云镜像解包+apt，但后面 overlay 段还有 chroot（passwd -d root），
+# 而 binfmt_misc 注册是 per-runner 的、宿主机 /usr/bin/qemu-aarch64-static 也不在缓存里 →
+# 不然 chroot 直接跑 arm64 的 /usr/bin/env 会 'Exec format error'（exit 126，run 50650543129 就挂在这）。
+# ---- 2) qemu-user-static + binfmt（chroot 里跑 arm64 的 apt/dpkg 要用）----------------
+# Ubuntu 26.04 (resolute) 上 `qemu-user-static` 成了虚拟包（apt 装不了：no installation
+# candidate）→ 没有 /usr/bin/qemu-aarch64-static 就下 multiarch/qemu-user-static 的静态
+# qemu-aarch64-static（v7.2.0-1，sha256 钉死）
+if [ ! -x /usr/bin/qemu-aarch64-static ]; then
+  log "下载静态 qemu-aarch64-static（multiarch v7.2.0-1）"
+  curl -fsSL -o /tmp/qemu-aarch64-static.tar.gz "$QEMU_TARBALL_URL"
+  echo "$QEMU_TARBALL_SHA256  /tmp/qemu-aarch64-static.tar.gz" | sha256sum -c -
+  tar xzf /tmp/qemu-aarch64-static.tar.gz -C /tmp qemu-aarch64-static
+  install -m 0755 /tmp/qemu-aarch64-static /usr/bin/qemu-aarch64-static
+fi
+cp -a /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/"
+if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+  log "注册 binfmt_misc qemu-aarch64"
+  update-binfmts --install qemu-aarch64 /usr/bin/qemu-aarch64-static \
+    --magic '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00' \
+    --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' \
+    2>&1 | tail -2 || true
+fi
+update-binfmts --enable qemu-aarch64 2>/dev/null || true
+ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 2>/dev/null || die "binfmt_misc qemu-aarch64 没注册上（/proc/sys/fs/binfmt_misc 挂了吗？）"
+
 if [ "$SKIP_BASE" = 0 ]; then
 
 # ---- 1) 官方 Debian 13 (trixie) arm64 云镜像 rootfs（替代 debootstrap）----------------
@@ -101,27 +127,6 @@ log "云镜像 rootfs 已拷出（$(du -sm "$ROOTFS" | cut -f1) MB）"
 # 云镜像的 /etc/fstab 写的是 /dev/vda1 之类，对我们没意义（根分区由 cmdline root= 给）
 rm -f "$ROOTFS/etc/fstab"
 
-# ---- 2) qemu-user-static + binfmt（chroot 里跑 arm64 的 apt/dpkg 要用）----------------
-# Ubuntu 26.04 (resolute) 上 `qemu-user-static` 成了虚拟包（apt 装不了：no installation
-# candidate）→ 没有 /usr/bin/qemu-aarch64-static 就下 multiarch/qemu-user-static 的静态
-# qemu-aarch64-static（v7.2.0-1，sha256 钉死）
-if [ ! -x /usr/bin/qemu-aarch64-static ]; then
-  log "下载静态 qemu-aarch64-static（multiarch v7.2.0-1）"
-  curl -fsSL -o /tmp/qemu-aarch64-static.tar.gz "$QEMU_TARBALL_URL"
-  echo "$QEMU_TARBALL_SHA256  /tmp/qemu-aarch64-static.tar.gz" | sha256sum -c -
-  tar xzf /tmp/qemu-aarch64-static.tar.gz -C /tmp qemu-aarch64-static
-  install -m 0755 /tmp/qemu-aarch64-static /usr/bin/qemu-aarch64-static
-fi
-cp -a /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/"
-if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-  log "注册 binfmt_misc qemu-aarch64"
-  update-binfmts --install qemu-aarch64 /usr/bin/qemu-aarch64-static \
-    --magic '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00' \
-    --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' \
-    2>&1 | tail -2 || true
-fi
-update-binfmts --enable qemu-aarch64 2>/dev/null || true
-ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 2>/dev/null || die "binfmt_misc qemu-aarch64 没注册上（/proc/sys/fs/binfmt_misc 挂了吗？）"
 
 # 云镜像的 /etc/resolv.conf 通常是指向 systemd-resolved 的符号链接 → chroot 里 DNS 不通，换成普通文件
 rm -f "$ROOTFS/etc/resolv.conf"
