@@ -304,14 +304,24 @@ jobs:
           aarch64-linux-gnu-readelf -h zimage64/payload.elf | grep -i 'entry point'
           aarch64-linux-gnu-readelf -SW zimage64/payload.elf | grep ' \.text '
 
+      - name: 清理 modtree 里的 build/source 符号链接（否则 artifact 会打包整棵内核源码树）
+        run: |
+          set -euo pipefail
+          ls -l out/modtree/lib/modules/*/build out/modtree/lib/modules/*/source 2>/dev/null || true
+          rm -f out/modtree/lib/modules/*/build out/modtree/lib/modules/*/source
+          echo "清理后 modtree:"; du -sh out/modtree/lib/modules/* 2>/dev/null || true
+          echo "ko 数量: $(find out/modtree/lib/modules -name '*.ko*' | wc -l)"
+
       - name: 上传 artifact v168-modules（模块树，rootfs job 复用，不再自己编内核）
         uses: actions/upload-artifact@v4
         with:
           name: v168-modules
-          # 只传 .ko* 和 modules.*：modtree 里有 build/source 两个符号链接指回内核源码树，
-          # 传整个目录会把整棵源码树（~1.3 GB）打包进来（2026-12-20 实测 zip 1,413,886,937 B）。
+          # 1) modules_install 是嵌套目录（7.0.10+/kernel/mm/zsmalloc.ko.zst、drivers/...），
+          #    所以必须用 **/*.ko*（上一版写成 */*.ko* 只匹配一层 → 一个 .ko 都没传上去）。
+          # 2) modtree 里的 build/source 是指回内核源码树的符号链接，glob 会跟进去把整棵源码树
+          #    （~1.3 GB）打包 → 上传前先删掉这两个链接。
           path: |
-            out/modtree/lib/modules/*/*.ko*
+            out/modtree/lib/modules/**/*.ko*
             out/modtree/lib/modules/*/modules.*
           if-no-files-found: error
 
