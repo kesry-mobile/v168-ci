@@ -35,3 +35,13 @@ CI（`build.yml` → `initfs/build-prod.sh --tools`）会把它们打进 initram
 CI 编译自用 busybox 时用它当 `.config`，只改四处：`CONFIG_STATIC=y`、`# CONFIG_PIE`、
 `CONFIG_MKE2FS=y`、`CONFIG_MKFS_EXT2=y`（`build.yml` 的「编译 busybox」步骤）。
 不放这里在线拉 gitlab.alpinelinux.org 的原因：它对 CI 的 curl 回 418。
+
+## e2fsck（Alpine e2fsprogs 1.47.2-r2）
+
+`e2fsck` 348,144 B（`e2fsprogs-1.47.2-r2.apk`，sha256 `3f57194e…`），和 resize2fs 共用 `/lib` 里那几个
+`.so`（libext2fs / libe2p / libcom_err / musl）。`initfs/build-prod.sh --tools` 装成 `/sbin/e2fsck` +
+`/sbin/fsck.ext4`（软链）。
+
+用它的地方：`rootfs/initramfs/init` 挂 userdata 时 rw 挂不上（比如分区表改过 / fs 有错）会先跑
+`e2fsck -y /dev/mmcblk0p21` 再重试 rw；还不行才退到 ro，并且 trail 写入遇到只读会自动关闭
+（不再每 3 s 刷 "can't create ...: Read-only file system"）。

@@ -620,6 +620,15 @@ TRAIL_DIR=""
 
 trail_snap() {
 	[ -n "$TRAIL_DIR" ] || return 0
+	# 2026-12-20: 分区表改过 / 文件系统出错时，/mnt/data 会从 rw 被内核重挂成 ro —— 那就把 trail
+	# 关掉（只报一次），别每 3 s 刷一行 "can't create .../v168-trail-initramfs.txt.new: Read-only
+	# file system"。注意：重定向失败是 shell 自己报的，`2>/dev/null` 压不住，所以先 touch 探测。
+	if ! touch "$TRAIL.new" 2>/dev/null; then
+		echo ">>> trail: $TRAIL_DIR 不可写了（只读？）—— trail 关闭"
+		echo "v168-init: trail disabled: $TRAIL_DIR is not writable" > /dev/kmsg 2>/dev/null
+		TRAIL_DIR=""
+		return 0
+	fi
 	{
 		echo "###V168-SNAP v1 src=initramfs phase=$1 uptime=$(cut -d' ' -f1 /proc/uptime) date=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 		echo "--- cmdline ---"
@@ -736,8 +745,25 @@ partlabel_dev() {
 
 DEBIAN_MOUNTED=0
 mkdir -p /mnt/data /newroot
-if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null || \
-   mount -t ext4 -o ro /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
+# 2026-12-20: 分区表改过之后 userdata 有可能只能 ro 挂（fs 有错 / 需要 e2fsck）——先把 rw 挂上，
+# 挂不上就试 ro（能用但写不了 trail）；如果 initramfs 里带了 e2fsck，先修一下再重试 rw。
+UD_MOUNTED=""
+if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
+	UD_MOUNTED=rw
+elif [ -x /sbin/e2fsck ] && [ -b /dev/mmcblk0p21 ]; then
+	echo ">>> userdata rw 挂不上 —— 试 e2fsck -y /dev/mmcblk0p21"
+	e2fsck -y /dev/mmcblk0p21 2>&1 | tail -5
+	if mount -t ext4 -o rw /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
+		UD_MOUNTED=rw
+		echo ">>> userdata 修好后 rw 挂上了"
+	fi
+fi
+if [ -z "$UD_MOUNTED" ] && mount -t ext4 -o ro /dev/mmcblk0p21 /mnt/data 2>/dev/null; then
+	UD_MOUNTED=ro
+	echo ">>> userdata /dev/mmcblk0p21 只挂成了只读（rw 失败）—— 分区表改过 / fs 需要 e2fsck"
+	echo "v168-init: userdata mounted read-only (rw mount failed)" > /dev/kmsg 2>/dev/null
+fi
+if [ -n "$UD_MOUNTED" ]; then
 	trail_start
 	trail_snap "after_userdata_mount"
 	# 2026-12-20: 带 v168_rootfs=partlabel:linux 的 boot-linux 镜像不走 userdata 的 rootfs.img

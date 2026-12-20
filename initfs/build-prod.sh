@@ -124,6 +124,12 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
             ln -sfn "../sbin/$t" "$ROOT/bin/$t"
         fi
     done
+    # e2fsck：Alpine e2fsprogs 的动态二进制（和 resize2fs 共用 /lib 里那几个 .so）
+    # 2026-12-20: 分区表改过之后 userdata 可能只能 ro 挂，init 见到 /sbin/e2fsck 会先 e2fsck -y 再重试 rw
+    if [ -f "$TOOLS/e2fsck" ]; then
+        cp "$TOOLS/e2fsck" "$ROOT/sbin/e2fsck"; chmod 0755 "$ROOT/sbin/e2fsck"
+        ln -sfn e2fsck "$ROOT/sbin/fsck.ext4"
+    fi
     # resize2fs：Alpine e2fsprogs-extra 的动态二进制，配 musl 加载器 + libext2fs/libe2p/libcom_err
     if [ -f "$TOOLS/resize2fs" ]; then
         cp "$TOOLS/resize2fs" "$ROOT/sbin/resize2fs"; chmod 0755 "$ROOT/sbin/resize2fs"
