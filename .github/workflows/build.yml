@@ -1,5 +1,6 @@
 # V168 唯一的构建工作流：从内核源码一路出包（boot.img + 内核 + dtb + initramfs + LK 补丁）
 # 2026-12-20: kernel 分支 v168-7.0.10 含面板内置 / u_serial 静音 / cpu enable-method=mediatek,mt6735-smp（SMP，并删掉 /delete-node/ cpu1-3）
+# 2026-12-21: 连通性 =m（MTK_COMBO*/CFG80211）+ wlan_drv_init 内层只在 built-in 下调用 mtk_wcn_wlan_gen2_init
 #
 # 出包路线（2026-12-19 定，见 docs/7-不改LK启动Linux移植指南.md）：
 #   * 原厂 LK **不改**：LK 永远按 32 位协议跳 kernel_addr，所以 boot.img 的 kernel 段放
