@@ -304,11 +304,15 @@ jobs:
           aarch64-linux-gnu-readelf -h zimage64/payload.elf | grep -i 'entry point'
           aarch64-linux-gnu-readelf -SW zimage64/payload.elf | grep ' \.text '
 
-      - name: 上传 artifact v168-modules（完整模块树，rootfs job 复用，不再自己编内核）
+      - name: 上传 artifact v168-modules（模块树，rootfs job 复用，不再自己编内核）
         uses: actions/upload-artifact@v4
         with:
           name: v168-modules
-          path: out/modtree/lib/modules
+          # 只传 .ko* 和 modules.*：modtree 里有 build/source 两个符号链接指回内核源码树，
+          # 传整个目录会把整棵源码树（~1.3 GB）打包进来（2026-12-20 实测 zip 1,413,886,937 B）。
+          path: |
+            out/modtree/lib/modules/*/*.ko*
+            out/modtree/lib/modules/*/modules.*
           if-no-files-found: error
 
       - name: 选 dtb、补 /chosen 属性、生成 shim 载荷

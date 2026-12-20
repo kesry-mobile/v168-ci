@@ -83,7 +83,7 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
     set -e
     apt-get update -qq
     apt-get install -y --no-install-recommends dbus systemd-timesyncd \
-      network-manager wpa_supplicant wireless-tools iw rfkill net-tools \
+      network-manager wpasupplicant wireless-tools iw rfkill net-tools \
       curl wget htop tree unzip zip file strace tcpdump usbutils psmisc vim-tiny >/dev/null
     apt-get clean
     rm -rf /var/lib/apt/lists/*
