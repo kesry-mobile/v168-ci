@@ -161,17 +161,14 @@ if [ -n "$MODS" ] && [ -d "$MODS" ]; then
     info "模块：$(ls "$ROOT/lib/modules/7.0.10" | wc -l) 个 .ko（$(du -sh "$ROOT/lib/modules/7.0.10" | cut -f1)）-> /lib/modules/7.0.10"
 fi
 
-# WMT/WiFi/BT/GNSS 固件（内核 WMT 驱动读 /vendor/firmware，和 rescue initfs 一致）
+# WMT/WiFi/BT/GNSS 固件 → /etc/firmware（内核 WMT 驱动 wmt_conf.h CUST_CFG_WMT_PREFIX）
 WMT_SRC=$REPO/artifacts/wmt
 if [ -d "$WMT_SRC/firmware" ]; then
-    mkdir -p "$ROOT/vendor/firmware"
-    cp -a "$WMT_SRC/firmware/." "$ROOT/vendor/firmware/"
-    chmod -R a+r "$ROOT/vendor/firmware"
-    info "WMT 固件：$(find "$ROOT/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
-    # 内核 WMT 驱动读的是 /etc/firmware/WMT_SOC.cfg（wmt_conf.h CUST_CFG_WMT_PREFIX），
-    # wmtctl 默认读 /vendor/firmware → 两个路径都给它（2026-12-20 实机报 load /etc/firmware/WMT_SOC.cfg fail）
-    mkdir -p "$ROOT/etc"
-    ln -sfn /vendor/firmware "$ROOT/etc/firmware"
+    # 2026-12-20: 直接放 /etc/firmware（内核 WMT 驱动 wmt_conf.h CUST_CFG_WMT_PREFIX = "/etc/firmware/"）
+    mkdir -p "$ROOT/etc/firmware"
+    cp -a "$WMT_SRC/firmware/." "$ROOT/etc/firmware/"
+    chmod -R a+r "$ROOT/etc/firmware"
+    info "WMT 固件：$(find "$ROOT/etc/firmware" -type f | wc -l) 个文件 -> /etc/firmware"
 fi
 
 # WMT 用户态 wmtctl（Go 静态二进制，CI 的 Go 构建步骤给出；没给就跳过）
@@ -197,7 +194,7 @@ rm -f "$OUT/initramfs.cpio"
     echo "opt_files=$(find "$PROD/opt" -type f 2>/dev/null | wc -l)"
     echo "applets=$(echo $APPLETS | wc -w)"
     echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
-    echo "wmt_firmware=$(find "$ROOT/vendor/firmware" -type f 2>/dev/null | wc -l)"
+    echo "wmt_firmware=$(find "$ROOT/etc/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
     echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') libs=$(ls "$ROOT/lib" 2>/dev/null | tr '\n' ' ') mke2fs_applet=$(grep -c -a '^mke2fs$' "$ROOT/bin/busybox" 2>/dev/null || echo '?')"
     echo "initramfs.cpio.gz size=$(stat -c%s "$OUT/initramfs.cpio.gz") sha256=$(sha256_of "$OUT/initramfs.cpio.gz")"

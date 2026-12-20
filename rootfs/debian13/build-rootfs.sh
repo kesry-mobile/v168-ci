@@ -20,6 +20,11 @@ SUITE=${DEBIAN_SUITE:-trixie}
 MIRROR=${DEBIAN_MIRROR:-http://deb.debian.org/debian}
 SIZE_MB=${ROOTFS_SIZE_MB:-0}   # 0 = 按内容自动算
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# 包列表单独放 packages.list（CI 的 rootfs 基础 chroot 缓存 key 就是它的 hash）
+PKGS_FILE="$HERE/packages.list"
+[ -f "$PKGS_FILE" ] || { echo "!!! 找不到 $PKGS_FILE" >&2; exit 1; }
+PKGS=$(grep -vE '^[[:space:]]*(#|$)' "$PKGS_FILE" | tr '\n' ' ')
+PKGS_INC=$(echo $PKGS | tr ' ' ',')
 DEBOOTSTRAP_DEB=${DEBOOTSTRAP_DEB:-http://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.145_all.deb}
 DEBOOTSTRAP_SHA256=${DEBOOTSTRAP_SHA256:-2f044d9eac26e91bdee55e2d5907216c62c094ef21a88b4482cfa154b3c70c03}
 QEMU_TARBALL_URL=${QEMU_TARBALL_URL:-https://github.com/multiarch/qemu-user-static/releases/download/v7.2.0-1/qemu-aarch64-static.tar.gz}
@@ -67,7 +72,7 @@ fi
 
 log "debootstrap --arch=arm64 --foreign $SUITE（minbase + systemd）"
 debootstrap --arch=arm64 --foreign --variant=minbase \
-  --include=systemd,systemd-sysv,udev,kmod,util-linux,procps,ca-certificates,iproute2,iputils-ping,less,nano,e2fsprogs \
+  --include="$PKGS_INC" \
   "$SUITE" "$ROOTFS" "$MIRROR"
 
 # ---- 2) 第二段（qemu-user-static）--------------------------------------------------
@@ -99,10 +104,7 @@ chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/
   DEBIAN_FRONTEND=noninteractive bash -c '
     set -e
     apt-get update -qq
-    apt-get install -y --no-install-recommends dbus systemd-timesyncd \
-      network-manager wpasupplicant wireless-tools iw rfkill net-tools \
-      curl wget htop tree unzip zip file strace tcpdump usbutils psmisc vim-tiny \
-      openssh-server >/dev/null
+    apt-get install -y --no-install-recommends $PKGS >/dev/null
     apt-get clean
     rm -rf /var/lib/apt/lists/*
   '
@@ -127,15 +129,12 @@ echo "模块数：$(find "$ROOTFS/lib/modules/$KVER" -name '*.ko*' | wc -l)（�
 # ---- 3b) WMT 固件 + wmtctl（WiFi/BT/GNSS 用户态）------------------------------------
 WMT_FW=${WMT_FIRMWARE_DIR:-$HERE/../../artifacts/wmt/firmware}
 if [ -d "$WMT_FW" ]; then
-  mkdir -p "$ROOTFS/vendor/firmware"
-  cp -a "$WMT_FW/." "$ROOTFS/vendor/firmware/"
-  chmod -R a+r "$ROOTFS/vendor/firmware"
-  log "WMT 固件：$(find "$ROOTFS/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
-  # 内核 WMT 驱动读 /etc/firmware/WMT_SOC.cfg（wmt_conf.h CUST_CFG_WMT_PREFIX），wmtctl 默认读
-  # /vendor/firmware → 给 /etc/firmware 做个软链（实机 2026-12-20 报 load /etc/firmware/WMT_SOC.cfg fail）
-  mkdir -p "$ROOTFS/etc"
-  ln -sfn /vendor/firmware "$ROOTFS/etc/firmware"
-  log "WMT 固件路径：/etc/firmware -> /vendor/firmware"
+  # 2026-12-20: 直接放 /etc/firmware（内核 WMT 驱动 wmt_conf.h CUST_CFG_WMT_PREFIX = "/etc/firmware/"，
+  # 实机报 load /etc/firmware/WMT_SOC.cfg fail；wmtctl 也改成默认 /etc/firmware）。
+  mkdir -p "$ROOTFS/etc/firmware"
+  cp -a "$WMT_FW/." "$ROOTFS/etc/firmware/"
+  chmod -R a+r "$ROOTFS/etc/firmware"
+  log "WMT 固件：$(find "$ROOTFS/etc/firmware" -type f | wc -l) 个文件 -> /etc/firmware"
 else
   log "警告：找不到 WMT 固件目录 $WMT_FW（WiFi 会起不来）"
 fi
@@ -178,7 +177,7 @@ FSTAB
 chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin bash -c 'passwd -d root >/dev/null 2>&1 || true'
 
 echo "overlay 清单："
-( cd "$ROOTFS" && find etc/systemd/system etc/NetworkManager etc/hostname etc/hosts usr/local/sbin sbin/wmtctl vendor/firmware -maxdepth 4 2>/dev/null | sort | head -40 )
+( cd "$ROOTFS" && find etc/systemd/system etc/NetworkManager etc/hostname etc/hosts usr/local/sbin sbin/wmtctl etc/firmware -maxdepth 4 2>/dev/null | sort | head -40 )
 
 # ---- 5) 打 ext4 镜像 ---------------------------------------------------------------
 IMG="$OUT/v168-debian13-rootfs.img"

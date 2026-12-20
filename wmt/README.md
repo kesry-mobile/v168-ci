@@ -26,7 +26,7 @@ wmtctl version
 | 设 chipid | `/dev/wmtdetect` `GET_SOC_CHIP_ID`(0x80047703) → `SET_CHIP_ID`(0x40047701) | MT6735 原始 chipid 0x0321 归一化成 0x6735 |
 | 初始化驱动 | `MODULE_CLEANUP`(0x80047705) → `DO_MODULE_INIT`(0x80047704) | 内核 `MTK_WCN_REMOVE_KERNEL_MODULE` 已定义，会走 `do_connectivity_driver_init()`：置 chip_type=SOC 并初始化 WMT/BT/GPS/WLAN |
 | STP 配置 | `/dev/stpwmt` `SET_PATCH_NAME`(0x4008a004) → `SET_STP_MODE`(0x4004a005, 值 0x23) | SOC 流程 = BTIF(3) + FM_COMM(2<<4) |
-| patch 元数据 | `SET_PATCH_NUM`(0x4004a00e) + `SET_PATCH_INFO`(0x4008a00f, `WMT_PATCH_INFO`) | 扫描 `-p` 目录（默认 `/vendor/firmware`）里 `ROMv2_lm_patch*`：offset 0x18 的 byte0 高/低半字节 = 总数/序号，后 3 字节进 `addRess`；**固件字节由内核自己 `filp_open` 读取并通过 STP 下发** |
+| patch 元数据 | `SET_PATCH_NUM`(0x4004a00e) + `SET_PATCH_INFO`(0x4008a00f, `WMT_PATCH_INFO`) | 扫描 `-p` 目录（默认 `/etc/firmware`）里 `ROMv2_lm_patch*`：offset 0x18 的 byte0 高/低半字节 = 总数/序号，后 3 字节进 `addRess`；**固件字节由内核自己 `filp_open` 读取并通过 STP 下发** |
 | 命令服务 | `read()`/`write()` on `/dev/stpwmt` | 内核发 `open_stp`/`close_stp`/`rst_stp`/`srh_patch`/`baud_*`；用户态回 `ok`（内核只认前缀 ok） |
 | WLAN 电源 | `/dev/wmtWifi` 写 `'1'`/`'0'` | 驱动内部 `mtk_wcn_wmt_func_on/off(WMTDRV_TYPE_WIFI)` |
 

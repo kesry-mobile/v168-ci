@@ -224,10 +224,10 @@ cp -a "$EX/$PKG_TERMINFO/etc/terminfo" "$ROOT/etc/"
 #    因此 elfcheck 对 /system/bin 加 --skip，避免把 bionic 依赖当成 musl 缺失。
 WMT_SRC=$REPO/artifacts/wmt
 if [ -d "$WMT_SRC/firmware" ]; then
-    mkdir -p "$ROOT/vendor/firmware"
-    cp -a "$WMT_SRC/firmware/." "$ROOT/vendor/firmware/"
-    chmod -R a+r "$ROOT/vendor/firmware"
-    info "WMT 固件：$(find "$ROOT/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+    mkdir -p "$ROOT/etc/firmware"
+    cp -a "$WMT_SRC/firmware/." "$ROOT/etc/firmware/"
+    chmod -R a+r "$ROOT/etc/firmware"
+    info "WMT 固件：$(find "$ROOT/etc/firmware" -type f | wc -l) 个文件 -> /etc/firmware"
 fi
 if [ -d "$WMT_SRC/bin" ]; then
     mkdir -p "$ROOT/system/bin" "$ROOT/system/lib"

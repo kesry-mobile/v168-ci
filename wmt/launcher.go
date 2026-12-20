@@ -35,9 +35,9 @@ import (
 // StpWmtDevPath 是 WMT 控制字符设备（major 190）。
 const StpWmtDevPath = "/dev/stpwmt"
 
-// DefaultPatchDir 是 initramfs 里放 WMT 固件的目录（内核按 /vendor/firmware
+// DefaultPatchDir 是放 WMT 固件的目录（内核 WMT 驱动 wmt_conf.h 也是 /etc/firmware/
 // 打开 WMT_SOC.cfg 和 WIFI_RAM_CODE_6735；patch 文件也放这里）。
-const DefaultPatchDir = "/vendor/firmware"
+const DefaultPatchDir = "/etc/firmware"
 
 type launcherOptions struct {
 	patchDir string

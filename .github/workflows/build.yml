@@ -739,8 +739,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: rootfs-cache
-          # key 用 build-rootfs.sh 的 hash：包列表/脚本一改就换 key，自动重建
-          key: rootfs-base-${{ hashFiles('rootfs/debian13/build-rootfs.sh') }}-v1
+          # key 只用 packages.list 的 hash：改脚本其它部分（固件路径、overlay 等）不会让缓存失效
+          key: rootfs-base-${{ hashFiles('rootfs/debian13/packages.list') }}-v1
 
       - name: 构建 Debian 13 (trixie) arm64 rootfs
         run: |
