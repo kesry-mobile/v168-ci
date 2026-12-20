@@ -22,6 +22,8 @@ SIZE_MB=${ROOTFS_SIZE_MB:-1536}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEBOOTSTRAP_DEB=${DEBOOTSTRAP_DEB:-http://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.145_all.deb}
 DEBOOTSTRAP_SHA256=${DEBOOTSTRAP_SHA256:-2f044d9eac26e91bdee55e2d5907216c62c094ef21a88b4482cfa154b3c70c03}
+QEMU_TARBALL_URL=${QEMU_TARBALL_URL:-https://github.com/multiarch/qemu-user-static/releases/download/v7.2.0-1/qemu-aarch64-static.tar.gz}
+QEMU_TARBALL_SHA256=${QEMU_TARBALL_SHA256:-b5dd968d522fd5d615d27c77fb1ca0847455d0b8badd7492647e7ab674339247}
 
 log() { echo ">>> $*"; }
 die() { echo "!!! $*" >&2; exit 1; }
@@ -52,9 +54,26 @@ debootstrap --arch=arm64 --foreign --variant=minbase \
   "$SUITE" "$ROOTFS" "$MIRROR"
 
 # ---- 2) 第二段（qemu-user-static）--------------------------------------------------
-[ -x /usr/bin/qemu-aarch64-static ] || die "缺 qemu-aarch64-static（qemu-user-static 包）"
+# Ubuntu 26.04 (resolute) 上 `qemu-user-static` 成了虚拟包（apt 装不了：no installation
+# candidate）→ 没有 /usr/bin/qemu-aarch64-static 就下 multiarch/qemu-user-static 的静态
+# qemu-aarch64-static（v7.2.0-1，sha256 钉死）
+if [ ! -x /usr/bin/qemu-aarch64-static ]; then
+  log "下载静态 qemu-aarch64-static（multiarch v7.2.0-1）"
+  curl -fsSL -o /tmp/qemu-aarch64-static.tar.gz "$QEMU_TARBALL_URL"
+  echo "$QEMU_TARBALL_SHA256  /tmp/qemu-aarch64-static.tar.gz" | sha256sum -c -
+  tar xzf /tmp/qemu-aarch64-static.tar.gz -C /tmp qemu-aarch64-static
+  install -m 0755 /tmp/qemu-aarch64-static /usr/bin/qemu-aarch64-static
+fi
 cp -a /usr/bin/qemu-aarch64-static "$ROOTFS/usr/bin/"
+if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+  log "注册 binfmt_misc qemu-aarch64"
+  update-binfmts --install qemu-aarch64 /usr/bin/qemu-aarch64-static \
+    --magic '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00' \
+    --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' \
+    2>&1 | tail -2 || true
+fi
 update-binfmts --enable qemu-aarch64 2>/dev/null || true
+ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64 2>/dev/null || die "binfmt_misc qemu-aarch64 没注册上（/proc/sys/fs/binfmt_misc 挂了吗？）"
 log "debootstrap 第二段（chroot + qemu）"
 chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 

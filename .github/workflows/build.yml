@@ -109,7 +109,7 @@ jobs:
             bison flex bc libssl-dev libelf-dev libncurses-dev \
             device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
             gcc zlib1g-dev curl \
-            debootstrap qemu-user-static binfmt-support e2fsprogs
+            debootstrap binfmt-support e2fsprogs
           aarch64-linux-gnu-gcc --version | head -1
           ccache --version | head -1
 
