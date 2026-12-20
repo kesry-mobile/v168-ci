@@ -11,8 +11,8 @@ modprobe gnss-mtk-connsys 2>/dev/null || true
 
 if [ -x /sbin/wmtctl ]; then
 	/sbin/wmtctl loader || echo "v168-wmt: wmtctl loader 返回非 0" >&2
-	modprobe wlan_gen2 || echo "v168-wmt: modprobe wlan_gen2 失败（$?）" >&2
+	modprobe wlan_gen2 2>/dev/null || true   # built-in 时没有这个 .ko，忽略
 	exec /sbin/wmtctl launcher -p /etc/firmware
 fi
-modprobe wlan_gen2 || true
+modprobe wlan_gen2 2>/dev/null || true
 echo "v168-wmt: /sbin/wmtctl 不在，跳过" >&2

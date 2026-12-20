@@ -21,7 +21,7 @@ WANT = [
     "mtk_wmt_wifi_soc",
     "mtk_stp_bt_soc",
     "mtk_wmt_detect",
-    "wlan_gen2",
+    # wlan_gen2 2026-12-20 起改回 built-in（CONFIG_MTK_COMBO_WIFI=y），不再是 .ko
     "gnss-mtk-connsys",
     # 触控 / 电池 / 充电 / 按键
     "goodix_ts",
