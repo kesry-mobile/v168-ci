@@ -131,6 +131,11 @@ if [ -d "$WMT_FW" ]; then
   cp -a "$WMT_FW/." "$ROOTFS/vendor/firmware/"
   chmod -R a+r "$ROOTFS/vendor/firmware"
   log "WMT 固件：$(find "$ROOTFS/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+  # 内核 WMT 驱动读 /etc/firmware/WMT_SOC.cfg（wmt_conf.h CUST_CFG_WMT_PREFIX），wmtctl 默认读
+  # /vendor/firmware → 给 /etc/firmware 做个软链（实机 2026-12-20 报 load /etc/firmware/WMT_SOC.cfg fail）
+  mkdir -p "$ROOTFS/etc"
+  ln -sfn /vendor/firmware "$ROOTFS/etc/firmware"
+  log "WMT 固件路径：/etc/firmware -> /vendor/firmware"
 else
   log "警告：找不到 WMT 固件目录 $WMT_FW（WiFi 会起不来）"
 fi

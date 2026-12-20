@@ -168,6 +168,10 @@ if [ -d "$WMT_SRC/firmware" ]; then
     cp -a "$WMT_SRC/firmware/." "$ROOT/vendor/firmware/"
     chmod -R a+r "$ROOT/vendor/firmware"
     info "WMT 固件：$(find "$ROOT/vendor/firmware" -type f | wc -l) 个文件 -> /vendor/firmware"
+    # 内核 WMT 驱动读的是 /etc/firmware/WMT_SOC.cfg（wmt_conf.h CUST_CFG_WMT_PREFIX），
+    # wmtctl 默认读 /vendor/firmware → 两个路径都给它（2026-12-20 实机报 load /etc/firmware/WMT_SOC.cfg fail）
+    mkdir -p "$ROOT/etc"
+    ln -sfn /vendor/firmware "$ROOT/etc/firmware"
 fi
 
 # WMT 用户态 wmtctl（Go 静态二进制，CI 的 Go 构建步骤给出；没给就跳过）
