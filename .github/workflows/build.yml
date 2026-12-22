@@ -799,3 +799,5 @@ jobs:
             [ -f out/rootfs-info.txt ] && cat out/rootfs-info.txt || echo "（没有 rootfs-info.txt）"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+# 2026-12-22: 5G 扫描修复重编（kernel 5fb379324e：ais_fsm.c 前向声明 + NL80211_BAND_*）
