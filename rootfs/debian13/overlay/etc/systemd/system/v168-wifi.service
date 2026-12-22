@@ -11,8 +11,10 @@ StartLimitIntervalSec=0
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/v168-wifi-up.sh
-Restart=on-failure
-RestartSec=5
+# 2026-12-22: 去掉 Restart=on-failure —— 以前 wlan0 名字不对时这个 oneshot 一直失败重启
+# （restart counter 一路涨），multi-user.target 的 job 永远等它 → 开机停在「A start job is running for v168-wifi.service」，
+# 还可能拖住 reboot。现在失败就失败（脚本里已经打过日志），不循环、不挡开机。
+TimeoutStartSec=70
 
 [Install]
 WantedBy=multi-user.target

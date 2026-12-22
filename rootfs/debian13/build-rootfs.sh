@@ -222,6 +222,10 @@ GETTY_UNIT=$(ls "$ROOTFS"/usr/lib/systemd/system/serial-getty@.service 2>/dev/nu
 GETTY_UNIT_IN=${GETTY_UNIT#"$ROOTFS"}   # rootfs 里看到的路径（/usr/lib/... 或 /lib/...）
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants" \
          "$ROOTFS/etc/systemd/system/getty.target.wants"
+# 2026-12-22: 屏蔽 systemd-firstboot（Debian 云镜像里 ConditionFirstBoot=yes：/etc/machine-id 为空时
+# 会在控制台交互式问 hostname/locale/root 密码 … → 开机停在串口上「需要登录/输入一次」才继续；
+# 我们已经在镜像里写了 hostname 和空 root 密码，不需要这个向导）
+ln -sfn /dev/null "$ROOTFS/etc/systemd/system/systemd-firstboot.service"
 for u in v168-usb.service v168-wmt.service v168-wifi.service; do
   ln -sfn "/etc/systemd/system/$u" "$ROOTFS/etc/systemd/system/multi-user.target.wants/$u"
 done
