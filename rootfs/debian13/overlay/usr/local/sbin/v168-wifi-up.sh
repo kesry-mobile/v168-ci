@@ -40,13 +40,23 @@ if [ $i -ge 10 ]; then
 	exit 1
 fi
 
-# 等 wlan0 出现（wlanProbe 里 register_netdev，最多 15 s）
+# 等 netdev 出现（wlanProbe 里 register_netdev，最多 15 s）。
+# 2026-12-22 实机：wlan_gen2 默认把接口命名成 **mt6625_0**（gl_init.c: NIC_INF_NAME "mt6625_%d"），
+# 内核已改成 "wlan%d"；这里两种名字都认，并在还是 mt6625_0 时改名成 wlan0（旧内核/兜底）。
 i=0
 while [ $i -lt 15 ]; do
-	[ -e /sys/class/net/wlan0 ] && break
+	if [ -e /sys/class/net/wlan0 ] || [ -e /sys/class/net/mt6625_0 ]; then
+		break
+	fi
 	i=$((i + 1))
 	sleep 1
 done
+if [ ! -e /sys/class/net/wlan0 ] && [ -e /sys/class/net/mt6625_0 ]; then
+	echo "v168-wifi: 接口叫 mt6625_0，改名成 wlan0"
+	ip link set dev mt6625_0 down 2>/dev/null || true
+	ip link set dev mt6625_0 name wlan0 2>/dev/null || true
+	ip link set dev wlan0 up 2>/dev/null || true
+fi
 if [ -e /sys/class/net/wlan0 ]; then
 	echo "v168-wifi: wlan0 已出现"
 	exit 0
