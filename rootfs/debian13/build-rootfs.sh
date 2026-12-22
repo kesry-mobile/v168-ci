@@ -187,6 +187,14 @@ if [ -d "$WMT_FW" ]; then
   cp -a "$WMT_FW/." "$ROOTFS/etc/firmware/"
   chmod -R a+r "$ROOTFS/etc/firmware"
   log "WMT 固件：$(find "$ROOTFS/etc/firmware" -type f | wc -l) 个文件 -> /etc/firmware"
+  # 2026-12-22: WIFI NVRAM（原机 nvdata 分区 /APCFG/APRDEB/WIFI，514 B）→ /etc/firmware/nvram/WIFI。
+  # 驱动 glLoadNvram() 读这个路径；缺了会让 wlanLoadManufactureData() 的版本检查提前 return
+  # → fgEnable5GBand 保持 FALSE → 主 wiphy 丢 5G（iw list 只有 Band 1，nmtui 看不到 5G）。
+  if [ -f "$ROOTFS/etc/firmware/nvram/WIFI" ]; then
+    log "WIFI NVRAM：/etc/firmware/nvram/WIFI（$(stat -c%s "$ROOTFS/etc/firmware/nvram/WIFI") 字节）"
+  else
+    log "警告：/etc/firmware/nvram/WIFI 缺失（5G 频段会被内核丢掉，见 docs/0-progress.md 第 79/80 条）"
+  fi
 else
   log "警告：找不到 WMT 固件目录 $WMT_FW（WiFi 会起不来）"
 fi
