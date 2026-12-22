@@ -219,6 +219,35 @@ for u in v168-usb.service v168-wmt.service v168-wifi.service; do
 done
 ln -sfn "$GETTY_UNIT_IN" \
         "$ROOTFS/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+
+# ---- 4a) apt 源：切 USTC 镜像 + 去掉 Debian 13 云镜像的 mirror+file:/etc/apt/mirrors/*.list 机制 ----
+# 2026-12-22 用户要求：apt 输出里不要再出现 `file:/etc/apt/mirrors/debian.list Mirrorlist`，
+# 源统一改成 https://mirrors.ustc.edu.cn/debian（+ debian-security）。
+# 注意这段在 SKIP_BASE 之后（每次构建都执行；缓存里存的是原镜像的 sources，不动它）。
+log "apt 源：切 USTC（mirrors.ustc.edu.cn）"
+rm -rf "$ROOTFS/etc/apt/mirrors"
+rm -f "$ROOTFS"/etc/apt/sources.list.d/*.sources "$ROOTFS"/etc/apt/sources.list.d/*.list
+rm -f "$ROOTFS/etc/apt/sources.list"
+mkdir -p "$ROOTFS/etc/apt/sources.list.d"
+cat > "$ROOTFS/etc/apt/sources.list.d/debian.sources" <<'SRC'
+Types: deb
+URIs: https://mirrors.ustc.edu.cn/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: https://mirrors.ustc.edu.cn/debian
+Suites: trixie-backports
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: https://mirrors.ustc.edu.cn/debian-security
+Suites: trixie-security
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+SRC
 # machine-id（空文件 → systemd 首次启动生成）
 : > "$ROOTFS/etc/machine-id"
 # fstab：root 由 initramfs 挂好并 switch_root，这里不写 root 项
@@ -229,7 +258,7 @@ FSTAB
 chroot "$ROOTFS" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin bash -c 'passwd -d root >/dev/null 2>&1 || true'
 
 echo "overlay 清单："
-( cd "$ROOTFS" && find etc/systemd/system etc/NetworkManager etc/hostname etc/hosts usr/local/sbin sbin/wmtctl etc/firmware -maxdepth 4 2>/dev/null | sort | head -40 )
+( cd "$ROOTFS" && find etc/systemd/system etc/NetworkManager etc/apt etc/hostname etc/hosts usr/local/sbin sbin/wmtctl etc/firmware -maxdepth 4 2>/dev/null | sort | head -40 )
 
 # ---- 5) 打 ext4 镜像 ---------------------------------------------------------------
 IMG="$OUT/v168-debian13-rootfs.img"
