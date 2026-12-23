@@ -1,0 +1,116 @@
+# 10 · EDK2 移植设计与进度
+
+- 日期：2026-12-23 起
+- 目标：交付**完整可用**的 UEFI（不是测试版）。验收标准是 [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md) 第 5 节的十条，全部通过才算完成。
+- 源码：[kesry-mobile/edk2](https://github.com/kesry-mobile/edk2)（V168 自己的代码）；构建：v168-ci 的 `edk2` 工作流（`.github/workflows/edk2.yml`）。
+- 结论口径：标「已验证」的是本机实测；其余是源码推导或构建结果。
+
+## 1. 启动链
+
+```
+preloader（原厂）
+  └─ LK（原厂，不改）：把 boot.img 的内核段加载到 0x40200000，按 32 位协议跳入
+       └─ 入口 shim（AArch32，一页）         ← edk2 仓库 shim/V168BootShim.S
+            └─ smc 0x82000200 → ATF 切到 AArch64，跳到 0x40201000，x0 = LK 的设备树
+                 └─ EDK2 SEC → DXE → 启动管理器（Mu-Silicium 基底）
+                      └─ ESP 上的引导程序加载 v168.dtb 和主线内核
+```
+
+为什么和社区机型不同：社区的 MT6735 / MT6771 / MT6739 移植都靠原厂 LK 自己切到 64 位；V168 的原厂 LK 实测不切（见 [3-64bit-chain.md](3-64bit-chain.md)、[7-不改LK启动Linux移植指南.md](7-不改LK启动Linux移植指南.md)），所以第一页放一个 32 位 shim。它和现在启动内核用的 `zimage64` 是同一个机制，那个机制已经在本机跑通。
+
+shim 的第一个字在两种指令集下都是合法指令（AArch32 下跳到 32 位入口，AArch64 下是一条不碰 x0 的逻辑运算，第二个字再跳到 64 位入口）。即使以后 LK 改成走 64 位路径，同一个镜像也能用。
+
+固件卷放在 shim 后面（`0x40201000`），不搬运：GenFv 会在固件卷的第一个字写一条跳到 SEC 入口的 AArch64 分支，所以跳到固件卷基址就是跳到 SEC。
+
+### 三处必须一致的常量
+
+打包时由 edk2 仓库的 `tools/bootimg.py` 核对，改了一处没改另一处会在构建阶段失败。
+
+| 常量 | 值 | 写在哪里 |
+| --- | --- | --- |
+| `kernel_addr`（LK 的跳入地址） | `0x40200000` | `tools/bootimg.py` |
+| 固件卷入口 | `0x40201000` | `shim/V168BootShim.S`、`overlay/Resources/Configs/v168.toml`、`v168Pkg/Library/MemoryMapLib` |
+| 帧缓冲 | `0xBF330000`，720×1280，行距 2944 字节，32 位色 | `v168.dsc`、`MemoryMapLib`、`V168SerialPortLib`、`LkFrameBufferDxe` |
+
+## 2. 内存布局（UEFI 阶段）
+
+| 区域 | 地址 | 大小 | 用途 |
+| --- | --- | --- | --- |
+| UEFI Stack | `0x40000000` | 256 KiB | SEC 阶段的栈 |
+| Boot Shim | `0x40200000` | 4 KiB | 入口 shim |
+| UEFI FD | `0x40201000` | 4 MiB | 固件卷（基址、大小来自 `v168.toml`） |
+| DXE Heap | `0x40601000` | 到 `0x43000000` | HOB、解压出的 DXE 卷、DXE 内存 |
+| ATF Reserved | `0x43000000` | 192 KiB | ATF，保留 |
+| Ram Console | `0x43F00000` | 64 KiB | 厂商 ram console，保留 |
+| Persistent Log | `0x43F10000` | 64 KiB | Linux ramoops 控制台区，**不带缓存**映射；DEBUG 日志写到这里 |
+| Pstore Reserved | `0x43F20000` | 到 `0x43FF0000` | ramoops 其余分区（内核崩溃记录），保留 |
+| Mini Dump | `0x43FF0000` | 64 KiB | 保留 |
+| LK Device Tree | `0x4E000000` | 2 MiB | LK 准备的设备树，保留 |
+| Modem / Consys Reserved | `0x78000000`、`0x7E000000`、`0x7F800000` | 见 `MemoryMapLib.c` | 与本机设备树的 `reserved-memory` 一致，保留 |
+| Display Reserved | `0xBF330000` | 0xC90000 | LK 点亮的帧缓冲 |
+
+MMIO 区（GIC、infracfg、pwrap、pericfg、按键、scpsys、pinctrl、TOPRGU、EMI、apmixed、CPUXGPT、topckgen、UART0、USB、MSDC0/1、mmsys、OVL）见 edk2 仓库 `overlay/Platforms/V168/v168Pkg/Library/MemoryMapLib/MemoryMapLib.c`。
+
+## 3. 源码结构
+
+edk2 仓库只放 V168 自己的代码，不复制上游：
+
+| 路径 | 内容 |
+| --- | --- |
+| `UPSTREAM.toml` | 上游仓库与固定提交；允许被 overlay 覆盖的上游文件名单 |
+| `overlay/Platforms/V168/v168Pkg/` | 平台包：`v168.dsc`、`v168.fdf`、`DeviceBuild.py`、`Include/`、`Library/`（内存表、按键、调试输出）、`Drivers/LkFrameBufferDxe` |
+| `overlay/Resources/Configs/v168.toml` | 上游 `build_uefi.py` 读取的固件卷基址与大小 |
+| `shim/` | 32 位入口 shim 及其自检 |
+| `tools/prepare.py` | 取上游、初始化子模块、叠 overlay |
+| `tools/bootimg.py` | 打包 `boot-uefi-v168.img` 并自检 |
+| `patches/` | 对上游文件的补丁（目前为空） |
+
+## 4. 调试通道与回退
+
+**没有串口**，所以：
+
+1. DEBUG 构建把日志写到屏幕（LK 的帧缓冲）。上游的 `FrameBufferSerialPortLib` 按「宽 × 每像素字节数」算行距，在 V168 上每行差 64 字节，画面会斜；V168 用自己的 `V168SerialPortLib`，按 2944 字节的行距画。
+2. 同一份日志同时追加到 Linux ramoops 的控制台区（格式与内核 `persistent_ram` 相同）。这块内存映射成不带缓存的，所以看门狗复位或进入内核都不需要回写。设备重启进 Linux 后读 `/sys/fs/pstore/console-ramoops-0`（systemd 会搬到 `/var/lib/systemd/pstore/`）。
+3. 屏幕出字之前的阶段（ATF 切换、SEC 第一条指令）没有任何输出，只能靠结果判断：屏幕有没有被清屏并出现版本号。
+
+回退：
+
+- 上机验证先用 `fastboot boot boot-uefi-v168.img`，只在内存里启动，不动 boot 分区。卡死时长按电源键重启，设备照常进入 boot 分区里的系统。
+- 确认可用后再刷 boot 分区。刷入后如果 UEFI 起不来，用按键组合进入原厂 LK 的 fastboot，`fastboot boot boot-linux-v168.img` 或刷回直启 Linux 的 boot 分区，不需要拆机。
+
+## 5. 已知差异与待核对
+
+| 项 | 现状 | 核对方法 |
+| --- | --- | --- |
+| ATF 交接时的状态 | 推断为 MMU 关、D-cache 关（Linux 和 zimage64 都是这么进来的） | 第一次实机启动：SEC 能出字即成立 |
+| 按键映射 | 电源 = MT6328 PWRKEY，音量上 = MT6328 HOMEKEY，音量下 = 按键矩阵第 0 位（原厂设备树确认） | 实机按三个键，看启动管理器有没有反应 |
+| 固件卷大小 | 4 MiB，目前只用到显示和按键 | 加存储、USB 驱动后看是否够用 |
+| `Persistent Log` 在复位后是否保留 | 取决于本机预热复位时 DRAM 是否保持（内核的 ramoops 依赖同一件事） | 第一次实机启动后读 `console-ramoops-0` |
+
+## 6. 里程碑
+
+| # | 里程碑 | 完成标准 | 状态 |
+| --- | --- | --- | --- |
+| M1 | CI 编译通过并出包 | `edk2` 工作流绿色，`boot-uefi-v168.img` 通过自检 | **已完成**（2026-12-23，run 51283709572）：`boot-uefi-v168.img` 4,200,448 B，sha256 `45ebf70c…0fbe9`；含 MSDC、MT6328、I2C/NCP1854、MUSB 驱动 |
+| M2 | 实机进入 UEFI | `fastboot boot` 后屏幕出现 UEFI 界面，三个按键可用 | 未开始（镜像已就绪，等上机） |
+| M3 | 存储与引导 Linux | eMMC 和 TF 卡可读写；从 ESP 引导现有主线内核和 Debian 13 | 驱动已编译进固件，未验证 |
+| M4 | USB 主机 | MUSB 主机驱动；键盘、U 盘可用 | 驱动已编译进固件，未验证 |
+| M5 | 完整版 | 电量、RTC、变量持久化、关机重启；发布包与安装文档 | 未开始 |
+
+## 7. 变更记录
+
+| 日期 | 内容 |
+| --- | --- |
+| 2026-12-23 | 调研完成、选型定为 Mu-Silicium；建立 edk2 仓库结构、V168 平台包、入口 shim、CI 工作流 |
+| 2026-12-23 | M1 完成：CI 全绿并出包。途中解决的问题：mono/NuGet 依赖（用 `tools/nuget-shim/mono` 代替）、stuart 预构建插件要求平台包有 `.dec`、`DeviceBootManagerLib` 需要 `PcBdsPkg.dec`、shim 的 `smc` 需要 `-march=armv7ve`（源文件里不能再写 `.arch`）、子智能体生成的 FILE_GUID 少一个连字符 |
+
+## 8. 已集成的驱动（都只过了编译，没有上过真机）
+
+| 驱动 | 位置 | 做什么 | 依据 |
+| --- | --- | --- | --- |
+| `MsdcDxe`（上游复制件，修了 bug）+ `MsdcImplLib` | `overlay/Silicon/MediaTek/MT6735Pkg/` | eMMC（MSDC0）和 TF 卡（MSDC1）；上游复制件修了 PIO 写路径的 FIFO 计数 bug，所有等待加了上限 | 同目录 `UPSTREAM-CHANGES.md`、`FACTS.md`、`RISKS.md` |
+| `Mt6328PmicDxe` | `overlay/Platforms/V168/v168Pkg/Drivers/` | MT6328 稳压器（TF 卡电源 `ldo_vmch`/`ldo_vmc`、eMMC `ldo_vemc`）、电源键、Home 键 | 寄存器值对照主线 `mt6328-regulator.c` 与厂商 `upmu_hw.h` |
+| `Mt6735I2cLib` + `Ncp1854Lib` | `overlay/Silicon/MediaTek/MT6735Pkg/Library/` | I2C1 轮询驱动；开关 NCP1854 充电芯片的 OTG 5 V（USB 主机模式的 VBUS） | 同目录 `FACTS.md`、`RISKS.md` |
+| `MtkMusbHostDxe` | `overlay/Platforms/V168/v168Pkg/Drivers/` | MUSB 主机控制器（`EFI_USB2_HC_PROTOCOL`），PIO 控制 / 批量 / 中断传输 | 参考主线 `musb/mediatek.c`、厂商 3.10 驱动、U-Boot musb-new；没有 DESIGN.md / RISKS.md（子任务中断） |
+
+MT6735 的 pinctrl 布局与上游 `GpioDxe` 假设的不同（每脚 3 bit、每个寄存器 10 脚、没有 set/reset 寄存器），所以这些驱动都直接对 `0x10211000` 做读-改-写，不经过 `MtkGpio` 协议。
