@@ -806,3 +806,5 @@ jobs:
 # 2026-12-23: KVM 打开（kernel c73a9e0b95：VIRTUALIZATION=y + KVM=y）
 
 # 2026-12-23: Docker 需要的 netfilter/bridge 选项（kernel bee2135638：NF_TABLES/NFT_*/VETH/BRIDGE_NETFILTER/legacy）
+
+# 2026-12-23: GS_CLOSE_TIMEOUT 15→1 秒（kernel e3f439fdf9，修 reboot 卡 15 秒/次）
