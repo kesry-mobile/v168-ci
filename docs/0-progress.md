@@ -7,7 +7,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 阶段 | P1 已达成（2026-12-20 Debian 13 从 eMMC 启动）→ P3 / P4 并行推进；P2（EDK2）于 2026-12-23 启动 |
-| 刚完成 | ① **EDK2（P2）M1：CI 全绿，第一个 UEFI 镜像 `boot-uefi-v168.img`**（第 88 条，run 51283709572）② 内核打开 KVM（第 86 条）③ 5G Wi-Fi 实机确认可用（第 84 条） |
+| 刚完成 | ① **EDK2：CI 全绿，UEFI 镜像 + ESP 镜像都产出**（第 88、89 条，run 51295993716）② 内核打开 KVM（第 86 条）③ 5G Wi-Fi 实机确认可用（第 84 条） |
 | 11 | 2026-12-17 | 设备树 reserved-memory 与原机对齐 | **已完成**：用原机静态 DTB（7 节点）+ 实机 `/proc/device-tree`（9 节点）交叉核对，补上 LK 运行时注入的 `reserve-memory-dram_r0/r1_dummy_read`（各 4 KiB，4 KiB 对齐）和 `ram_console`/`pstore`/`minirdump`/`ccci_md1`/`ccci_md3`/`atf_mem` 的 `compatible`，按原机去掉前三个节点的 `no-map`；consys compatible 直接写进 `v168.dts`（去掉 `v168-wmt.dtsi` 的 `&{/path}` 覆盖）；活树 `bootargs` 确认面板 `lcm=1-nt35521_dsi_6735_H`。详见 `docs/2-bootimg-analysis.md` §4.1 |
 | 12 | 2026-12-17 | DTS 主线化整理 | **已完成**：`mt6735.dtsi` 的 PSCI 改成 `arm,psci-1.0/0.2`（去掉裸 PSCI 函数号）；把 ATF/ram_console/pstore/minirdump/CCCI/consys/dummy_read 共 9 个保留内存节点从 board dts 收进 SoC dtsi，board 文件只留板级差异；约定能用 dt-bindings 宏的地方不用魔法值（时钟/复位/中断/GPIO/电源域/PHY 已是宏）；细节见 `docs/2-bootimg-analysis.md` §4.2 |
 | 13 | 2026-12-17 | Modem（CCCI/ECCCI）移植 | **S0 进行中**：原厂 3.18 `eccci`/`ccci_util`（mt6735 平台）已导入 kernel（commit `551a83bee`），BSP 头文件替身 `ccci_include/`、平台钩子 `ccci_platform_stubs.c`、Kconfig/Makefile 接入、DTS `mdcldma@1000a000`/`ccci_off`、`v168_bringup_defconfig` 打开 CONFIG_MTK_CCCI_DEVICES/ECCCI；首次编译 run `50014756786`；详见 [6-modem-port.md](6-modem-port.md) |
@@ -86,7 +86,8 @@
 | 86 | 2026-12-23 | 用户要求开 KVM → kernel `c73a9e0b95`：`v168_defconfig` 加 `CONFIG_VIRTUALIZATION=y` + `CONFIG_KVM=y`（nVHE EL2） | MT6737T = 4×Cortex-A53（ARMv8-A 0x410fd034），硬件有 EL2 虚拟化扩展。之前 defconfig 完全没开 `VIRTUALIZATION`（`# CONFIG_VHOST_MENU is not set`），所以 `/dev/kvm` 不存在。KVM 在 arm64 是 `tristate` 之外的 bool（`menuconfig KVM` 在 `arch/arm64/kvm/Kconfig`，依赖 `VIRTUALIZATION`），`kvm_arm_init()` 会先 `is_hyp_mode_available()`：LK 必须把 kernel 入口放在 **EL2**（arm64 booting.rst 推荐，Cortex-A53 从 EL3 降级到 EL2 是 LK 的 `arm64_el2_...`/`bl31` 做的）；若 LK 实际把 kernel 放在 EL1（只留 hyp stub），dmesg 会是 `kvm-arm: HYP mode not available` 且 `/dev/kvm` 不会出现 —— 这就是「能不能开」的判定。`NVHE_EL2_DEBUG`/`PTDUMP_STAGE2_DEBUGFS` 不开。实机 12h 后失联（`No route to host`，WiFi 掉了或关机），等设备回来验证 |
 | 87 | 2026-12-23 | EDK2（P2）启动：MT6735 / MT6737 社区移植调研 | **调研完成**：MT6735 / MT6737 没有完整可用的 EDK2。唯一的 MT6735 代码是 Mu-Silicium 的 `MT6735Pkg` + Lenovo TAB 2 A8-50LC（PR #2190，2026-11-17 合并：显示、按键、MT6328 电源键、复位；没有存储和 USB）；MT6737 没有任何 EDK2 项目；上游 edk2-platforms 没有 MediaTek；同一作者的 `kesry/edk2-mt6771` 是完整可用的样板（rEFInd、microSD 读写、eMMC 只读、USB xHCI 键盘）；MT6735 主线社区走的是 U-Boot + bootshim。V168 的入口与社区方案不同：原厂 LK 不切 64 位，EDK2 必须经 32 位 shim（`smc 0x82000200`）进入。缺口：MSDC（eMMC / TF）、MUSB 主机、MT6328 稳压器 / RTC。基底选型（推荐 Mu-Silicium）待用户确认。详见 [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md) |
 | 88 | 2026-12-23 | EDK2（P2）M1：CI 全绿，第一个 UEFI 镜像 `boot-uefi-v168.img` | **已完成**（run 51283709572）：4,200,448 B，sha256 `45ebf70c…0fbe9`，artifact `v168-uefi`。固件含 LK 帧缓冲显示（行距 2944）、按键、ramoops 持久日志、MSDC（eMMC/TF）、MT6328 稳压器、I2C1 + NCP1854 OTG、MUSB 主机驱动——**全部只过了编译，没有上过真机**。入口 shim（32 位 → `smc 0x82000200` → 固件卷 `0x40201000`）自检通过。设计与驱动清单见 [10-edk2-port.md](10-edk2-port.md) |
-| 下一步 | ① **EDK2（当前）**：M2 实机验证——`fastboot boot boot-uefi-v168.img`（run 51283709572 的 artifact），看屏幕是否出现 UEFI 界面、三个按键是否可用；失败则重启进 Linux 读 `/sys/fs/pstore/console-ramoops-0` 定位（需要用户上机）。② wlan0 刷机验证（见第 84–86 条）。③ 待查：空载 CPU 32%、reboot 卡 udevd、BT init 返回 -1 |
+| 89 | 2026-12-23 | EDK2：MT6328 实时时钟库 + ESP 镜像（CI `esp` job）+ 安装文档 | **已完成（未上真机）**（run 51295993716）：`v168-uefi` 产物 `boot-uefi-v168.img`（sha256 `b1db70c6…c184`，比第 88 条多了 RTC）；`v168-esp` 产物 `esp-v168.img` 64 MiB（sha256 `d092733e…11b7`），内含 GRUB standalone、`grub.cfg`、主线内核、`v168.dtb`，打包后自动核对三个关键文件。第一版 ESP 镜像漏了 `EFI/BOOT` 而 CI 报了成功，由此加了自检。安装步骤见 [11-uefi-install.md](11-uefi-install.md) |
+| 下一步 | ① **EDK2（当前）**：M2 实机验证——`fastboot boot boot-uefi-v168.img`（run 51295993716），看屏幕是否出现 UEFI 界面、三个按键是否可用；再 `fastboot flash esp esp-v168.img`，看能否经 GRUB 引导 Debian 13；失败则重启进 Linux 读 `/sys/fs/pstore/console-ramoops-0` 定位（需要用户上机）。② wlan0 刷机验证（见第 84–86 条）。③ 待查：空载 CPU 32%、reboot 卡 udevd、BT init 返回 -1 |
 | 阻塞项 | EDK2 的所有驱动都还没有上过真机；下一步需要用户把设备置于 fastboot 并执行 `fastboot boot`。`fastboot flash lk` 未实测（现已不改 LK，暂不涉及） |
 
 ## 进度记录
@@ -121,6 +122,8 @@
 | 7 | [7-不改LK启动Linux移植指南.md](7-不改LK启动Linux移植指南.md) | 不改原厂 LK：用 zimage64 shim 启动 arm64 内核的方案与内存布局 |
 | 8 | [8-rootfs-7.0.10.md](8-rootfs-7.0.10.md) | Debian rootfs 7.0.10：包清单与 NetworkManager / BlueZ / wpa 包集 |
 | 9 | [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md) | EDK2（P2）：MT6735 / MT6737 社区移植调研、可复用代码、V168 的入口约束、完整可用的验收标准与缺口、路线 |
+| 10 | [10-edk2-port.md](10-edk2-port.md) | EDK2（P2）：启动链、内存布局、源码结构、调试与回退、驱动清单、ESP 与引导 Linux、里程碑 |
+| 11 | [11-uefi-install.md](11-uefi-install.md) | 在 V168 上安装 UEFI 并引导 Debian 13（安装步骤、回退、已知限制） |
 
 新文档接着最大编号往下排（当前最大 9），命名 `N-主题.md`。
 

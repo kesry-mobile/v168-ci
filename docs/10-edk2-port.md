@@ -95,6 +95,7 @@ edk2 仓库只放 V168 自己的代码，不复制上游：
 | M2 | 实机进入 UEFI | `fastboot boot` 后屏幕出现 UEFI 界面，三个按键可用 | 未开始（镜像已就绪，等上机） |
 | M3 | 存储与引导 Linux | eMMC 和 TF 卡可读写；从 ESP 引导现有主线内核和 Debian 13 | 驱动已编译进固件，未验证 |
 | M4 | USB 主机 | MUSB 主机驱动；键盘、U 盘可用 | 驱动已编译进固件，未验证 |
+| M3b | ESP 镜像 | CI 产出 `esp-v168.img`（GRUB + 设备树 + 内核），通过内容自检 | **已完成**（2026-12-23，run 51295993716）：64 MiB FAT32，`EFI/BOOT/BOOTAA64.EFI`（GRUB standalone）、`EFI/BOOT/grub.cfg`、`boot/vmlinuz`、`boot/v168.dtb`；未上真机 |
 | M5 | 完整版 | 电量、RTC、变量持久化、关机重启；发布包与安装文档 | 未开始 |
 
 ## 7. 变更记录
@@ -103,6 +104,7 @@ edk2 仓库只放 V168 自己的代码，不复制上游：
 | --- | --- |
 | 2026-12-23 | 调研完成、选型定为 Mu-Silicium；建立 edk2 仓库结构、V168 平台包、入口 shim、CI 工作流 |
 | 2026-12-23 | M1 完成：CI 全绿并出包。途中解决的问题：mono/NuGet 依赖（用 `tools/nuget-shim/mono` 代替）、stuart 预构建插件要求平台包有 `.dec`、`DeviceBootManagerLib` 需要 `PcBdsPkg.dec`、shim 的 `smc` 需要 `-march=armv7ve`（源文件里不能再写 `.arch`）、子智能体生成的 FILE_GUID 少一个连字符 |
+| 2026-12-23 | 加入 MT6328 实时时钟库（`Mt6328RtcLib`，替换上游每次开机从 2019 年开始的空实现）；CI 增加 `esp` job，产出 ESP 镜像。ESP 打包踩的坑：Ubuntu 源没有 `grub-efi-arm64-bin`，改为直接解包 Debian 的包；GRUB 的 ext4 支持在 `ext2.mod` 里、`devicetree` 命令在 `fdt.mod` 里（Debian 的 arm64 GRUB 没有 `devicetree.mod`）；`mcopy` 不加 `-s` 不会复制子目录，第一版镜像没有 `EFI/BOOT` 而 CI 照样报了成功——现在 `mkesp.sh` 用 `mdir` 自检三个关键文件 |
 
 ## 8. 已集成的驱动（都只过了编译，没有上过真机）
 
@@ -112,5 +114,19 @@ edk2 仓库只放 V168 自己的代码，不复制上游：
 | `Mt6328PmicDxe` | `overlay/Platforms/V168/v168Pkg/Drivers/` | MT6328 稳压器（TF 卡电源 `ldo_vmch`/`ldo_vmc`、eMMC `ldo_vemc`）、电源键、Home 键 | 寄存器值对照主线 `mt6328-regulator.c` 与厂商 `upmu_hw.h` |
 | `Mt6735I2cLib` + `Ncp1854Lib` | `overlay/Silicon/MediaTek/MT6735Pkg/Library/` | I2C1 轮询驱动；开关 NCP1854 充电芯片的 OTG 5 V（USB 主机模式的 VBUS） | 同目录 `FACTS.md`、`RISKS.md` |
 | `MtkMusbHostDxe` | `overlay/Platforms/V168/v168Pkg/Drivers/` | MUSB 主机控制器（`EFI_USB2_HC_PROTOCOL`），PIO 控制 / 批量 / 中断传输 | 参考主线 `musb/mediatek.c`、厂商 3.10 驱动、U-Boot musb-new；没有 DESIGN.md / RISKS.md（子任务中断） |
+| `Mt6328RtcLib` | `overlay/Platforms/V168/v168Pkg/Library/` | MT6328 实时时钟（`RealTimeClockLib`）：BCD、以 1968 为 0 年、写保护两步解锁、写后等待忙位清零、读前重载 | LK 平台头 `mt_rtc_hw.h`（地址与位）、厂商 `mtk_rtc_hal_common.c`（序列）、`mtk_rtc_common.c`（1968 基年） |
 
 MT6735 的 pinctrl 布局与上游 `GpioDxe` 假设的不同（每脚 3 bit、每个寄存器 10 脚、没有 set/reset 寄存器），所以这些驱动都直接对 `0x10211000` 做读-改-写，不经过 `MtkGpio` 协议。
+
+## 9. ESP 与引导 Linux
+
+CI 的 `esp` job 产出 `esp-v168.img`（FAT32，64 MiB），刷到设备上 partlabel 为 `esp` 的分区：
+
+| 文件 | 内容 |
+| --- | --- |
+| `EFI/BOOT/BOOTAA64.EFI` | GRUB standalone：配置和用到的模块都嵌在里面，不依赖 ESP 上的模块目录，也不依赖 UEFI 变量（本机第一次启动时变量是空的） |
+| `EFI/BOOT/grub.cfg` | 和嵌入的配置内容相同，放在外面方便看；改它不会生效，改 `edk2/tools/grub-standalone.cfg` 后重新生成 |
+| `boot/vmlinuz` | 主线内核 `Image`（来自 `v168-build` 产物）；内核没有开 EFI stub，由 GRUB 的 `linux` 命令加载 |
+| `boot/v168.dtb` | 设备树，GRUB 用 `devicetree` 命令传给内核 |
+
+内核命令行写在 `grub-standalone.cfg` 里，与直启 Linux 的 `boot-linux-v168.img` 一致（`console=… mtk_wdt.nowayout=1` 加上 `root=PARTLABEL=linux`）。走 zimage64 shim 启动时参数来自设备树的 `/chosen/zimage64,cmdline-override`，那条路在 UEFI 下用不上。
