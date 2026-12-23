@@ -10,6 +10,9 @@
 #   SILICIUM_UEFI.fd     固件卷
 #   V168BootShim.bin     32 位入口 shim（一页）
 #   boot-info.json、build-info.txt、SHA256SUMS、edk2-build.log
+# 产物（artifact `v168-esp`）：
+#   esp-v168.img         ESP 分区镜像（FAT32）：GRUB standalone + v168.dtb + 主线内核 Image，
+#                        刷到 partlabel 为 esp 的分区（p23）；由 UEFI 引导 Debian 13
 #
 # 输入（workflow_dispatch）：
 #   edk2_branch  edk2 仓库分支（默认 main）
@@ -165,3 +168,74 @@ jobs:
             edk2/work/Mu-Silicium/Build/v168Pkg/**/build.log
             edk2/work/Mu-Silicium/Build/v168Pkg/**/*.txt
           if-no-files-found: ignore
+
+  esp:
+    name: ESP 镜像（GRUB + 设备树 + 内核）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          # grub-efi-arm64-bin 自带 arm64 的 EFI 二进制和模块，在 x86_64 主机上就能生成 BOOTAA64.EFI
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            grub-common grub-efi-arm64-bin mtools dosfstools
+          grub-mkstandalone --version
+
+      - name: 取内核与设备树（v168-build artifact）
+        id: kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 用最近的 build 工作流产物（内核 Image + v168.dtb）
+          RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build.yml/runs?status=success&per_page=1" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["workflow_runs"][0]["id"])')
+          echo "build run: $RUN_ID"
+          echo "run=$RUN_ID" >> "$GITHUB_OUTPUT"
+          mkdir -p esp-in && cd esp-in
+          ART_URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" \
+            | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if x["name"]=="v168-build"]; print(a[0]["archive_url"])')
+          curl -sS -L -H "Authorization: Bearer $GH_TOKEN" -o build.zip "$ART_URL"
+          python3 -c 'import zipfile; zipfile.ZipFile("build.zip").extractall(".")'
+          # v168-build 里面可能还有一层目录；找到 Image 和 v168.dtb 所在处
+          ls -la out/Image out/v168.dtb
+          test -f out/Image && test -f out/v168.dtb
+
+      - name: 克隆 edk2 仓库（取打包脚本和 GRUB 配置）
+        run: |
+          set -euo pipefail
+          git clone --depth=1 "${PROXY}${EDK2_REPO}.git" edk2 || git clone --depth=1 "https://github.com/${EDK2_REPO}.git" edk2
+
+      - name: 生成 ESP 镜像
+        run: |
+          set -euo pipefail
+          bash edk2/tools/mkesp.sh --grub-standalone edk2/tools/grub-standalone.cfg \
+            --dtb esp-in/out/v168.dtb --kernel esp-in/out/Image --out out/esp-v168.img --size-mib 64
+          {
+            echo "edk2:    $(git -C edk2 rev-parse HEAD)"
+            echo "kernel:  build run ${{ steps.kernel.outputs.run }}"
+            date -u +"built:   %Y-%m-%dT%H:%M:%SZ"
+          } > out/esp-info.txt
+          (cd out && sha256sum esp-v168.img > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - name: 上传 artifact v168-esp
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-esp
+          path: out/
+          compression-level: 9
