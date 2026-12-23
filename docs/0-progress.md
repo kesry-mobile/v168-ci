@@ -6,8 +6,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 阶段 | P0 完成 → P1（内核 bring-up）准备 |
-| 刚完成 | ① 内核/LK CI 实跑成功（`v168-kernel`、`lk_64.bin`）② ccache 对齐 kesry/edk2-mt6771 并实测命中（增量 45 s）③ 首版 boot.img 带串口 cmdline ④ **看门狗逆向并关闭**（原厂 3.18 内核 probe 用 dual/IRQ 模式接管；主线新增 `mediatek,disable-at-boot` 在 probe 早期按原厂寄存器序列停掉 WDT，CI 已编译通过） |
+| 阶段 | P1 已达成（2026-12-20 Debian 13 从 eMMC 启动）→ P3 / P4 并行推进；P2（EDK2）于 2026-12-23 启动 |
+| 刚完成 | ① 内核打开 KVM（第 86 条）② 5G Wi-Fi 实机确认可用（第 84 条）③ **EDK2（P2）启动 + 社区调研**（第 87 条，结论见 [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md)） |
 | 11 | 2026-12-17 | 设备树 reserved-memory 与原机对齐 | **已完成**：用原机静态 DTB（7 节点）+ 实机 `/proc/device-tree`（9 节点）交叉核对，补上 LK 运行时注入的 `reserve-memory-dram_r0/r1_dummy_read`（各 4 KiB，4 KiB 对齐）和 `ram_console`/`pstore`/`minirdump`/`ccci_md1`/`ccci_md3`/`atf_mem` 的 `compatible`，按原机去掉前三个节点的 `no-map`；consys compatible 直接写进 `v168.dts`（去掉 `v168-wmt.dtsi` 的 `&{/path}` 覆盖）；活树 `bootargs` 确认面板 `lcm=1-nt35521_dsi_6735_H`。详见 `docs/2-bootimg-analysis.md` §4.1 |
 | 12 | 2026-12-17 | DTS 主线化整理 | **已完成**：`mt6735.dtsi` 的 PSCI 改成 `arm,psci-1.0/0.2`（去掉裸 PSCI 函数号）；把 ATF/ram_console/pstore/minirdump/CCCI/consys/dummy_read 共 9 个保留内存节点从 board dts 收进 SoC dtsi，board 文件只留板级差异；约定能用 dt-bindings 宏的地方不用魔法值（时钟/复位/中断/GPIO/电源域/PHY 已是宏）；细节见 `docs/2-bootimg-analysis.md` §4.2 |
 | 13 | 2026-12-17 | Modem（CCCI/ECCCI）移植 | **S0 进行中**：原厂 3.18 `eccci`/`ccci_util`（mt6735 平台）已导入 kernel（commit `551a83bee`），BSP 头文件替身 `ccci_include/`、平台钩子 `ccci_platform_stubs.c`、Kconfig/Makefile 接入、DTS `mdcldma@1000a000`/`ccci_off`、`v168_bringup_defconfig` 打开 CONFIG_MTK_CCCI_DEVICES/ECCCI；首次编译 run `50014756786`；详见 [6-modem-port.md](6-modem-port.md) |
@@ -84,8 +84,9 @@
 | 84 | 2026-12-22 | 实机（SSH）确认 **5G 已经可用**；run 51085086559 编译失败（ais_fsm.c）→ kernel 5fb379324e 修 | SSH 上机（root@192.168.1.16，内核 14:19:12 = 823f4a7）：`iw list` phy0 phy1 都有 Band 2；5G 信道 36-48/52-64/100-140/149-165 全部启用 30 dBm（34/38/42/46 等 40MHz 副信道 disabled 正常）；`iw dev wlan0 scan` **5180 MHz（ch36）有 1 个 5G BSS**（连扫 3 次都有）；`nmcli device wifi list` 有 **`CU_Qxh5_5G 5180 MHz ch36 270 Mbit/s 信号 35`**。把 CU_Qxh5 的 psk 克隆成 NM profile `CU_Qxh5_5G` 实测关联：**连上了**（`iw link`: SSID CU_Qxh5_5G freq 5180 signal -82 tx 40.5 Mbit/s，拿到 192.168.1.16）→ 再切回 2.4G CU_Qxh5 ✓。所以 5G 扫描/关联都通了（信号弱 -82 vs 2.4G -33，疑 5G 天线/校准，另说）。其他实机观察：`boot.automount`（gpt-auto 的 ESP p23，FAT 空盘）在 `ls /boot` 时触发挂载 → 8c85321 里 systemd.gpt_auto=false 会关掉；systemd-resolved 开机崩过一次（resolved-link.c:31 assert ifindex>0）后自动重启 active；/etc/resolv.conf 是构建时写的 1.1.1.1/8.8.8.8；v168-wifi-up.sh 第一次 `wmtctl wifi on` 超时失败、重试成功、wlan0 出现。run 51085086559（9e34a71）**failure**：`ais_fsm.c` 编译错（aisFsmSetChannelInfo 调用在定义之前、无原型 → implicit declaration；`IEEE80211_BAND_*` 不存在，应用 `NL80211_BAND_*`）→ kernel `5fb379324e`：加前向声明、改 NL80211_BAND_2GHZ/5GHZ/60GHZ、去掉恒真的 channels!=NULL 判断 |
 | 85 | 2026-12-22 | run 51086537255 全绿（kernel 5fb379324e：5G 扫描修复 + V168-WLAN 诊断 + gpt_auto=false + wifi 去 Restart + mask firstboot） | run 51086537255（8a56189）：build ✓（kernel_commit 5fb379324e；`ais_fsm.o` 编译过；`v168.dtb` 28,803 B（cmdline 带 `systemd.gpt_auto=false`）；`Image` 17,233,928 B；`rescue-boot-v168.img` 13,383,680 B sha256 67ee9472…6d77；`boot-linux-v168.img` 7,272,448 B sha256 2a96c90a…aa83；选中模块 12 个 4.50 MiB、ko 247）；rootfs ✓ 1 分 34 秒（缓存命中；`WIFI NVRAM：/etc/firmware/nvram/WIFI（514 字节）` ✓、`apt 源：切 USTC` ✓、simg 591,168,224 B sha256 b3e70ac9…3c96、img.gz 252,713,425 B sha256 1eab4d68…71a2）。debugfs：nvram 514 B sha ea289afa… ✓；sources=USTC 无 mirrors 目录 ✓；v168-wifi-up.sh 含改名兜底 ✓；v168-wifi.service 无 Restart、TimeoutStartSec=70 ✓；systemd-firstboot.service → /dev/null ✓；wants 软链 ✓；247 .ko.zst ✓。待实机：刷后 `dmesg | grep V168-WLAN`（nvram/5G/fw capability/scan channels）| 
 | 86 | 2026-12-23 | 用户要求开 KVM → kernel `c73a9e0b95`：`v168_defconfig` 加 `CONFIG_VIRTUALIZATION=y` + `CONFIG_KVM=y`（nVHE EL2） | MT6737T = 4×Cortex-A53（ARMv8-A 0x410fd034），硬件有 EL2 虚拟化扩展。之前 defconfig 完全没开 `VIRTUALIZATION`（`# CONFIG_VHOST_MENU is not set`），所以 `/dev/kvm` 不存在。KVM 在 arm64 是 `tristate` 之外的 bool（`menuconfig KVM` 在 `arch/arm64/kvm/Kconfig`，依赖 `VIRTUALIZATION`），`kvm_arm_init()` 会先 `is_hyp_mode_available()`：LK 必须把 kernel 入口放在 **EL2**（arm64 booting.rst 推荐，Cortex-A53 从 EL3 降级到 EL2 是 LK 的 `arm64_el2_...`/`bl31` 做的）；若 LK 实际把 kernel 放在 EL1（只留 hyp stub），dmesg 会是 `kvm-arm: HYP mode not available` 且 `/dev/kvm` 不会出现 —— 这就是「能不能开」的判定。`NVHE_EL2_DEBUG`/`PTDUMP_STAGE2_DEBUGFS` 不开。实机 12h 后失联（`No route to host`，WiFi 掉了或关机），等设备回来验证 |
-| 下一步 | ① **当前**：等新 run 出来刷机验证 wlan0（`fastboot flash linux v168-debian13-rootfs.simg` + `fastboot boot boot-linux-v168.img`；看 `ip a` / `dmesg | grep -i wlan` / `systemctl status v168-wmt`）；② 起来后接 `wpa_supplicant`（nl80211）+ NetworkManager；③ 待查：空载 CPU 32%、reboot 卡 udevd（见 65/66 条之前记录）、BT init 返回 -1（`mtk_wcn_stp_if_rx_f cb is null`）；④ edk2（esp 分区已留）|
-| 阻塞项 | 实机验证未做；`fastboot flash lk` 未实测（高风险，需回滚预案）；secure boot 对未签名 LK 的校验未知；ATF 是否支持 `0x82000200` 未知 |
+| 87 | 2026-12-23 | EDK2（P2）启动：MT6735 / MT6737 社区移植调研 | **调研完成**：MT6735 / MT6737 没有完整可用的 EDK2。唯一的 MT6735 代码是 Mu-Silicium 的 `MT6735Pkg` + Lenovo TAB 2 A8-50LC（PR #2190，2026-11-17 合并：显示、按键、MT6328 电源键、复位；没有存储和 USB）；MT6737 没有任何 EDK2 项目；上游 edk2-platforms 没有 MediaTek；同一作者的 `kesry/edk2-mt6771` 是完整可用的样板（rEFInd、microSD 读写、eMMC 只读、USB xHCI 键盘）；MT6735 主线社区走的是 U-Boot + bootshim。V168 的入口与社区方案不同：原厂 LK 不切 64 位，EDK2 必须经 32 位 shim（`smc 0x82000200`）进入。缺口：MSDC（eMMC / TF）、MUSB 主机、MT6328 稳压器 / RTC。基底选型（推荐 Mu-Silicium）待用户确认。详见 [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md) |
+| 下一步 | ① **当前**：等新 run 出来刷机验证 wlan0（`fastboot flash linux v168-debian13-rootfs.simg` + `fastboot boot boot-linux-v168.img`；看 `ip a` / `dmesg | grep -i wlan` / `systemctl status v168-wmt`）；② 起来后接 `wpa_supplicant`（nl80211）+ NetworkManager；③ 待查：空载 CPU 32%、reboot 卡 udevd（见 65/66 条之前记录）、BT init 返回 -1（`mtk_wcn_stp_if_rx_f cb is null`）；④ edk2（第 87 条；esp 分区已留）|
+| 阻塞项 | EDK2（P2）的基底选型、USB 主机范围、安装位置待用户确认（第 87 条）；`fastboot flash lk` 未实测（现已不改 LK，暂不涉及） |
 
 ## 进度记录
 
@@ -116,8 +117,11 @@
 | 6 | [6-modem-port.md](6-modem-port.md) | Modem（CCCI/ECCCI）移植：实机 DT 事实、源码来源、已做的适配、阶段计划与风险 |
 | 4 | [4-watchdog.md](4-watchdog.md) | 原机看门狗逆向（寄存器/原厂行为/证据）与主线关闭实现 |
 | 5 | [5-wmt-port.md](5-wmt-port.md) | WMT/WiFi/BT/GPS 三合一驱动移植：搬入清单、兼容层、用户态逆向、DTS 草案、缺口与下一步 |
+| 7 | [7-不改LK启动Linux移植指南.md](7-不改LK启动Linux移植指南.md) | 不改原厂 LK：用 zimage64 shim 启动 arm64 内核的方案与内存布局 |
+| 8 | [8-rootfs-7.0.10.md](8-rootfs-7.0.10.md) | Debian rootfs 7.0.10：包清单与 NetworkManager / BlueZ / wpa 包集 |
+| 9 | [9-edk2-mt6735-community-research.md](9-edk2-mt6735-community-research.md) | EDK2（P2）：MT6735 / MT6737 社区移植调研、可复用代码、V168 的入口约束、完整可用的验收标准与缺口、路线 |
 
-预留方向（按需新建，命名 `N-主题.md`）：3 号 内核 7.3.9 初始化记录、4 号 bootshim 方案与内存布局、5 号 设备树适配。
+新文档接着最大编号往下排（当前最大 9），命名 `N-主题.md`。
 
 ## 维护规则
 

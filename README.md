@@ -59,7 +59,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
 - 每个专题文档写清：结论、证据（本机镜像 / 源码 / 社区链接 / 实测）、风险与待验证项。
-- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[3-64bit-chain.md](docs/3-64bit-chain.md)（64 位启动链）、[4-watchdog.md](docs/4-watchdog.md)（看门狗）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）、[6-modem-port.md](docs/6-modem-port.md)（modem 移植，暂停）、[7-不改LK启动Linux移植指南.md](docs/7-不改LK启动Linux移植指南.md)（第三方 zimage64 shim 方案）、[8-rootfs-7.0.10.md](docs/8-rootfs-7.0.10.md)（7.0.10 rootfs 集成包）。
+- 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[3-64bit-chain.md](docs/3-64bit-chain.md)（64 位启动链）、[4-watchdog.md](docs/4-watchdog.md)（看门狗）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）、[6-modem-port.md](docs/6-modem-port.md)（modem 移植，暂停）、[7-不改LK启动Linux移植指南.md](docs/7-不改LK启动Linux移植指南.md)（第三方 zimage64 shim 方案）、[8-rootfs-7.0.10.md](docs/8-rootfs-7.0.10.md)（7.0.10 rootfs 集成包）、[9-edk2-mt6735-community-research.md](docs/9-edk2-mt6735-community-research.md)（EDK2：MT6735 / MT6737 社区移植调研与路线）。
 
 ## 工具约定
 
