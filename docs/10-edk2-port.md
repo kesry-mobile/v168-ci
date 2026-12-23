@@ -115,8 +115,17 @@ edk2 仓库只放 V168 自己的代码，不复制上游：
 | `Mt6735I2cLib` + `Ncp1854Lib` | `overlay/Silicon/MediaTek/MT6735Pkg/Library/` | I2C1 轮询驱动；开关 NCP1854 充电芯片的 OTG 5 V（USB 主机模式的 VBUS） | 同目录 `FACTS.md`、`RISKS.md` |
 | `MtkMusbHostDxe` | `overlay/Platforms/V168/v168Pkg/Drivers/` | MUSB 主机控制器（`EFI_USB2_HC_PROTOCOL`），PIO 控制 / 批量 / 中断传输 | 参考主线 `musb/mediatek.c`、厂商 3.10 驱动、U-Boot musb-new；没有 DESIGN.md / RISKS.md（子任务中断） |
 | `Mt6328RtcLib` | `overlay/Platforms/V168/v168Pkg/Library/` | MT6328 实时时钟（`RealTimeClockLib`）：BCD、以 1968 为 0 年、写保护两步解锁、写后等待忙位清零、读前重载 | LK 平台头 `mt_rtc_hw.h`（地址与位）、厂商 `mtk_rtc_hal_common.c`（序列）、`mtk_rtc_common.c`（1968 基年） |
+| `Mt6328BatteryLib` | `overlay/Platforms/V168/v168Pkg/Library/` | 电池电压（AUXADC BATSNS 通道）、充电器是否接入（CHRDET）、粗略电量百分比；启动管理器显示一行 | 本机主线 `mt6328_battery.c`（寄存器序列、电压换算、电压—电量表） |
 
 MT6735 的 pinctrl 布局与上游 `GpioDxe` 假设的不同（每脚 3 bit、每个寄存器 10 脚、没有 set/reset 寄存器），所以这些驱动都直接对 `0x10211000` 做读-改-写，不经过 `MtkGpio` 协议。
+
+## 8.1 UEFI 变量的持久化
+
+上游把 UEFI 变量放在普通内存里（`PcdEmuVariableNvModeEnable = TRUE`），每次开机都回到默认值：启动顺序、超时等设置都留不住。V168 把变量存储区指到一段**重启后内容会保留**的 DRAM：
+
+- 位置：`0x43FF0000`，64 KiB（厂商设备树的 `minirdump-reserved-memory`，本机内核的内存表里叫 "UEFI Variable Store"，运行时数据）。
+- 机制：EDK2 变量驱动支持 `PcdEmuVariableNvStoreReserved`——指向一段固定内存，启动时校验存储头（大小、签名、格式、状态），有效就沿用，无效（第一次开机、内容被破坏）就重新初始化。这与 preloader 对 ram_console 的「签名匹配才保留」做法一致。
+- 限制：preloader 和 LK 在正常启动时不碰这块内存，所以 **UEFI → 重启 → UEFI** 能保留变量；但断电或冷启动会丢失。内核崩溃时 AEE 的 minirdump 会写这块内存，也会覆盖变量——这是有意的取舍：崩溃后 UEFI 变量回到默认值，不影响启动。真正的持久化（写到 ESP 上的文件）要等 eMMC 驱动在真机上验证后再做。
 
 ## 9. ESP 与引导 Linux
 
@@ -130,3 +139,5 @@ CI 的 `esp` job 产出 `esp-v168.img`（FAT32，64 MiB），刷到设备上 par
 | `boot/v168.dtb` | 设备树，GRUB 用 `devicetree` 命令传给内核 |
 
 内核命令行写在 `grub-standalone.cfg` 里，与直启 Linux 的 `boot-linux-v168.img` 一致（`console=… mtk_wdt.nowayout=1` 加上 `root=PARTLABEL=linux`）。走 zimage64 shim 启动时参数来自设备树的 `/chosen/zimage64,cmdline-override`，那条路在 UEFI 下用不上。
+
+GRUB 怎么找引导介质：先找卷标为 `ESP` 的分区（eMMC 上的 p23），找不到就在所有分区上找 `/boot/vmlinuz`。把 `esp-v168.img` 原样写到 TF 卡（卷标也是 ESP）也能引导，这就是 TF 卡引导路径。两处的根分区都是 `PARTLABEL=linux`。

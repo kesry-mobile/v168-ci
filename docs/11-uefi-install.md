@@ -83,8 +83,21 @@ fastboot boot boot-linux-v168.img
 | 换内核 | 把新的 `Image` 放进 ESP 的 `/boot/vmlinuz`（同名覆盖），不用改 UEFI |
 | 关掉 UEFI 直接进 Linux | 见第 5 节 |
 
+## 6.1 从 TF 卡引导
+
+GRUB 先找卷标为 `ESP` 的分区，找不到就在所有分区上找 `/boot/vmlinuz`。所以把同一个 `esp-v168.img` 写到 TF 卡（整卡写入，卡的卷标就是 ESP），拔掉 eMMC 上的 ESP 之后它也能引导：
+
+```bash
+# 卡在电脑上是 /dev/sdX；整卡写入会抹掉卡上所有内容，先确认设备名
+dd if=esp-v168.img of=/dev/sdX bs=4M status=progress
+```
+
+这样可以在不动 eMMC 的情况下试新的内核或新的启动参数：改卡上 `/boot/vmlinuz` 或重新生成镜像写卡即可。根分区仍然是 eMMC 上 partlabel 为 `linux` 的分区。
+
 ## 7. 已知限制
 
 - 所有驱动都只通过了编译，没有在真机上验证过：显示、按键、eMMC / TF 卡、USB 主机、实时时钟。
 - 实时时钟的时间来自 MT6328，UEFI 里显示的时间是 UTC（没有时区设置）。
+- 在 UEFI 里改的设置（启动顺序、超时）在**重启**后保留，但**断电或冷启动**后回到默认值。它们存在一块重启后保留的内存里，还没有写到 eMMC。
+- 电量百分比是按电池电压粗略估算的（没有电量计），只够判断「是不是快没电了」。
 - 没有 Secure Boot。
