@@ -282,36 +282,9 @@ jobs:
       - name: 组装安装包
         run: |
           set -euo pipefail
-          VER="$(awk -F: "/^edk2:/ {gsub(/ /, \"\", \$2); print substr(\$2, 1, 7)}" pkg/build-info.txt)"
-          [ -n "$VER" ] || VER=dev
-          cp docs/11-uefi-install.md pkg/INSTALL.md
-          cp docs/10-edk2-port.md pkg/DESIGN.md
-          {
-            echo "V168 UEFI 安装包"
-            echo ""
-            cat pkg/build-info.txt pkg/esp-info.txt
-            echo ""
-            echo "内容："
-            echo "  boot-uefi-v168.img  UEFI 固件（刷 boot 分区，或 fastboot boot 试运行）"
-            echo "  esp-v168.img        ESP 分区镜像（GRUB + 设备树 + 内核；刷 esp 分区，或写到 TF 卡）"
-            echo "  INSTALL.md          安装与回退步骤"
-            echo "  DESIGN.md           设计、驱动清单、已知限制"
-            echo "  SHA256SUMS          校验和"
-          } > pkg/README.txt
-          (cd pkg && sha256sum boot-uefi-v168.img esp-v168.img > SHA256SUMS && rm -f SHA256SUMS.bak boot-info.json)
-          export VER
-          mkdir -p dist
-          python3 - <<"PY"
-          import os, zipfile
-          name = "dist/v168-uefi-%s.zip" % os.environ["VER"]
-          with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for root, _, files in os.walk("pkg"):
-        for fn in files:
-            p = os.path.join(root, fn)
-            z.write(p, os.path.relpath(p, "pkg"))
-          print(name, os.path.getsize(name), "bytes")
-          PY
+          python3 tools/mkrelease.py --pkg pkg --docs docs --out dist
           ls -la dist
+          python3 -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob("dist/*.zip")[0]); print("\n".join("  "+i.filename+"  "+str(i.file_size) for i in z.infolist()))"
 
       - name: 上传安装包
         uses: actions/upload-artifact@v4
