@@ -283,8 +283,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/mkrelease.py --pkg pkg --docs docs --out dist
-          ls -la dist
-          python3 -c "import zipfile,glob; z=zipfile.ZipFile(glob.glob("dist/*.zip")[0]); print("\n".join("  "+i.filename+"  "+str(i.file_size) for i in z.infolist()))"
 
       - name: 上传安装包
         uses: actions/upload-artifact@v4

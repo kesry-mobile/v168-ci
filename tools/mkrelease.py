@@ -98,6 +98,9 @@ def main() -> int:
             if os.path.isfile(p) and not fn.endswith(".zip") and fn != "boot-info.json":
                 z.write(p, fn)
     print(f"安装包：{name}（{os.path.getsize(name)} 字节，版本 {ver}）")
+    with zipfile.ZipFile(name) as z:
+        for i in z.infolist():
+            print(f"  {i.filename:<24} {i.file_size:>10} 字节")
     return 0
 
 
