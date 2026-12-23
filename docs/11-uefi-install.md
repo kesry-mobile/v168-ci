@@ -12,9 +12,19 @@
 | --- | --- |
 | 电脑 | Linux 或 Windows，装好 `fastboot`（Android platform-tools） |
 | 设备 | V168，已经按主线 Linux 的流程分好区：`boot`、`esp`（partlabel `esp`，512 MiB）、`linux`（Debian 13 根分区） |
-| 镜像 | 都从 [v168-ci 的 Actions](https://github.com/kesry-mobile/v168-ci/actions) 下载：`v168-uefi` 产物里的 `boot-uefi-v168.img`，`v168-esp` 产物里的 `esp-v168.img` |
+| 镜像 | 从 [v168-ci 的 Actions](https://github.com/kesry-mobile/v168-ci/actions) 下载 `edk2` 工作流最新一次成功运行的 `v168-uefi-release` 产物，解压得到安装包。里面有两个镜像、本文档和校验和 |
 
 如果还没有给设备分区和装 Debian 13，先按 v168-ci 的 `docs/0-progress.md` 第 55 条起的流程做完，再回到这里。
+
+安装包里的文件：
+
+| 文件 | 用途 |
+| --- | --- |
+| `boot-uefi-v168.img` | UEFI 固件 |
+| `esp-v168.img` | ESP 分区镜像（GRUB + 设备树 + 内核） |
+| `INSTALL.md` | 本文 |
+| `DESIGN.md` | 设计、驱动清单、已知限制 |
+| `SHA256SUMS` | 两个镜像的校验和，刷之前先 `sha256sum -c SHA256SUMS` |
 
 ## 2. 先试不刷：在内存里启动 UEFI
 

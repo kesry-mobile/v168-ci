@@ -22,6 +22,8 @@ import sys
 import zipfile
 
 MUST_HAVE = ["boot-uefi-v168.img", "esp-v168.img", "build-info.txt"]
+# 这些是构建的中间产物和日志，不给安装的人
+SKIP = {"boot-info.json", "SILICIUM_UEFI.fd", "V168BootShim.bin", "edk2-build.log"}
 DOCS = {"11-uefi-install.md": "INSTALL.md", "10-edk2-port.md": "DESIGN.md"}
 
 
@@ -95,7 +97,7 @@ def main() -> int:
     with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for fn in sorted(os.listdir(args.pkg)):
             p = os.path.join(args.pkg, fn)
-            if os.path.isfile(p) and not fn.endswith(".zip") and fn != "boot-info.json":
+            if os.path.isfile(p) and not fn.endswith(".zip") and fn not in SKIP:
                 z.write(p, fn)
     print(f"安装包：{name}（{os.path.getsize(name)} 字节，版本 {ver}）")
     with zipfile.ZipFile(name) as z:
