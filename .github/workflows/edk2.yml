@@ -194,8 +194,7 @@ jobs:
           # 直接取 Debian trixie 的包解到 /opt（在 x86_64 主机上就能生成 BOOTAA64.EFI）
           mkdir -p /opt/grub-arm64 && cd /opt/grub-arm64
           for deb in \
-            pool/main/g/grub2/grub-efi-arm64-bin_2.12-9+deb13u4_arm64.deb \
-            pool/main/g/grub2/grub-efi-arm64_2.12-9+deb13u4_arm64.deb; do
+            pool/main/g/grub2/grub-efi-arm64-bin_2.12-9+deb13u4_arm64.deb; do
             curl -sS -L -o "$(basename "$deb")" "https://deb.debian.org/debian/$deb"
             dpkg-deb -x "$(basename "$deb")" root
           done
