@@ -804,3 +804,5 @@ jobs:
 # 2026-12-22: 5G 扫描修复重编（kernel 5fb379324e：ais_fsm.c 前向声明 + NL80211_BAND_*）
 
 # 2026-12-23: KVM 打开（kernel c73a9e0b95：VIRTUALIZATION=y + KVM=y）
+
+# 2026-12-23: Docker 需要的 netfilter/bridge 选项（kernel bee2135638：NF_TABLES/NFT_*/VETH/BRIDGE_NETFILTER/legacy）
