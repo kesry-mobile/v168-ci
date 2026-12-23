@@ -13,6 +13,9 @@
 # 产物（artifact `v168-esp`）：
 #   esp-v168.img         ESP 分区镜像（FAT32）：GRUB standalone + v168.dtb + 主线内核 Image，
 #                        刷到 partlabel 为 esp 的分区（p23）；由 UEFI 引导 Debian 13
+# 产物（artifact `v168-uefi-release`）：
+#   v168-uefi-<edk2短哈希>.zip  安装包：上面两个镜像 + 安装文档 + SHA256SUMS + 版本信息，
+#                        别人按文档就能安装
 #
 # 输入（workflow_dispatch）：
 #   edk2_branch  edk2 仓库分支（默认 main）
@@ -249,3 +252,69 @@ jobs:
           name: v168-esp
           path: out/
           compression-level: 9
+
+  release:
+    name: 安装包（两个镜像 + 文档 + 校验和）
+    needs: [build, esp]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 检出 v168-ci（取安装文档）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 取两个镜像
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in v168-uefi v168-esp; do
+            URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+              | python3 -c "import json,sys; a=[x for x in json.load(sys.stdin)['artifacts'] if x['name']=='$name']; print(a[0]['url'] + '/zip')")
+            curl -sS -L -H "Authorization: Bearer $GH_TOKEN" -o "$name.zip" "$URL"
+            python3 -c "import zipfile; zipfile.ZipFile('$name.zip').extractall('pkg')"
+          done
+          ls -la pkg
+          test -f pkg/boot-uefi-v168.img && test -f pkg/esp-v168.img
+
+      - name: 组装安装包
+        run: |
+          set -euo pipefail
+          VER="$(awk -F: "/^edk2:/ {gsub(/ /, \"\", \$2); print substr(\$2, 1, 7)}" pkg/build-info.txt)"
+          [ -n "$VER" ] || VER=dev
+          cp docs/11-uefi-install.md pkg/INSTALL.md
+          cp docs/10-edk2-port.md pkg/DESIGN.md
+          {
+            echo "V168 UEFI 安装包"
+            echo ""
+            cat pkg/build-info.txt pkg/esp-info.txt
+            echo ""
+            echo "内容："
+            echo "  boot-uefi-v168.img  UEFI 固件（刷 boot 分区，或 fastboot boot 试运行）"
+            echo "  esp-v168.img        ESP 分区镜像（GRUB + 设备树 + 内核；刷 esp 分区，或写到 TF 卡）"
+            echo "  INSTALL.md          安装与回退步骤"
+            echo "  DESIGN.md           设计、驱动清单、已知限制"
+            echo "  SHA256SUMS          校验和"
+          } > pkg/README.txt
+          (cd pkg && sha256sum boot-uefi-v168.img esp-v168.img > SHA256SUMS && rm -f SHA256SUMS.bak boot-info.json)
+          export VER
+          mkdir -p dist
+          python3 - <<"PY"
+import os, zipfile
+name = "dist/v168-uefi-%s.zip" % os.environ["VER"]
+with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for root, _, files in os.walk("pkg"):
+        for fn in files:
+            p = os.path.join(root, fn)
+            z.write(p, os.path.relpath(p, "pkg"))
+print(name, os.path.getsize(name), "bytes")
+PY
+          ls -la dist
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-uefi-release
+          path: dist/
