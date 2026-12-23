@@ -1,0 +1,165 @@
+# V168 的 UEFI（EDK2）构建工作流：从 kesry-mobile/edk2 出 boot-uefi-v168.img
+#
+# 源码不在本仓库：edk2 仓库只放 V168 自己的代码（overlay/ + shim/ + tools/），
+# 构建时由 edk2/tools/prepare.py 取出固定的上游（Project-Silicium/Mu-Silicium，
+# 见 edk2 仓库的 UPSTREAM.toml）、初始化子模块、把 overlay 叠上去，再用上游的
+# build_uefi.py 编译。设计见 v168-ci/docs/10-edk2-port.md。
+#
+# 产物（artifact `v168-uefi`）：
+#   boot-uefi-v168.img   刷进 boot 分区或 `fastboot boot` 的镜像（kernel 段 = 入口 shim + 固件卷）
+#   SILICIUM_UEFI.fd     固件卷
+#   V168BootShim.bin     32 位入口 shim（一页）
+#   boot-info.json、build-info.txt、SHA256SUMS、edk2-build.log
+#
+# 输入（workflow_dispatch）：
+#   edk2_branch  edk2 仓库分支（默认 main）
+#   target       DEBUG（屏幕和 ramoops 出日志）或 RELEASE
+#   use_proxy    克隆 edk2 仓库和上游源码是否走 gh-proxy
+
+name: edk2
+
+on:
+  workflow_dispatch:
+    inputs:
+      edk2_branch:
+        description: 'edk2 仓库分支'
+        required: false
+        default: 'main'
+      target:
+        description: '构建类型（DEBUG 带屏幕与持久日志）'
+        type: choice
+        options: [DEBUG, RELEASE]
+        default: DEBUG
+      use_proxy:
+        description: '经 gh-proxy 克隆 edk2 仓库与上游源码'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/edk2.yml'
+
+env:
+  EDK2_REPO: kesry-mobile/edk2
+  EDK2_BRANCH: ${{ inputs.edk2_branch || 'main' }}
+  TARGET: ${{ inputs.target || 'DEBUG' }}
+  PROXY: 'https://gh-proxy.com/https://github.com/'
+
+concurrency:
+  group: edk2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: UEFI 固件 + 入口 shim + boot-uefi-v168.img
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          # 与上游 Mu-Silicium 的 setup_env.sh（apt）保持一致，去掉本平台用不到的 mono
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            build-essential lld uuid-dev nasm gcc-aarch64-linux-gnu \
+            python3 python3-git python3-pip gettext locales git clang llvm curl
+          clang --version | head -1
+          aarch64-linux-gnu-gcc --version | head -1
+          python3 --version
+
+      - name: 克隆 edk2 仓库
+        id: edk2
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          BRANCH="$EDK2_BRANCH"
+          DIRECT="https://github.com/${EDK2_REPO}.git"
+          PROXY="${PROXY}${EDK2_REPO}.git"
+          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" edk2; }
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            echo "经 gh-proxy 克隆分支 $BRANCH：$PROXY"
+            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf edk2; clone "$DIRECT"; }
+          else
+            echo "直连克隆分支 $BRANCH：$DIRECT"
+            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf edk2; clone "$PROXY"; }
+          fi
+          SHA=$(git -C edk2 rev-parse HEAD)
+          echo "edk2 提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: 准备构建树（上游 + 子模块 + overlay）
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            python3 edk2/tools/prepare.py --work edk2/work --proxy "$PROXY" \
+              || { echo "::warning::经代理准备失败，回退直连"; rm -rf edk2/work/Mu-Silicium; python3 edk2/tools/prepare.py --work edk2/work; }
+          else
+            python3 edk2/tools/prepare.py --work edk2/work \
+              || { echo "::warning::直连准备失败，回退 gh-proxy"; rm -rf edk2/work/Mu-Silicium; python3 edk2/tools/prepare.py --work edk2/work --proxy "$PROXY"; }
+          fi
+          git -C edk2/work/Mu-Silicium log -1 --format='上游提交：%H %cd'
+
+      - name: 编译 UEFI
+        run: |
+          set -euo pipefail
+          export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
+          python3 -m pip install --break-system-packages -q -r edk2/work/Mu-Silicium/pip-requirements.txt
+          cd edk2/work/Mu-Silicium
+          python3 build_uefi.py -d v168 -r "$TARGET" 2>&1 | tee ../../edk2-build.log
+          test -f "Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          ls -la "Build/v168Pkg/${TARGET}_CLANGPDB/FV/"
+
+      - name: 编译入口 shim
+        run: |
+          set -euo pipefail
+          make -C edk2/shim
+
+      - name: 打包并自检
+        run: |
+          set -euo pipefail
+          FD="edk2/work/Mu-Silicium/Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          python3 edk2/tools/bootimg.py pack --shim edk2/shim/V168BootShim.bin --fd "$FD" --out out/boot-uefi-v168.img
+          python3 edk2/tools/bootimg.py check --image out/boot-uefi-v168.img --outdir out
+          cp "$FD" out/SILICIUM_UEFI.fd
+          cp edk2/shim/V168BootShim.bin out/V168BootShim.bin
+          cp edk2-build.log out/edk2-build.log
+          {
+            echo "edk2:    ${{ steps.edk2.outputs.sha }}"
+            echo "target:  $TARGET"
+            echo "upstream: $(git -C edk2/work/Mu-Silicium rev-parse HEAD) (Project-Silicium/Mu-Silicium)"
+            echo "run:     ${{ github.run_id }}"
+            date -u +"built:   %Y-%m-%dT%H:%M:%SZ"
+          } > out/build-info.txt
+          cat out/build-info.txt out/SHA256SUMS
+
+      - name: 上传 artifact v168-uefi
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-uefi
+          path: out/
+          compression-level: 9
+
+      - name: 上传构建日志（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-uefi-log
+          path: |
+            edk2-build.log
+            edk2/work/Mu-Silicium/Build/v168Pkg/**/build.log
+            edk2/work/Mu-Silicium/Build/v168Pkg/**/*.txt
+          if-no-files-found: ignore
