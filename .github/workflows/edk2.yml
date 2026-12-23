@@ -77,9 +77,16 @@ jobs:
           timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
           # 与上游 Mu-Silicium 的 setup_env.sh（apt）保持一致，去掉 mono：
           # 它只用来让 stuart_setup 跑 NuGet 取 nasm，AArch64 构建用不上，而安装它要十多分钟
-          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+          # 镜像源偶发超时（exit 124），重试三次
+          for attempt in 1 2 3; do
+            timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
             build-essential lld uuid-dev nasm gcc-aarch64-linux-gnu ca-certificates gnupg \
             python3 python3-git python3-pip gettext locales git clang llvm curl
+              && break
+            [ "$attempt" = 3 ] && exit 124
+            echo "::warning::apt-get install 第 $attempt 次失败，重试"
+            sleep 20
+          done
           clang --version | head -1
           aarch64-linux-gnu-gcc --version | head -1
           python3 --version
@@ -191,9 +198,14 @@ jobs:
             /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
-          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
-            grub-common mtools dosfstools
-          # arm64 的 GRUB EFI 二进制和模块：Ubuntu 的默认源里没有 grub-efi-arm64-bin，
+          # 镜像源偶发超时（exit 124），重试三次
+          for attempt in 1 2 3; do
+            timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+              grub-common mtools dosfstools && break
+            [ "$attempt" = 3 ] && exit 124
+            echo "::warning::apt-get install 第 $attempt 次失败，重试"
+            sleep 20
+          done          # arm64 的 GRUB EFI 二进制和模块：Ubuntu 的默认源里没有 grub-efi-arm64-bin，
           # 直接取 Debian trixie 的包解到 /opt（在 x86_64 主机上就能生成 BOOTAA64.EFI）
           mkdir -p /opt/grub-arm64 && cd /opt/grub-arm64
           for deb in \
