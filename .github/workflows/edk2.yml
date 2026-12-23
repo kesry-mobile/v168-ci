@@ -114,11 +114,12 @@ jobs:
           set -euo pipefail
           export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
           python3 -m pip install --break-system-packages -q -r edk2/work/Mu-Silicium/pip-requirements.txt
+          # 用仓库里的脚本冒充 mono：stuart_setup 取 NuGet 依赖（mu_nasm）时不需要真的装 mono
+          mkdir -p "$HOME/.local/bin"
+          cp edk2/tools/nuget-shim/mono "$HOME/.local/bin/mono"
+          chmod +x "$HOME/.local/bin/mono"
+          export PATH="$HOME/.local/bin:$PATH"
           cd edk2/work/Mu-Silicium
-          # 先建 Build/：build_uefi.py 看到它就不再跑自己的 setup/update（那一步要 mono 跑 NuGet）；
-          # 子模块已由 prepare.py 取好，这里只做 BaseTools 的准备，并跳过外部依赖。
-          mkdir -p Build
-          python3 Platforms/V168/v168Pkg/DeviceBuild.py --setup --skip-extdeps -t "$TARGET"
           python3 build_uefi.py -d v168 -r "$TARGET" 2>&1 | tee ../../edk2-build.log
           test -f "Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
           ls -la "Build/v168Pkg/${TARGET}_CLANGPDB/FV/"
