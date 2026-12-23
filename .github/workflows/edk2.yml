@@ -302,15 +302,15 @@ jobs:
           export VER
           mkdir -p dist
           python3 - <<"PY"
-import os, zipfile
-name = "dist/v168-uefi-%s.zip" % os.environ["VER"]
-with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+          import os, zipfile
+          name = "dist/v168-uefi-%s.zip" % os.environ["VER"]
+          with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for root, _, files in os.walk("pkg"):
         for fn in files:
             p = os.path.join(root, fn)
             z.write(p, os.path.relpath(p, "pkg"))
-print(name, os.path.getsize(name), "bytes")
-PY
+          print(name, os.path.getsize(name), "bytes")
+          PY
           ls -la dist
 
       - name: 上传安装包
