@@ -188,9 +188,18 @@ jobs:
             /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
-          # grub-efi-arm64-bin 自带 arm64 的 EFI 二进制和模块，在 x86_64 主机上就能生成 BOOTAA64.EFI
           timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
-            grub-common grub-efi-arm64-bin mtools dosfstools
+            grub-common mtools dosfstools
+          # arm64 的 GRUB EFI 二进制和模块：Ubuntu 的默认源里没有 grub-efi-arm64-bin，
+          # 直接取 Debian trixie 的包解到 /opt（在 x86_64 主机上就能生成 BOOTAA64.EFI）
+          mkdir -p /opt/grub-arm64 && cd /opt/grub-arm64
+          for deb in \
+            pool/main/g/grub2/grub-efi-arm64-bin_2.12-9+deb13u4_arm64.deb \
+            pool/main/g/grub2/grub-efi-arm64-unsigned_2.12-9+deb13u4_arm64.deb; do
+            curl -sS -L -o "$(basename "$deb")" "https://deb.debian.org/debian/$deb"
+            dpkg-deb -x "$(basename "$deb")" root
+          done
+          ls root/usr/lib/grub/arm64-efi | head -5
           grub-mkstandalone --version
 
       - name: 取内核与设备树（v168-build artifact）
@@ -221,6 +230,8 @@ jobs:
           git clone --depth=1 "${PROXY}${EDK2_REPO}.git" edk2 || git clone --depth=1 "https://github.com/${EDK2_REPO}.git" edk2
 
       - name: 生成 ESP 镜像
+        env:
+          GRUB_LIB: /opt/grub-arm64/root/usr/lib/grub/arm64-efi
         run: |
           set -euo pipefail
           bash edk2/tools/mkesp.sh --grub-standalone edk2/tools/grub-standalone.cfg \

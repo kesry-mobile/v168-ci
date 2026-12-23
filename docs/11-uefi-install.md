@@ -1,0 +1,90 @@
+# 在 V168 上安装 UEFI 并引导 Debian 13
+
+本文面向第一次拿到这台设备的人：从零开始，把 UEFI 刷进 boot 分区，并让它从 eMMC 上的 ESP 引导 Debian 13。
+全部操作只需要一台电脑、一根 USB 线和设备的 fastboot 模式，不需要拆机。
+
+> 状态（2026-12-23）：UEFI 镜像和 ESP 镜像都已由 CI 产出，但**还没有在真机上验证过**。
+> 在验证通过之前，请只按「先试不刷」的方式使用；发现问题请把现象和 `/sys/fs/pstore/console-ramoops-0` 的内容反馈到 [v168-ci](https://github.com/kesry-mobile/v168-ci/issues)。
+
+## 1. 准备
+
+| 需要 | 说明 |
+| --- | --- |
+| 电脑 | Linux 或 Windows，装好 `fastboot`（Android platform-tools） |
+| 设备 | V168，已经按主线 Linux 的流程分好区：`boot`、`esp`（partlabel `esp`，512 MiB）、`linux`（Debian 13 根分区） |
+| 镜像 | 都从 [v168-ci 的 Actions](https://github.com/kesry-mobile/v168-ci/actions) 下载：`v168-uefi` 产物里的 `boot-uefi-v168.img`，`v168-esp` 产物里的 `esp-v168.img` |
+
+如果还没有给设备分区和装 Debian 13，先按 v168-ci 的 `docs/0-progress.md` 第 55 条起的流程做完，再回到这里。
+
+## 2. 先试不刷：在内存里启动 UEFI
+
+这一步不改写任何分区。镜像有问题时长按电源键重启即可回到原来的系统。
+
+```bash
+# 1) 让设备进入 fastboot（关机后按住音量下再插 USB，或在系统里执行 reboot bootloader）
+fastboot devices                       # 应能看到一台设备
+
+# 2) 在内存里启动 UEFI
+fastboot boot boot-uefi-v168.img
+```
+
+正常的话几秒内屏幕会出现 UEFI 的启动管理器界面（或直接进入 GRUB 菜单，如果 ESP 已经装好）。
+按音量上 / 下移动、电源键确认。
+
+**如果没有出现 UEFI 界面**：长按电源键重启回到原系统，然后：
+
+```bash
+cat /sys/fs/pstore/console-ramoops-0    # 或 /var/lib/systemd/pstore/ 下最新的 console-ramoops-0
+```
+
+这是 UEFI 在运行时写进保留内存的日志，设备重启后可以读出来。把它和现象一起反馈。
+
+## 3. 装 ESP（引导程序 + 内核 + 设备树）
+
+ESP 是 UEFI 启动 Linux 的地方：GRUB、主线内核的 `Image` 和设备树都在里面。
+
+```bash
+fastboot flash esp esp-v168.img
+```
+
+`esp-v168.img` 是一个完整的 FAT32 分区镜像（64 MiB），刷进 `esp` 分区即可。
+
+## 4. 刷入 UEFI
+
+确认第 2 步能进 UEFI 之后，再把它刷进 boot 分区：
+
+```bash
+fastboot flash boot boot-uefi-v168.img
+fastboot reboot
+```
+
+此后开机会先进 UEFI，UEFI 的默认启动项（3 秒后自动进入）会从 ESP 上的 GRUB 引导 Debian 13。
+
+## 5. 回到原来的直启 Linux
+
+UEFI 出问题时不用拆机。让设备进入 fastboot，刷回直启 Linux 的 boot 镜像：
+
+```bash
+fastboot flash boot boot-linux-v168.img
+```
+
+`boot-linux-v168.img` 来自 v168-ci 的 `v168-build` 产物。也可以只在内存里试：
+
+```bash
+fastboot boot boot-linux-v168.img
+```
+
+## 6. 常用操作
+
+| 想做什么 | 怎么做 |
+| --- | --- |
+| 临时改内核参数 | 把 `esp` 分区挂到电脑上（它是一块 FAT32），编辑 `EFI/BOOT/grub.cfg`。注意：GRUB 是 standalone 的，启动时用的是嵌入在 `BOOTAA64.EFI` 里的配置；改外面的文件后要重新运行 `edk2/tools/mkesp.sh` 生成镜像并重刷 |
+| 在 UEFI 里用 U 盘 / 键盘 | 插上即可，UEFI 有 USB 主机驱动（未经真机验证） |
+| 换内核 | 把新的 `Image` 放进 ESP 的 `/boot/vmlinuz`（同名覆盖），不用改 UEFI |
+| 关掉 UEFI 直接进 Linux | 见第 5 节 |
+
+## 7. 已知限制
+
+- 所有驱动都只通过了编译，没有在真机上验证过：显示、按键、eMMC / TF 卡、USB 主机、实时时钟。
+- 实时时钟的时间来自 MT6328，UEFI 里显示的时间是 UTC（没有时区设置）。
+- 没有 Secure Boot。
