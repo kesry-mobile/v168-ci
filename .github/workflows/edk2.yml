@@ -120,7 +120,7 @@ jobs:
           chmod +x "$HOME/.local/bin/mono"
           export PATH="$HOME/.local/bin:$PATH"
           cd edk2/work/Mu-Silicium
-          python3 build_uefi.py -d v168 -r "$TARGET" 2>&1 | tee ../../edk2-build.log
+          python3 build_uefi.py -d v168 -r "$TARGET" 2>&1 | tee "$GITHUB_WORKSPACE/edk2-build.log"
           test -f "Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
           ls -la "Build/v168Pkg/${TARGET}_CLANGPDB/FV/"
           cat /tmp/nuget-shim.log 2>/dev/null || true
@@ -138,7 +138,7 @@ jobs:
           python3 edk2/tools/bootimg.py check --image out/boot-uefi-v168.img --outdir out
           cp "$FD" out/SILICIUM_UEFI.fd
           cp edk2/shim/V168BootShim.bin out/V168BootShim.bin
-          cp edk2-build.log out/edk2-build.log
+          cp "$GITHUB_WORKSPACE/edk2-build.log" out/edk2-build.log
           {
             echo "edk2:    ${{ steps.edk2.outputs.sha }}"
             echo "target:  $TARGET"
