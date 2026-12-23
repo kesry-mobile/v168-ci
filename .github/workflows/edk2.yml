@@ -69,9 +69,9 @@ jobs:
             /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
-          # 与上游 Mu-Silicium 的 setup_env.sh（apt）保持一致，去掉本平台用不到的 mono
+          # 与上游 Mu-Silicium 的 setup_env.sh（apt）保持一致；mono 是 stuart_setup 跑 NuGet 取 nasm 用的
           timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
-            build-essential lld uuid-dev nasm gcc-aarch64-linux-gnu \
+            build-essential lld uuid-dev nasm gcc-aarch64-linux-gnu mono-devel ca-certificates gnupg \
             python3 python3-git python3-pip gettext locales git clang llvm curl
           clang --version | head -1
           aarch64-linux-gnu-gcc --version | head -1
@@ -104,13 +104,8 @@ jobs:
           USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
         run: |
           set -euo pipefail
-          if [ "${USE_PROXY:-true}" = "true" ]; then
-            python3 edk2/tools/prepare.py --work edk2/work --proxy "$PROXY" \
-              || { echo "::warning::经代理准备失败，回退直连"; rm -rf edk2/work/Mu-Silicium; python3 edk2/tools/prepare.py --work edk2/work; }
-          else
-            python3 edk2/tools/prepare.py --work edk2/work \
-              || { echo "::warning::直连准备失败，回退 gh-proxy"; rm -rf edk2/work/Mu-Silicium; python3 edk2/tools/prepare.py --work edk2/work --proxy "$PROXY"; }
-          fi
+          # prepare.py 自己先直连、失败再走代理
+          python3 edk2/tools/prepare.py --work edk2/work --proxy "$PROXY"
           git -C edk2/work/Mu-Silicium log -1 --format='上游提交：%H %cd'
 
       - name: 编译 UEFI
