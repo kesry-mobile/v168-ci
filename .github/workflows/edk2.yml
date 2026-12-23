@@ -123,6 +123,7 @@ jobs:
           python3 build_uefi.py -d v168 -r "$TARGET" 2>&1 | tee ../../edk2-build.log
           test -f "Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
           ls -la "Build/v168Pkg/${TARGET}_CLANGPDB/FV/"
+          cat /tmp/nuget-shim.log 2>/dev/null || true
 
       - name: 编译入口 shim
         run: |
