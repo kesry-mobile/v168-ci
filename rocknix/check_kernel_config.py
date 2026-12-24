@@ -36,6 +36,8 @@ MUST_BE_Y = [
     "ZSTD_DECOMPRESS",
     # systemd：/tmp/cores 等 tmp-*.mount 是 overlay
     "OVERLAY_FS",
+    # PortMaster / udevil / AppImage 要用 /dev/fuse；fuse 是 misc 设备，没有 modalias 让 udev 按需加载
+    "FUSE_FS",
     # ROCKNIX 参考配置内置的文件系统（U 盘 / TF 卡）
     "VFAT_FS",
     "EXFAT_FS",

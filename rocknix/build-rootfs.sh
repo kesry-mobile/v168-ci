@@ -169,6 +169,7 @@ set_default wifi.enabled 1               # 本机 wlan0 可用，默认打开
 set_default system.suspend.enable 0      # 没有做休眠
 set_default system.shutdown_delay 0      # 空闲自动关机 / 休眠先关掉，避免第一次试机时莫名断电
 set_default system.timezone Asia/Shanghai
+set_default system.language zh_CN       # 界面语言：简体中文（EmulationStation 自带 zh_CN 翻译，主题按语言换成 Noto Sans CJK）
 set_default wifi.country CN
 # H700 镜像默认 gpu.driver 是 libmali（只认 Bifrost），本机 Mali-T720 走 mesa panfrost
 if $SUDO grep -q '^gpu.driver=' "$SETTINGS"; then
@@ -177,6 +178,23 @@ else
   echo 'gpu.driver=panfrost' | $SUDO tee -a "$SETTINGS" >/dev/null
 fi
 echo "  gpu.driver=panfrost"
+
+# RetroArch 自己的菜单（游戏里按快捷键进的那个）不跟着 system.language 走，默认英文、字体里也没有汉字：
+# 语言改成简体中文（libretro.h 的 RETRO_LANGUAGE_CHINESE_SIMPLIFIED = 12），ozone 菜单和屏幕提示改用
+# 镜像自带的 Noto Sans CJK SC。这份 retroarch.cfg 第一次开机会被拷到 /storage/.config/retroarch/ 成为用户的配置。
+RA_CFG="$SYS/usr/config/retroarch/retroarch.cfg"
+RA_FONT="/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf"
+[ -f "$SYS${RA_FONT}" ] || die "镜像里没有中文字体 ${RA_FONT}"
+$SUDO grep -q '^user_language = "0"$' "$RA_CFG" || die "retroarch.cfg 里找不到默认的 user_language = \"0\"（上游变了？）"
+$SUDO sed -i 's|^user_language = "0"$|user_language = "12"|' "$RA_CFG"
+for key in ozone_font xmb_font video_font_path; do
+  if $SUDO grep -q "^${key} = " "$RA_CFG"; then
+    $SUDO sed -i "s|^${key} = .*|${key} = \"${RA_FONT}\"|" "$RA_CFG"
+  else
+    echo "${key} = \"${RA_FONT}\"" | $SUDO tee -a "$RA_CFG" >/dev/null
+  fi
+done
+echo "  retroarch: user_language=12（简体中文），ozone_font / xmb_font / video_font_path = Noto Sans CJK SC"
 
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
@@ -260,6 +278,10 @@ check_not() {
 }
 has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
+ra_cfg_is_chinese() { $SUDO grep -q '^user_language = "12"$' "$RA_CFG" && $SUDO grep -q "^ozone_font = \"${RA_FONT}\"" "$RA_CFG"; }
+has_x86_compat_stack() {
+  grep -q '/usr/bin/box64$' "$1" && grep -q '/usr/bin/box86$' "$1" && grep -q 'etc/binfmt.d/box64.conf$' "$1"
+}
 has_all_v168_units() {
   grep -q 'multi-user.target.wants/v168-wmt.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-wifi.service' "$1" && \
@@ -274,6 +296,24 @@ check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
 check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" has_all_v168_units "$LIST"
 check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
+# 中文界面：EmulationStation 的 zh_CN 翻译、给它生成系统 locale 用的 zh_CN locale 数据、中文字体
+check "squashfs 里有 EmulationStation 的简体中文翻译 usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo" \
+  grep -q "usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo$" "$LIST"
+check "squashfs 里有 zh_CN 的 locale 数据（es_settings 第一次开机要用 localedef 生成）" \
+  grep -q "usr/share/i18n/locales/zh_CN$" "$LIST"
+check "squashfs 里有中文字体 NotoSansCJKsc-Regular.otf" grep -q "noto-cjk/NotoSansCJKsc-Regular.otf$" "$LIST"
+check "squashfs 里有 usr/config/retroarch/retroarch.cfg" grep -q "usr/config/retroarch/retroarch.cfg$" "$LIST"
+check "retroarch.cfg 已改成简体中文" ra_cfg_is_chinese
+# 主题：Art Book Next 已内置，而且语言是 zh 时换成中文字体（主题的 fonts.xml 里有 lang="zh" 一段）
+check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-theme-art-book-next/theme.xml$" "$LIST"
+$SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
+  || die "主题 fonts.xml 里没有 lang=\"zh\" 的字体设置（上游变了？）"
+echo "  OK   主题 fonts.xml 在中文下改用 Noto Sans CJK"
+# Port 游戏：PortMaster 的安装包和工具都在镜像里（端口游戏本身要从网络下载）
+check "squashfs 里有 PortMaster 安装包 usr/config/PortMaster/release/PortMaster.zip" \
+  grep -q "usr/config/PortMaster/release/PortMaster.zip$" "$LIST"
+check "squashfs 里有 PortMaster 启动脚本 /usr/bin/start_portmaster.sh" grep -q "usr/bin/start_portmaster.sh$" "$LIST"
+check "squashfs 里有 x86 游戏的转译层 box64 / box86（binfmt 已登记）" has_x86_compat_stack "$LIST"
 python3 - "$OUT/v168-rocknix-rootfs.simg" "$IMG_SIZE" <<'PY'
 import struct, sys
 simg, want = sys.argv[1], int(sys.argv[2])
