@@ -224,7 +224,7 @@ jobs:
             READELF=aarch64-linux-gnu-readelf OBJCOPY=aarch64-linux-gnu-objcopy
           cp zimage64/mkzimage64 out/mkzimage64
           # 日志也放进 out/：upload-artifact 以所有路径的公共父目录为根，根目录下的 kernel-build.log
-          会让整个 artifact 多出一层目录（下载后变成 kin/out/…）
+          # 会让整个 artifact 多出一层目录（下载后变成 kin/out/…）
           mv kernel-build.log out/kernel-build.log
           ls -l out/mkzimage64 out/kernel-build.log
 
