@@ -49,6 +49,10 @@ on:
         description: '同时上传 Release（tag = rocknix-<sha7>）'
         type: boolean
         default: false
+      debug_boot:
+        description: '额外产出调试版 boot-rocknix-v168-debug.img（USB 串口里看启动日志，可用于 fastboot boot）'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -431,6 +435,51 @@ jobs:
           SIZE=$(stat -c%s out/boot-rocknix-v168.img)
           echo "boot-rocknix-v168.img = $SIZE 字节（boot 分区上限 16777216）"
           if [ "$SIZE" -gt 16777216 ]; then echo "::error::boot.img 超过 16 MiB"; exit 1; fi
+
+      - name: 生成调试版 initramfs（USB 串口 + 跟踪日志）
+        if: github.event_name == 'workflow_dispatch' && inputs.debug_boot
+        run: |
+          set -euo pipefail
+          mkdir -p out/debug
+          python3 rocknix/make-debug-initramfs.py out/rootfs/initramfs.cpio.gz out/modtree/lib/modules out/debug/initramfs.cpio.gz
+
+      - name: 打包调试版 boot-rocknix-v168-debug.img（cmdline 多 console=ttyGS0 和 systemd 调试 shell）
+        if: github.event_name == 'workflow_dispatch' && inputs.debug_boot
+        run: |
+          set -euo pipefail
+          # 用 fastboot boot 引导，不写任何分区。cmdline 在正常版的基础上加：console=ttyGS0（内核和 systemd 的输出
+          # 也进 USB 串口）、systemd.debug_shell=ttyGS0（进到真正的系统后串口上有 root shell）。
+          cp out/v168-rocknix.dtb out/debug/v168-debug.dtb
+          fdtput -t s out/debug/v168-debug.dtb /chosen zimage64,cmdline-override \
+            "$(fdtget out/v168-rocknix.dtb /chosen zimage64,cmdline-override) console=ttyGS0 systemd.debug_shell=ttyGS0 systemd.log_level=info"
+          RD_SIZE=$(stat -c%s out/debug/initramfs.cpio.gz)
+          fdtput -t u out/debug/v168-debug.dtb /chosen linux,initrd-end 0 $(( RAMDISK_ADDR + RD_SIZE ))
+          echo "debug cmdline: $(fdtget out/debug/v168-debug.dtb /chosen zimage64,cmdline-override)"
+          echo "debug initrd: $(fdtget -t u out/debug/v168-debug.dtb /chosen linux,initrd-start) .. $(fdtget -t u out/debug/v168-debug.dtb /chosen linux,initrd-end)（$RD_SIZE 字节）"
+          [ "$(fdtget -t u out/debug/v168-debug.dtb /chosen linux,initrd-start | tr -s ' ')" = "0 $(( RAMDISK_ADDR ))" ] || { echo "::error::initrd-start 不对"; exit 1; }
+          [ "$(fdtget -t u out/debug/v168-debug.dtb /chosen linux,initrd-end | tr -s ' ')" = "0 $(( RAMDISK_ADDR + RD_SIZE ))" ] || { echo "::error::initrd-end 不对"; exit 1; }
+          kin/mkzimage64 kin/Image out/debug/kernel.shim out/debug/v168-debug.dtb
+          mkdir -p out/debug/bootdir
+          cp out/bootdir/header.json out/debug/bootdir/header.json
+          cp out/debug/kernel.shim out/debug/bootdir/kernel.zImage
+          cp out/debug/initramfs.cpio.gz out/debug/bootdir/ramdisk.bin
+          python3 tools/bootimg.py pack out/debug/bootdir out/debug/boot-rocknix-v168-debug.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          python3 tools/bootimg.py info out/debug/boot-rocknix-v168-debug.img | grep -E '"(kernel_size|ramdisk_size|kernel_addr|ramdisk_addr)"'
+          SIZE=$(stat -c%s out/debug/boot-rocknix-v168-debug.img)
+          echo "boot-rocknix-v168-debug.img = $SIZE 字节"
+          if [ "$SIZE" -gt 16777216 ]; then echo "::error::调试版 boot.img 超过 16 MiB"; exit 1; fi
+
+      - name: 上传 artifact v168-rocknix-debug
+        if: github.event_name == 'workflow_dispatch' && inputs.debug_boot
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rocknix-debug
+          path: |
+            out/debug/boot-rocknix-v168-debug.img
+            out/debug/v168-debug.dtb
+          if-no-files-found: error
+          retention-days: 14
 
       - name: 生成 SHA256SUMS 与说明
         run: |

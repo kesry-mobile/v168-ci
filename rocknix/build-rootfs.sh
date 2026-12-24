@@ -320,11 +320,29 @@ $SUDO mkdir -p "$SYS/etc/systemd/system"
 $SUDO ln -sfn /dev/null "$SYS/etc/systemd/system/fs-resize.service"
 
 # automount 会把 blkid 认得出的 ext4/fat/ntfs 分区当「游戏盘」挂到 /storage/games：手机 eMMC 上是
-# Android 分区和本机自己的 linux 分区，一律跳过（TF 卡 mmcblk1 照常）
+# Android 分区和本机自己的 linux 分区，一律跳过（TF 卡照常）。
+# 盘号不能写死：插着 TF 卡开机时 eMMC 可能是 mmcblk0 也可能是 mmcblk1（按驱动注册先后编号），
+# 所以用 /storage 所在的那个盘当「系统盘」。
 AUTOMOUNT="$SYS/usr/bin/automount"
 n=$($SUDO grep -c 'ROOTDEV=$(echo ${DEV}' "$AUTOMOUNT" || true)
 [ "$n" = 1 ] || die "automount 里定位 ROOTDEV= 的那一行失败（匹配到 $n 处）"
-$SUDO sed -i '/ROOTDEV=$(echo ${DEV}/a\      if [ "${ROOTDEV}" = "mmcblk0" ]; then log $0 "V168: eMMC (Android + linux 分区)，不当游戏盘。"; continue; fi' "$AUTOMOUNT"
+$SUDO python3 - "$AUTOMOUNT" <<'PYAM'
+import sys
+path = sys.argv[1]
+lines = open(path, encoding="utf-8").read().split("\n")
+idx = [i for i, l in enumerate(lines) if "ROOTDEV=$(echo ${DEV}" in l]
+assert len(idx) == 1, idx
+insert = [
+    '      SYSDEV=$(awk \'$2 == "/storage" { print $1; exit }\' /proc/mounts)',
+    '      SYSDEV=${SYSDEV##*/}',
+    '      SYSDEV=${SYSDEV%p*}',
+    '      if [ -n "${SYSDEV}" ] && [ "${ROOTDEV}" = "${SYSDEV}" ]; then log $0 "V168: 系统所在的 eMMC（${ROOTDEV}，盘号随 TF 卡有无而变），不当游戏盘。"; continue; fi',
+]
+lines[idx[0] + 1:idx[0] + 1] = insert
+open(path, "w", encoding="utf-8").write("\n".join(lines))
+print("  automount：跳过系统盘（" + " ".join(insert).strip()[:60] + "…）")
+PYAM
+$SUDO grep -q '系统所在的 eMMC' "$AUTOMOUNT" || die "automount 的补丁没有写进去"
 
 # os-release：HW_DEVICE 保持 H700（平台 quirk 和可下载的模拟器包都按它选），只把 CPU 一行改成实话
 OSREL="$SYS/etc/os-release"
