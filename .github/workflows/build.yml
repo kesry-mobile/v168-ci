@@ -639,66 +639,6 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
 
-      - name: 构建宝塔版 rootfs（独立 artifact v168-rootfs-bt，不进 v168-rootfs）
-        run: |
-          set -euo pipefail
-          # 2026-12-24: 给群友的「装好宝塔面板」rootfs —— 在本 run 刚建好的 rootfs 上 chroot 装宝塔，
-          # 单独打 simg 放到 artifact v168-rootfs-bt（常规 v168-rootfs 不受影响、也不含它）。
-          mkdir -p bt
-          gunzip -c out/v168-debian13-rootfs.img.gz > bt/rootfs-bt.img
-          # 宝塔 + 依赖要几百 MB：把 ext4 镜像扩到 3 GiB（simg 只含非零块，不会按 3 GiB 传）
-          truncate -s 3072M bt/rootfs-bt.img
-          e2fsck -fy bt/rootfs-bt.img || true
-          resize2fs bt/rootfs-bt.img
-          echo "扩容后：$(stat -c%s bt/rootfs-bt.img) 字节"
-          MNT=$(mktemp -d /var/tmp/bt-rootfs.XXXXXX)
-          cleanup() {
-            sudo umount "$MNT/sys" 2>/dev/null || true
-            sudo umount "$MNT/dev" 2>/dev/null || true
-            sudo umount "$MNT/proc" 2>/dev/null || true
-            sudo umount "$MNT" 2>/dev/null || true
-            rmdir "$MNT" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          sudo mount -o loop bt/rootfs-bt.img "$MNT"
-          sudo cp -a /usr/bin/qemu-aarch64-static "$MNT/usr/bin/"
-          sudo cp rootfs/bt/install-bt.sh "$MNT/tmp/install-bt.sh"
-          sudo mount -t proc proc "$MNT/proc"
-          sudo mount --bind /dev "$MNT/dev"
-          sudo mount --bind /sys "$MNT/sys"
-          echo "== chroot 装宝塔 =="
-          sudo chroot "$MNT" /usr/bin/env -i \
-            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            HOME=/root DEBIAN_FRONTEND=noninteractive \
-            bash /tmp/install-bt.sh 2>&1 | tee bt-install.log
-          echo "== chroot 结束，清理挂载 =="
-          # 把 chroot 用的 qemu 二进制从成品里去掉（不然留在 /usr/bin/qemu-aarch64-static）
-          sudo rm -f "$MNT/usr/bin/qemu-aarch64-static" "$MNT/tmp/install-bt.sh"
-          cleanup
-          trap - EXIT
-          python3 tools/raw2simg.py bt/rootfs-bt.img out/v168-debian13-rootfs-bt.simg
-          {
-            echo "# V168 Debian 13 (trixie) arm64 rootfs + 宝塔面板（BT-Panel，arm64）"
-            echo "base=本 run 的 v168-rootfs（v168-debian13-rootfs.img.gz）"
-            echo "simg=v168-debian13-rootfs-bt.simg size=$(stat -c%s out/v168-debian13-rootfs-bt.simg) sha256=$(sha256sum out/v168-debian13-rootfs-bt.simg | cut -d' ' -f1)"
-            echo "刷法：fastboot flash linux v168-debian13-rootfs-bt.simg；然后 fastboot boot boot-linux-v168.img"
-            echo "开机后：bt（看面板地址/密码，默认 8888 端口）；systemctl status bt"
-          } > out/rootfs-bt-info.txt
-          ( cd out && : > SHA256SUMS.bt && for f in v168-debian13-rootfs-bt.simg rootfs-bt-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS.bt; done )
-          cat out/rootfs-bt-info.txt
-
-      - name: 上传 artifact v168-rootfs-bt（宝塔版，独立）
-        uses: actions/upload-artifact@v4
-        with:
-          name: v168-rootfs-bt
-          path: |
-            out/v168-debian13-rootfs-bt.simg
-            out/rootfs-bt-info.txt
-            out/SHA256SUMS.bt
-            bt-install.log
-          if-no-files-found: error
-          retention-days: 30
-
       - name: 上传到 Release（可选，失败不阻塞）
         if: github.event_name == 'workflow_dispatch' && inputs.upload_release
         continue-on-error: true
@@ -825,6 +765,66 @@ jobs:
             out/v168-debian13-rootfs.simg
             out/rootfs-info.txt
             out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 构建宝塔版 rootfs（独立 artifact v168-rootfs-bt，不进 v168-rootfs）
+        run: |
+          set -euo pipefail
+          # 2026-12-24: 给群友的「装好宝塔面板」rootfs —— 在本 run 刚建好的 rootfs 上 chroot 装宝塔，
+          # 单独打 simg 放到 artifact v168-rootfs-bt（常规 v168-rootfs 不受影响、也不含它）。
+          mkdir -p bt
+          gunzip -c out/v168-debian13-rootfs.img.gz > bt/rootfs-bt.img
+          # 宝塔 + 依赖要几百 MB：把 ext4 镜像扩到 3 GiB（simg 只含非零块，不会按 3 GiB 传）
+          truncate -s 3072M bt/rootfs-bt.img
+          e2fsck -fy bt/rootfs-bt.img || true
+          resize2fs bt/rootfs-bt.img
+          echo "扩容后：$(stat -c%s bt/rootfs-bt.img) 字节"
+          MNT=$(mktemp -d /var/tmp/bt-rootfs.XXXXXX)
+          cleanup() {
+            sudo umount "$MNT/sys" 2>/dev/null || true
+            sudo umount "$MNT/dev" 2>/dev/null || true
+            sudo umount "$MNT/proc" 2>/dev/null || true
+            sudo umount "$MNT" 2>/dev/null || true
+            rmdir "$MNT" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo mount -o loop bt/rootfs-bt.img "$MNT"
+          sudo cp -a /usr/bin/qemu-aarch64-static "$MNT/usr/bin/"
+          sudo cp rootfs/bt/install-bt.sh "$MNT/tmp/install-bt.sh"
+          sudo mount -t proc proc "$MNT/proc"
+          sudo mount --bind /dev "$MNT/dev"
+          sudo mount --bind /sys "$MNT/sys"
+          echo "== chroot 装宝塔 =="
+          sudo chroot "$MNT" /usr/bin/env -i \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            HOME=/root DEBIAN_FRONTEND=noninteractive \
+            bash /tmp/install-bt.sh 2>&1 | tee bt-install.log
+          echo "== chroot 结束，清理挂载 =="
+          # 把 chroot 用的 qemu 二进制从成品里去掉（不然留在 /usr/bin/qemu-aarch64-static）
+          sudo rm -f "$MNT/usr/bin/qemu-aarch64-static" "$MNT/tmp/install-bt.sh"
+          cleanup
+          trap - EXIT
+          python3 tools/raw2simg.py bt/rootfs-bt.img out/v168-debian13-rootfs-bt.simg
+          {
+            echo "# V168 Debian 13 (trixie) arm64 rootfs + 宝塔面板（BT-Panel，arm64）"
+            echo "base=本 run 的 v168-rootfs（v168-debian13-rootfs.img.gz）"
+            echo "simg=v168-debian13-rootfs-bt.simg size=$(stat -c%s out/v168-debian13-rootfs-bt.simg) sha256=$(sha256sum out/v168-debian13-rootfs-bt.simg | cut -d' ' -f1)"
+            echo "刷法：fastboot flash linux v168-debian13-rootfs-bt.simg；然后 fastboot boot boot-linux-v168.img"
+            echo "开机后：bt（看面板地址/密码，默认 8888 端口）；systemctl status bt"
+          } > out/rootfs-bt-info.txt
+          ( cd out && : > SHA256SUMS.bt && for f in v168-debian13-rootfs-bt.simg rootfs-bt-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS.bt; done )
+          cat out/rootfs-bt-info.txt
+
+      - name: 上传 artifact v168-rootfs-bt（宝塔版，独立）
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rootfs-bt
+          path: |
+            out/v168-debian13-rootfs-bt.simg
+            out/rootfs-bt-info.txt
+            out/SHA256SUMS.bt
+            bt-install.log
           if-no-files-found: error
           retention-days: 30
 
