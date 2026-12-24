@@ -252,18 +252,28 @@ rm -f "$OUT/v168-rocknix-rootfs.img"
 log "自检（对着 squashfs 和 simg）"
 LIST="$WORK/system.listing"
 unsquashfs -ll "$OUT/SYSTEM" > "$LIST"
+# check <描述> <命令…>：命令成功才算过；check_not 相反。都直接调函数，不再嵌 sh -c（外层脚本开着 set -u）
+check_not() {
+  local desc=$1; shift
+  if "$@"; then echo "  FAIL $desc" >&2; exit 1; fi
+  echo "  OK   $desc"
+}
+has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
+has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
+has_all_v168_units() {
+  grep -q 'multi-user.target.wants/v168-wmt.service' "$1" && \
+  grep -q 'multi-user.target.wants/v168-wifi.service' "$1" && \
+  grep -q 'multi-user.target.wants/v168-growfs.service' "$1"
+}
 check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
   grep -q "kernel-overlays/base/lib/modules/$KVER/modules.dep$" "$LIST"
-check "squashfs 里没有别的内核版本的模块目录" \
-  sh -c "! grep 'lib/modules/[^/]*/modules.dep\$' '$1' | grep -v 'lib/modules/$KVER/' | grep -q ." _ "$LIST"
+check_not "squashfs 里没有别的内核版本的模块目录" has_other_kver_modules "$LIST"
 check "squashfs 里有 V168 设备 quirk 目录" grep -q "quirks/devices/$DT_MODEL/" "$LIST"
 check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_SOC.cfg（/etc/firmware 运行时指到这里）" \
   grep -q "kernel-overlays/base/lib/firmware/WMT_SOC.cfg$" "$LIST"
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
-check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" \
-  sh -c "grep -q 'multi-user.target.wants/v168-wmt.service' '$1' && grep -q 'multi-user.target.wants/v168-wifi.service' '$1' && grep -q 'multi-user.target.wants/v168-growfs.service' '$1'" _ "$LIST"
-check "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" \
-  sh -c "! grep -q 'please_resize_me' '$1'" _ "$LIST"
+check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" has_all_v168_units "$LIST"
+check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
 python3 - "$OUT/v168-rocknix-rootfs.simg" "$IMG_SIZE" <<'PY'
 import struct, sys
 simg, want = sys.argv[1], int(sys.argv[2])
