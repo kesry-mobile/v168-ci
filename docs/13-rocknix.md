@@ -223,6 +223,28 @@ fastboot flash boot boot-rocknix-v168.img
 第一次开机会慢一些（拷默认设置、建库缓存、`resize2fs`）。游戏放到 `rocknix_storage/roms/<平台>/`，或插 TF 卡 / U 盘
 （自动挂到 `/storage/games`）。默认 root 密码 `rocknix`（ROCKNIX 的默认值）。
 
+## 6.1 调试版 boot.img（进不去系统时用）
+
+`rocknix.yml` 手动触发时勾上 `debug_boot`，会多产出一个 artifact `v168-rocknix-debug`（`boot-rocknix-v168-debug.img`）。
+它和正常版用同一个内核、同一份 rootfs，只是 initramfs 多了一个 USB 串口通道（由 `rocknix/make-debug-initramfs.py` 生成）：
+
+- 放进并加载本机内核的 `usb-conn-gpio.ko`，在 initramfs 里起一个 CDC ACM 的 USB 串口（Windows 10 以上自带驱动，
+  插上电脑会出现一个 COM 口；波特率 115200）。
+- init 的跟踪日志（`set -x`）和内核日志会发到这个串口；主机连上之前日志先存在内存里，连上后补发。
+- cmdline 在正常版的基础上加 `console=ttyGS0`（内核和 systemd 的输出也进串口）和 `systemd.debug_shell=ttyGS0`
+  （进入真正的系统后，串口上有一个 root shell）。
+- 屏幕上不再显示 initramfs 自己的输出，内核日志照旧。
+
+用法：`fastboot boot boot-rocknix-v168-debug.img`（只在内存里引导，不写任何分区），然后保持数据线连着电脑，
+用终端软件打开那个 COM 口。
+
+## 6.2 盘号不固定
+
+插着 TF 卡开机时，eMMC 可能是 `mmcblk0` 也可能是 `mmcblk1`（块设备按驱动注册的先后编号）。第一次实机启动的日志里
+linux 分区是 `/dev/mmcblk1p24`。所以镜像里找 rootfs 只按 ext4 卷标 `rocknix`（cmdline 的 `boot=FOLDER=LABEL=rocknix
+disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设备，automount 跳过的是 `/storage` 所在的那个盘；
+都不写死盘号。
+
 ## 7. 工作流与产物
 
 `rocknix.yml`：手动触发，或 push 到 `main` 且改了 `rocknix/**`、`zimage64/**`、`wmt/**`、固件目录时自动触发。
@@ -281,7 +303,12 @@ fastboot flash boot boot-rocknix-v168.img
   `EXFAT_FS=y`、`USB_HID=y`、`INPUT_UINPUT=y`、`NTFS3_FS=y`、`MODULE_COMPRESS` 未开、`CMDLINE_FORCE` 未开；
   之后加的 `FUSE_FS=y` 由 CI 里的 `check_kernel_config` 核对。
 
-## 9. 已知限制与待验证（都没有上过真机）
+## 9. 已知限制与待验证
+
+2026-12-24 第一次实机启动（刷了 run `51562089350` 之前的产物，见第 8.1 节）：内核启动到 ROCKNIX 的 initramfs，
+按卷标找到并挂上了 linux 分区（`/dev/mmcblk1p24`，卷标 `rocknix`，文件系统干净），之后屏幕变黑，插电脑没有反应。
+之后停在哪一步还不清楚（ROCKNIX 默认不配置 USB gadget，所以「电脑没反应」不能说明系统没起来）；
+用第 6.1 节的调试版 boot.img 取启动日志再定位。
 
 1. **GPU**：Mali-T720 走 panfrost + mesa 在 V168 上没有验证过（Debian 线只验证过显示）。设备树里 GPU 节点没有 OPP 表，
    panfrost 不会注册 devfreq。sway 和 EmulationStation 需要 GLES；如果 GPU 起不来，界面出不来。
