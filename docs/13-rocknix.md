@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像是 run `51617771738` 的产物，**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,16 +294,16 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `f4d426f6…e173` |
-| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `3b531006…7f1e` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `35f8a3cc…a4d8` |
+| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `45b96978…d7c6` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51609236254`（v168-ci `408b9ee`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51617771738`（v168-ci `9c042f9`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
-用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）。
+用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）。
 
 内核：`v168-rocknix-7.0.10@363552692`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
 `Image` 18,884,616 B（Debian 线 18,212,872 B），模块 308 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
@@ -387,5 +387,7 @@ Power off in 3s... 2
    进不去时先看停在哪个阶段（内核日志 → `rocknix-splash` → systemd → sway）。
 2. 进系统后逐项核对第 9 节：`glxinfo`/`es2_info` 看 panfrost，`aplay -l` 看声卡，`ip a` 看 `wlan0`，接手柄看 `/dev/input`。
    界面应是中文：看 EmulationStation、主题、RetroArch 菜单里的中文是否都正常显示；进 PortMaster 装一个 aarch64 端口试跑。
+2b. 上面的修复只解决了「initramfs 关机」这一步；之后 systemd、界面、GPU 能不能起来还没有在任何一次启动中验证过，
+   下一次启动如果仍进不了界面，用第 6.0 节的通道（屏幕上的进度行、cache 分区里的 `/cache/v168/boot.log`）取日志。
 3. 只用手指操作一遍：点选、返回、拖动列表、屏幕键盘打字；进一个 RetroArch 游戏看虚拟手柄的位置和菜单键。
 4. 确认可用后：在 Debian 线的 `docs/0-progress.md` 记录结果，把设备 quirk 的几个猜测值（旋转方向、温度 zone）改对。
