@@ -36,7 +36,7 @@ if [ -s install_panel.sh ]; then
   printf 'y\nyes\n' | bash install_panel.sh ed8484bec 2>&1 | tail -200
   rc=${PIPESTATUS[1]:-0}
   log "安装脚本退出码：$rc"
-  log "安装脚本退出码：${PIPESTATUS[1]:-?}"
+  # （PIPESTATUS 只读一次，这里不再重复打）
 else
   log "错误：install_panel.sh 为空"
 fi
@@ -45,22 +45,45 @@ fi
 if [ -d /www/server/panel ]; then
   log "宝塔面板目录：/www/server/panel（$(du -sh /www/server/panel 2>/dev/null | cut -f1)）"
   ls -l /usr/bin/bt /etc/init.d/bt 2>/dev/null || true
-  # chroot 里 systemd 没跑：把服务 enable 上（离线可用），开机由 systemd 拉起
-  systemctl enable bt 2>/dev/null || true
-  ls -l /etc/systemd/system/*bt* /etc/systemd/system/multi-user.target.wants/bt.service 2>/dev/null || true
-  # 万一 bt.service 没 enable 上（chroot 里 systemctl enable 偶尔失败），手工补软链
-  if [ -f /etc/systemd/system/bt.service ] || [ -f /usr/lib/systemd/system/bt.service ]; then
-    UNIT=$( [ -f /etc/systemd/system/bt.service ] && echo /etc/systemd/system/bt.service || echo /usr/lib/systemd/system/bt.service )
-    ln -sfn "$UNIT" /etc/systemd/system/multi-user.target.wants/bt.service 2>/dev/null || true
-    log "bt.service 已在：$UNIT"
-  else
-    log "警告：找不到 bt.service（面板装了但没有 systemd 单元）"
+
+  # 宝塔在 Debian 13 上只装 /etc/init.d/bt（SysV）+ rc 链接，没有 systemd 单元 →
+  # 自己写一个 bt.service 并 enable（否则 systemctl enable bt 无效，开机只能靠 sysv-generator 碰运气）
+  if [ ! -f /etc/systemd/system/bt.service ]; then
+    cat > /etc/systemd/system/bt.service <<'EOS'
+[Unit]
+Description=BT-Panel (宝塔面板)
+After=network.target
+
+[Service]
+Type=forking
+ExecStart=/etc/init.d/bt start
+ExecStop=/etc/init.d/bt stop
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOS
+    log "已写 /etc/systemd/system/bt.service"
   fi
+  mkdir -p /etc/systemd/system/multi-user.target.wants
+  ln -sfn /etc/systemd/system/bt.service /etc/systemd/system/multi-user.target.wants/bt.service
+  ls -l /etc/systemd/system/bt.service /etc/systemd/system/multi-user.target.wants/bt.service
+
   if [ -x /usr/bin/bt ] || [ -x /etc/init.d/bt ]; then
     log "bt 命令：$(ls -l /usr/bin/bt /etc/init.d/bt 2>/dev/null | tr '\n' ' ')"
   else
     log "警告：找不到 bt 命令"
   fi
+
+  # chroot 里不要留后台进程（宝塔安装脚本最后会把面板/Tasks 拉起来）—— 否则后面 umount 会 EBUSY，
+  # 镜像带 needs_recovery，删掉的 qemu 二进制也不落盘。
+  /etc/init.d/bt stop >/dev/null 2>&1 || true
+  pkill -f BT-Panel >/dev/null 2>&1 || true
+  pkill -f BT-Tasks >/dev/null 2>&1 || true
+  pkill -f 'python.*bt' >/dev/null 2>&1 || true
+  sleep 1
+  sync
+  log "已停掉宝塔后台进程并 sync"
 else
   log "错误：/www/server/panel 不存在 —— 宝塔安装失败"
   ls -l /www 2>/dev/null || true
@@ -69,4 +92,5 @@ fi
 
 # 4) 清理安装过程残留（apt 缓存等），免得镜像变大
 rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/install_panel.sh /tmp/bt-* /tmp/*.zip 2>/dev/null || true
+sync
 log "install-bt.sh 结束"

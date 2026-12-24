@@ -800,11 +800,40 @@ jobs:
             PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             HOME=/root DEBIAN_FRONTEND=noninteractive \
             bash /tmp/install-bt.sh 2>&1 | tee bt-install.log
-          echo "== chroot 结束，清理挂载 =="
-          # 把 chroot 用的 qemu 二进制从成品里去掉（不然留在 /usr/bin/qemu-aarch64-static）
+          echo "== chroot 结束：停进程 → 删 qemu → 落盘 → 干净卸载 =="
+          # 宝塔安装脚本最后会在 chroot 里把面板/Tasks 拉起来（qemu 进程）——
+          # 不停掉它们 umount 会 EBUSY（上一轮 umount 失败被 `|| true` 吞掉 → 镜像带 needs_recovery、
+          # 删掉的 qemu 二进制没落盘还在成品里）。这里先停服务，再 fuser 兜底杀，sync 后再 umount，
+          # 并且 umount 失败就 exit 1（不吞错）。
+          sudo chroot "$MNT" /etc/init.d/bt stop >/dev/null 2>&1 || true
+          sleep 1
+          for i in 1 2 3; do
+            if [ -z "$(sudo fuser -m "$MNT" 2>/dev/null || true)" ]; then break; fi
+            sudo fuser -k -m "$MNT" 2>/dev/null || true
+            sleep 1
+          done
           sudo rm -f "$MNT/usr/bin/qemu-aarch64-static" "$MNT/tmp/install-bt.sh"
-          cleanup
+          sync
+          sudo umount "$MNT/sys" || { echo "::error::umount $MNT/sys 失败"; exit 1; }
+          sudo umount "$MNT/dev" || { echo "::error::umount $MNT/dev 失败"; exit 1; }
+          sudo umount "$MNT/proc" || { echo "::error::umount $MNT/proc 失败"; exit 1; }
+          if ! sudo umount "$MNT"; then
+            echo "::error::umount $MNT 失败（还有进程占用？）"
+            sudo fuser -vm "$MNT" || true
+            exit 1
+          fi
+          rmdir "$MNT" 2>/dev/null || true
           trap - EXIT
+          # 确认：镜像干净（无 needs_recovery）、qemu 已不在
+          if sudo dumpe2fs -h bt/rootfs-bt.img 2>/dev/null | grep -q 'needs_recovery'; then
+            echo "::warning::ext4 仍带 needs_recovery，回放 journal"
+            sudo e2fsck -fy bt/rootfs-bt.img || true
+          fi
+          if sudo debugfs -R 'stat /usr/bin/qemu-aarch64-static' bt/rootfs-bt.img 2>/dev/null | grep -q 'Inode:'; then
+            echo "::error::/usr/bin/qemu-aarch64-static 还在镜像里"
+            exit 1
+          fi
+          echo "镜像校验通过：无 needs_recovery、qemu 已删"
           python3 tools/raw2simg.py bt/rootfs-bt.img out/v168-debian13-rootfs-bt.simg
           {
             echo "# V168 Debian 13 (trixie) arm64 rootfs + 宝塔面板（BT-Panel，arm64）"
