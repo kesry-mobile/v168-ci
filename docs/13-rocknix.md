@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `d94c1a1d6`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**CI 出包成功（run `51541214131`，artifact `v168-rocknix`），还没有上过真机**（见第 9 节）
+- 状态：**CI 出包成功（首次全绿 run `51541214131`，最终工作流 run `51545821080`，artifact `v168-rocknix`），还没有上过真机**（见第 9 节）
 
 ## 1. 结论
 
@@ -154,15 +154,18 @@ fastboot flash boot boot-rocknix-v168.img
   `boot-rocknix-v168.img` 带 ROCKNIX 的 initramfs，由它挂 squashfs 再交给 systemd。
 - 用户态里的 V168 适配（WMT、Wi-Fi 上电）是同一套脚本，路径从 `/usr/local/sbin`、`/sbin` 改成了 `/usr/sbin`。
 
-## 8.1 产物（run `51541214131`，2026-12-24）
+## 8.1 产物（2026-12-24）
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,817,536 B（boot 分区上限 16,777,216） | `aa89d2d5…7aba2` |
-| `v168-rocknix-rootfs.simg` | 1,286,386,976 B（对应 ext4 镜像 1,602,224,128 B） | `983a4e3a…abd87` |
+| `boot-rocknix-v168.img` | 10,817,536 B（boot 分区上限 16,777,216） | `5095f21a…84f1` |
+| `v168-rocknix-rootfs.simg` | 1,286,386,976 B（对应 ext4 镜像 1,602,224,128 B） | `d93f2f36…b7da` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
+
+哈希取自最终工作流（v168-ci `e1bad40`）的 run `51545821080`；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+比对内容时看大小和下面的核对项。首次全绿是 run `51541214131`（v168-ci `8815c32`），大小与下表一致。
 
 内核：`v168-rocknix-7.0.10@d94c1a1d6`，`v168_defconfig`，`check_kernel_config` 全部满足（42 / 38 / 2 项）；
 `Image` 18,749,448 B（Debian 线 18,212,872 B），模块 310 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,267,662,848 B。
@@ -173,7 +176,7 @@ fastboot flash boot boot-rocknix-v168.img
 - CI 里 `build-rootfs.sh` 的自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
   `devices/V168 (minimal)` quirk 目录、有 WMT 固件、`/etc/firmware` 软链还在、三个服务有启用链接、没有
   `.please_resize_me`；simg 头的总块数 × 4096 等于 ext4 镜像大小。
-- 把 artifact 下载回来解包：`boot-rocknix-v168.img` 头部 `kernel_addr 0x40200000` / `ramdisk_addr 0x44000000` /
+- 把 run `51541214131` 的 artifact 下载回来解包（`rocknix` job 的步骤与最终工作流相同）：`boot-rocknix-v168.img` 头部 `kernel_addr 0x40200000` / `ramdisk_addr 0x44000000` /
   `tags_addr 0x4e000000` / 页大小 2048 / cmdline `bootopt=64S3,32N2,32N2`；kernel 段与 `kernel.shim` 逐字节相同，
   ramdisk 段与 `initramfs.cpio.gz` 逐字节相同；shim 里追加的 DTB 与 `v168-rocknix.dtb` 相同。
 - DTB：`model = "V168 (minimal)"`（和 quirk 目录名一致）；`/chosen/zimage64,cmdline-override` 是第 3 节那条；
