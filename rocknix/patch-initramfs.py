@@ -9,8 +9,9 @@
   界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕上最后一行就是卡住的位置。
 * 跳过 set_consolefont（换控制台字体）和 load_splash（清屏并画 ROCKNIX 图标）两步，让内核和 systemd 的输出
   一直留在屏幕上。
-* USB 串口：放进本机内核的 usb-conn-gpio.ko 并在 init 开头加载，起一个 CDC ACM 的 USB 串口；主机连上后
-  每 10 秒收到一次挂载表和内核日志末尾，并有一个 shell。init 自己的输出仍然打到屏幕。
+* USB 串口：起一个 CDC ACM 的 USB 串口；主机连上后每 10 秒收到一次挂载表和内核日志末尾，并有一个 shell。
+  init 自己的输出仍然打到屏幕。OTG 口切到设备模式靠内核里的 USB connector 驱动（USB_CONN_GPIO 现在是内置的；
+  如果它被编成模块，这里会把模块放进去并在 init 开头加载）。
 
 调试版 boot.img 用同一份改过的 initramfs，只是 cmdline 多了 console=ttyGS0（内核和 systemd 的输出也进 USB 串口）
 和 systemd.debug_shell=ttyGS0（进入真正的系统后 USB 串口上有一个 root shell）。
@@ -148,11 +149,11 @@ def main():
     names = [e[0] for e in entries]
     assert "init" in names and "usr/bin/busybox" in names, "不像 ROCKNIX 的 initramfs"
 
+    # USB_CONN_GPIO 内置时没有这个 .ko（内核启动时已经切到设备模式）；编成模块时放进去并在 init 开头加载
     ko = None
     for root, _, files in os.walk(moddir):
         if "usb-conn-gpio.ko" in files:
             ko = os.path.join(root, "usb-conn-gpio.ko")
-    assert ko, "%s 里没有 usb-conn-gpio.ko" % moddir
 
     out = []
     for name, m, rmaj, rmin, content in entries:
@@ -193,7 +194,8 @@ def main():
             text = replace_once(text, anchor, anchor + MARK_USB, "`. /device.init`")
             content = text.encode()
         out.append((name, m, rmaj, rmin, content))
-    out.append(("usb-conn-gpio.ko", stat.S_IFREG | 0o644, 0, 0, open(ko, "rb").read()))
+    if ko:
+        out.append(("usb-conn-gpio.ko", stat.S_IFREG | 0o644, 0, 0, open(ko, "rb").read()))
 
     with open(dst, "wb") as f:
         f.write(gzip.compress(write_newc(out), compresslevel=9, mtime=0))
@@ -201,7 +203,7 @@ def main():
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} 完成") == 1 and "v168-initramfs: 所有步骤完成" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
-    assert back[-1][0] == "usb-conn-gpio.ko"
+    assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
 
