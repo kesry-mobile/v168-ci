@@ -232,7 +232,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: v168-rocknix-kernel
-          path: out/*
+          # 逐个列出（都在 out/ 下，artifact 根就是 out/）；不能用 out/*：它会把 modules_install 的整棵 out/modtree
+          # （310 个 .ko）也一个个传上去
+          path: |
+            out/Image
+            out/v168.dtb
+            out/modules.tgz
+            out/wmtctl
+            out/mkzimage64
+            out/kernel.config
+            out/kernel-info.txt
+            out/kernel-build.log
           if-no-files-found: error
           retention-days: 14
 
