@@ -75,6 +75,8 @@ env:
   INITRAMFS_KIND: ${{ inputs.initramfs || 'prod' }}
   # initramfs 里放模块的目录名（/lib/modules/7.3.9/）
   KVER: '7.3.9'
+  # ccache 缓存标签：7.3.9 的树单独一份，与 7.0.10（build.yml）的缓存互不回退、互不混用
+  CCACHE_LABEL: 'v168-7.3.9'
   # zimage64 shim 的链接入口（zimage64/link.x：.text 按 0x10000 对齐落在 0x40200000）
   KERNEL_ADDR: '0x40200000'
   RAMDISK_ADDR: '0x44000000'
@@ -160,15 +162,15 @@ jobs:
           } >> "$GITHUB_ENV"
           mkdir -p "$GITHUB_WORKSPACE/.ccache"
 
-      - name: 恢复 ccache
+      - name: 恢复 ccache（7.3.9 单独一份，不回退到别的内核版本的缓存）
         id: ccache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+          key: ccache-${{ runner.os }}-${{ env.CCACHE_LABEL }}-${{ steps.kernel.outputs.defconfig_sha }}-v1
+          # 只回退到同一内核版本、不同 defconfig 的缓存；不写通配前缀，避免捞到 7.0.10 的缓存
           restore-keys: |
-            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
-            ccache-${{ runner.os }}-
+            ccache-${{ runner.os }}-${{ env.CCACHE_LABEL }}-
 
       - name: 构建内核（Image + dtbs）
         run: |
@@ -636,7 +638,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+          key: ccache-${{ runner.os }}-${{ env.CCACHE_LABEL }}-${{ steps.kernel.outputs.defconfig_sha }}-v1
 
       - name: 上传到 Release（可选，失败不阻塞）
         if: github.event_name == 'workflow_dispatch' && inputs.upload_release

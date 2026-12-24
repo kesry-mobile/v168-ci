@@ -168,7 +168,8 @@ jobs:
           key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
           restore-keys: |
             ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
-            ccache-${{ runner.os }}-
+          # 2026-12-24：去掉通配前缀回退（ccache-<OS>-），避免捞到 7.3.9 等别的内核版本的缓存；
+          # 7.3.9 的缓存在 build-7.3.9.yml 里用独立标签 v168-7.3.9
 
       - name: 构建内核（Image + dtbs）
         run: |
