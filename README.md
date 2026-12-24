@@ -27,11 +27,16 @@ rootfs/          用户态集成包：initramfs 的 init（rescue 用）+ debian
                  build-rootfs.sh 从官方 Debian 13 arm64 云镜像 disk.raw 拷出根文件系统、chroot 里
                  apt 装 packages.list、装模块/WMT 固件(/etc/firmware)/wmtctl/overlay、打 ext4 +
                  Android sparse 镜像）
+rocknix/         ROCKNIX（复古游戏系统）移植版出包：build-rootfs.sh（官方 H700 发布包的 SYSTEM + V168 的
+                 模块 / 固件 / 设备配置 → squashfs → ext4 → sparse）、extract_initramfs.py、
+                 check_kernel_config.py、overlay/（V168 设备 quirk 与 systemd 服务）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：`build.yml`（7.0.10 内核：内核 + zimage64 shim + initramfs + boot.img + Debian 13 rootfs，
-                 artifact `v168-build` / `v168-modules` / `v168-rootfs`）、`build-7.3.9.yml`（7.3.9 内核，
-                 同一套步骤，artifact 名字带 `-7.3.9`）、`edk2.yml`（UEFI）。不再出 LK 产物；原厂 LK 不改，
-                 `lk/patch_stock_lk.py` 留在仓库里备用
+                  artifact `v168-build` / `v168-modules` / `v168-rootfs`）、`build-7.3.9.yml`（7.3.9 内核，
+                  同一套步骤，artifact 名字带 `-7.3.9`）、`rocknix.yml`（内核分支 `v168-rocknix-7.0.10` +
+                  官方 ROCKNIX 用户态 → `boot-rocknix-v168.img` + `v168-rocknix-rootfs.simg`）、`edk2.yml`（UEFI）。
+                  不再出 LK 产物；原厂 LK 不改，
+                  `lk/patch_stock_lk.py` 留在仓库里备用
 ```
 
 > 内核出包有两条线，各一个工作流文件：`build.yml`（内核分支默认 `v168-7.0.10`，2026-12-19 由 kernel.yml /
@@ -39,7 +44,8 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 > 2026-12-24 新增）。dispatch 输入相同：`kernel_branch`、`defconfig`（默认 `v168_defconfig`）、
 > `initramfs`（`prod` 默认 / `rescue`）、`use_proxy`、`upload_release`。
 > 两条线的 **ccache 单独一份**（`build-7.3.9.yml` 用固定标签 `v168-7.3.9`，两边都不回退到对方的缓存）。
-> 两个工作流的步骤内容是重复的，改出包逻辑时两边一起改。
+> 两个工作流的步骤内容是重复的，改出包逻辑时两边一起改。ROCKNIX 线（`rocknix.yml`，内核分支 `v168-rocknix-7.0.10`）
+> 是第三个工作流，只复用同一套 boot.img 打包方式，不出 Debian rootfs。
 
 `docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
 
@@ -67,6 +73,20 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - rootfs 基础 chroot 的 qemu+binfmt 注册放在 `SKIP_BASE` 判断**之前**（缓存命中时也要注册，否则 `chroot` 报 `Exec format error`）；
 - 本地解包的 artifact **只用于临时验证**（刷机 / 校验 / debugfs 检查），验完即删，不留在工作区也不另存目录。
 
+### ROCKNIX（2026-12-24 起）
+
+`rocknix.yml` 给群友出「能在 V168 上玩复古游戏」的 ROCKNIX 镜像，和 Debian 线相互独立。两个 job（`rocknix` 依赖 `kernel`）：
+
+| job | artifact | 内容 |
+| --- | --- | --- |
+| `kernel` | `v168-rocknix-kernel` | 内核分支 `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，`v168_defconfig` 补了 ROCKNIX 需要的选项；ccache 单独一份）：`Image`、`v168.dtb`、`modules.tgz`（未压缩的 `.ko`）、`wmtctl`、`mkzimage64`、`kernel.config`；编完先过 `rocknix/check_kernel_config.py` |
+| `rocknix` | `v168-rocknix` | `boot-rocknix-v168.img`（shim + 内核 + ROCKNIX 的 initramfs + DTB）、`v168-rocknix-rootfs.simg`（刷 linux 分区：官方 H700 发布包的 SYSTEM 换上 V168 的模块 / 固件 / 设备配置）、`initramfs.cpio.gz`、`rocknix-info.txt`、`SHA256SUMS` |
+
+- 刷法：`fastboot flash linux v168-rocknix-rootfs.simg`（会盖掉 linux 分区上的 Debian）+ `fastboot flash boot boot-rocknix-v168.img`；
+- 用户态不从头编：ROCKNIX 的构建系统要编几千个包，官方 H700 镜像和本机同为 4×A53，只换与设备有关的部分；
+- 在线更新、`installtointernal`、`fs-resize` 在 V168 版里被停用（会覆盖掉 V168 的模块 / 配置，或重写手机分区表）；
+- 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**产物还没有上过真机。**
+
 ## 文档约定
 
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
@@ -74,11 +94,12 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[3-64bit-chain.md](docs/3-64bit-chain.md)（64 位启动链）、[4-watchdog.md](docs/4-watchdog.md)（看门狗）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）、[6-modem-port.md](docs/6-modem-port.md)（modem 移植，暂停）、[7-不改LK启动Linux移植指南.md](docs/7-不改LK启动Linux移植指南.md)（第三方 zimage64 shim 方案）、[8-rootfs-7.0.10.md](docs/8-rootfs-7.0.10.md)（7.0.10 rootfs 集成包）、[9-edk2-mt6735-community-research.md](docs/9-edk2-mt6735-community-research.md)（EDK2：MT6735 / MT6737 社区移植调研与路线）。
 - 2026-12-23 起追加：[10-edk2-port.md](docs/10-edk2-port.md)（EDK2 移植设计）、[11-uefi-install.md](docs/11-uefi-install.md)（安装 UEFI 并引导 Debian 13）。
 - 2026-12-24 追加：[12-kernel-7.3.9-rebuild.md](docs/12-kernel-7.3.9-rebuild.md)（内核换代：按 v168-7.0.10 相对上游的差异重建 v168-7.3.9——差异基准、重建步骤、7.0.10 → 7.3.9 的冲突与接口适配清单、`build-7.3.9.yml`）。
+- 2026-12-24 追加：[13-rocknix.md](docs/13-rocknix.md)（ROCKNIX 移植：启动链、分区布局、内核分支 `v168-rocknix-7.0.10`、对官方 SYSTEM 的改动、刷机、已知限制）。
 
 ## 工具约定
 
 - `tools/` 只收验证通过的脚本；试验脚本放工作区 `temp/`，验证后再迁入。
-- 现有脚本：`bootimg.py`（boot.img 解包/打包/信息，已用回环打包验证字节一致）、`dtb2dts.py`（dtb → dts 反编译）、`fastboot-mode/`（`v168_fastboot.ko` 源码：主线 Linux 里置 PMIC `RTC_PDN1` bit13，下次复位原厂 LK 直进 fastboot）。用法见 `tools/README.md` 与 `tools/fastboot-mode/README.md`。
+- 现有脚本：`bootimg.py`（boot.img 解包/打包/信息，已用回环打包验证字节一致）、`dtb2dts.py`（dtb → dts 反编译）、`fastboot-mode/`（`v168_fastboot.ko` 源码：主线 Linux 里置 PMIC `RTC_PDN1` bit13，下次复位原厂 LK 直进 fastboot）。用法见 `tools/README.md` 与 `tools/fastboot-mode/README.md`。`rocknix/` 下的脚本（只在 CI 里跑）见 `rocknix/README.md`。
 - 脚本带 `--help`、参数化输入输出、不硬编码路径与凭据；破坏性操作必须显式开关。
 
 ## 约定
