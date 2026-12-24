@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**第一次实机启动黑屏，原因未定位**；当前产物来自 run `51586186275`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**两次实机启动都在 initramfs 挂上 linux 分区后黑屏，原因未定位**；当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -227,9 +227,15 @@ fastboot flash boot boot-rocknix-v168.img
 
 镜像里自带三条不需要额外工具的排查通道（第一次实机启动黑屏、USB 串口又用不了之后加的）：
 
-1. **屏幕进度行**：initramfs 的 init 每做完一步在屏幕上打一行 `v168-initramfs: <步骤> 完成`，切换到 systemd 之前打
-   `v168-initramfs: 所有步骤完成，切换到 systemd`。界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕最后一行就是卡住的位置。
-   （由 `rocknix/patch-initramfs.py markers` 加到官方 initramfs 上。）
+1. **屏幕进度行**：initramfs 的 init 每做完一步往内核日志打一行 `v168-initramfs: <步骤> 完成`，每次 mount、bind、卸载、
+   重新挂载也各打一行，切换到 systemd 之前打 `v168-initramfs: 所有步骤完成，切换到 systemd`。界面正常启动后这些行会被盖掉；
+   卡在 initramfs 里时，屏幕最后一行就是卡住的位置。initramfs 同时跳过了换控制台字体和清屏画图标两步
+   （第二次实机启动时屏幕上没有看到第一版的进度行，而这一段里唯一会清屏的是画图标那一步），内核以 `ignore_loglevel`、
+   systemd 以 `log_target=kmsg` 运行，启动过程和报错都留在屏幕上。
+   （由 `rocknix/patch-initramfs.py` 加到官方 initramfs 上。）
+2. **initramfs 里的 USB 串口**：init 一开始就起一个 CDC ACM 串口，主机连上后每 10 秒收到一次挂载表和内核日志末尾，
+   并有一个 shell。OTG 口切到设备模式靠内核里内置的 USB connector 驱动（kernel `363552692` 起 `USB_CONN_GPIO=y`）。
+   后面两条编号顺延。
 2. **屏幕诊断页**：`v168-boot-status.service` 在界面（EmulationStation）5 分钟内没有稳定运行时，停掉 sway，
    把这些信息打到屏幕上并保存到 `/storage/v168/`：没起来的服务、关键服务的状态、图形状态（`/dev/dri`、panfrost）、
    内核日志末尾、系统日志里的错误、sway 日志末尾。
@@ -288,19 +294,19 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `d219d672…8663` |
-| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `c43869db…04fa` |
+| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `f4d426f6…e173` |
+| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `3b531006…7f1e` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51586186275`（v168-ci `3b60c03`，内核 `4146f6e8f`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51609236254`（v168-ci `408b9ee`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
-用户第一次实机启动刷的就是这个 run 的产物）。
+用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）。
 
-内核：`v168-rocknix-7.0.10@4146f6e8f`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
-`Image` 18,884,616 B（Debian 线 18,212,872 B），模块 309 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
+内核：`v168-rocknix-7.0.10@363552692`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
+`Image` 18,884,616 B（Debian 线 18,212,872 B），模块 308 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
 （官方的 1,261,281,280 B 加上 5 个社区主题约 750 MB）。重新打出来的 `SYSTEM` 1,267,662,848 B。
 冷编译 19 分钟（kernel job），ccache 命中后 kernel job 约 2 分钟；`rocknix` job 现在约 8 分钟（`SYSTEM` 变大后 `mksquashfs` 约 5 分钟）。
 
