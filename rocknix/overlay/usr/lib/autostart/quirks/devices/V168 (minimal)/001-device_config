@@ -1,0 +1,23 @@
+#!/bin/sh
+# V168（MT6737T 手机，720x1280 竖屏面板，Mali-T720）在 ROCKNIX 里的设备级配置。
+#
+# ROCKNIX 的 quirk 分两层：平台层按 /etc/os-release 的 HW_DEVICE 选目录（这个镜像沿用 H700 = 4xA53，
+# 性能档位、音频延迟、CPU 调度器都按它调），设备层按设备树 model 选目录（本机 model = "V168 (minimal)"）。
+# 平台层先跑、设备层后跑，都是每次开机往 /storage/.config/profile.d/ 写文件；/etc/profile 按
+# 文件名顺序 source，所以这里用 4xx 编号覆盖 H700 在 0xx 里写下的值。
+#
+# 目录名必须和 `strings /proc/device-tree/model` 的输出逐字一致（含空格和括号），否则整套脚本不会被执行。
+
+# 温度：H700 用的是 sunxi 的 thermal_zone2；本机 SoC 温度在 mtk-thermal 的第 0 个 zone。
+# GPU 超频：H700 的 gpu_overclock 往 devfreq 的 max_freq 写 600/648 MHz，本机 GPU 没有 OPP 表，关掉。
+cat <<EOF >/storage/.config/profile.d/400-device_config
+DEVICE_TEMP_SENSOR="/sys/devices/virtual/thermal/thermal_zone0/temp"
+DEVICE_GPU_OVERCLOCK="false"
+DEVICE_HAS_FAN="false"
+DEVICE_HAS_TOUCHSCREEN="true"
+EOF
+
+# GPU devfreq 节点：H700 写的是 /sys/devices/platform/soc/1800000.gpu/devfreq/...，本机是 13040000.gpu（panfrost）。
+cat <<EOF >/storage/.config/profile.d/410-gpu_freq
+GPU_FREQ=("/sys/devices/platform/13040000.gpu/devfreq/13040000.gpu")
+EOF

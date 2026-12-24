@@ -1,0 +1,16 @@
+# V168: 第一次开机把 linux 分区上的 ext4 扩到整个分区。
+# fastboot 刷进去的 v168-rocknix-rootfs.simg 只比内容大一点，分区剩下的空间要靠 resize2fs 接上。
+# ROCKNIX 自带的 fs-resize.target 是改分区表的（给它自己的 U 盘 / TF 卡镜像用），在手机的分区表上
+# 绝对不能跑，所以这里单独做，只扩文件系统。
+[Unit]
+Description=V168: grow the root ext4 filesystem to fill the linux partition
+ConditionPathExists=!/storage/.v168-grown
+After=rocknix-automount.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/v168-growfs.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

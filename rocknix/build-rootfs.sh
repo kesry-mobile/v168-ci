@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# V168 的 ROCKNIX rootfs：官方 ROCKNIX 发布包的 SYSTEM（用户态）+ V168 内核的模块 / 固件 / 设备配置，
+# 装进一个 ext4 镜像（刷到 linux 分区），同时抽出官方 KERNEL 里内嵌的 initramfs（boot.img 的 ramdisk 段用）。
+#
+# 为什么这样做：ROCKNIX 自己的构建系统（LibreELEC 那一套）要从工具链开始编几千个包，一次好几个小时，
+# 还要给上游加一个 V168 设备。官方 H700 镜像和本机是同一档 CPU（4xA53），用户态原样可用；设备相关的部分
+# 只有内核、模块、固件和几份配置，所以只换这些。
+#
+# linux 分区上的布局（ext4，卷标 rocknix；initramfs 按 boot=FOLDER=LABEL=rocknix disk=FOLDER=LABEL=rocknix 找）：
+#   /rocknix_flash/SYSTEM      用户态 squashfs（zstd），只读，挂成根
+#   /rocknix_flash/KERNEL      V168 内核 Image（留档，真正引导用的是 boot 分区里的 boot.img）
+#   /rocknix_storage/          ROCKNIX 的 /storage：roms / bios / 存档 / 设置都在这里
+#
+# 需要：tar python3 squashfs-tools(zstd) e2fsprogs device-tree-compiler sudo；只在 CI 里跑（项目规定不在本地构建）。
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+CI_ROOT=$(cd "${SCRIPT_DIR}/.." && pwd)
+
+TAR_FILE=""
+MODULES_DIR=""
+WMTCTL=""
+FIRMWARE_DIR=""
+OVERLAY_DIR="${SCRIPT_DIR}/overlay"
+STUBS_DIR="${SCRIPT_DIR}/stubs"
+DTB=""
+KERNEL_IMAGE=""
+OUT=""
+WORK=""
+LEVEL=19
+PART_LABEL=rocknix
+
+usage() {
+  cat <<EOF
+用法：$0 --tar <ROCKNIX-*.tar> --modules <lib/modules 目录> --wmtctl <wmtctl> --firmware <WMT 固件目录> \\
+         --dtb <v168.dtb> [--kernel-image <Image>] --out <输出目录>
+       [--overlay DIR] [--stubs DIR] [--work DIR] [--level N]
+
+  --tar           官方 ROCKNIX 发布包（.tar，里面有 target/KERNEL、target/SYSTEM）
+  --modules       内核 job 的 modules_install 结果（lib/modules/<内核版本>/…）
+  --wmtctl        wmtctl（Go 静态二进制，arm64）
+  --firmware      WMT 固件目录（artifacts/wmt/firmware，含 WMT_SOC.cfg）
+  --dtb           V168 的 dtb：读 model 来核对设备 quirk 目录名
+  --kernel-image  V168 的 Image，留档到 rocknix_flash/KERNEL
+  --out           输出目录：initramfs.cpio.gz、SYSTEM、v168-rocknix-rootfs.simg、rocknix-rootfs-info.txt
+  --level         squashfs 的 zstd 压缩级别（默认 19，与 ROCKNIX 自己的镜像一致）
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tar) TAR_FILE=$2; shift 2 ;;
+    --modules) MODULES_DIR=$2; shift 2 ;;
+    --wmtctl) WMTCTL=$2; shift 2 ;;
+    --firmware) FIRMWARE_DIR=$2; shift 2 ;;
+    --overlay) OVERLAY_DIR=$2; shift 2 ;;
+    --stubs) STUBS_DIR=$2; shift 2 ;;
+    --dtb) DTB=$2; shift 2 ;;
+    --kernel-image) KERNEL_IMAGE=$2; shift 2 ;;
+    --out) OUT=$2; shift 2 ;;
+    --work) WORK=$2; shift 2 ;;
+    --level) LEVEL=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数：$1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+[ -n "$TAR_FILE" ] && [ -n "$MODULES_DIR" ] && [ -n "$WMTCTL" ] && [ -n "$FIRMWARE_DIR" ] && [ -n "$DTB" ] && [ -n "$OUT" ] \
+  || { echo "缺少必填参数（--tar --modules --wmtctl --firmware --dtb --out）" >&2; usage >&2; exit 1; }
+[ -f "$TAR_FILE" ] || { echo "找不到 ROCKNIX 发布包：$TAR_FILE" >&2; exit 1; }
+[ -d "$MODULES_DIR" ] || { echo "找不到模块目录：$MODULES_DIR" >&2; exit 1; }
+[ -f "$WMTCTL" ] || { echo "找不到 wmtctl：$WMTCTL" >&2; exit 1; }
+[ -f "$FIRMWARE_DIR/WMT_SOC.cfg" ] || { echo "WMT 固件目录里没有 WMT_SOC.cfg：$FIRMWARE_DIR" >&2; exit 1; }
+[ -f "$DTB" ] || { echo "找不到 dtb：$DTB" >&2; exit 1; }
+for tool in tar python3 unsquashfs mksquashfs mkfs.ext4 e2fsck debugfs fdtget; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "CI 缺工具：$tool" >&2; exit 1; }
+done
+
+SUDO="sudo"
+[ "$(id -u)" = 0 ] && SUDO=""
+OUT=$(mkdir -p "$OUT" && cd "$OUT" && pwd)
+mkdir -p "${WORK:-/var/tmp}"
+WORK=$(mktemp -d "${WORK:-/var/tmp}/v168-rocknix.XXXXXX")
+cleanup() {
+  # 解出来的文件属于 root，普通用户删不掉
+  $SUDO rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+log() { echo "[rocknix] $*"; }
+die() { echo "[rocknix] 错误：$*" >&2; exit 1; }
+check() { # check <描述> <命令...>：失败就退出
+  local desc=$1; shift
+  if "$@"; then echo "  OK   $desc"; else echo "  FAIL $desc" >&2; exit 1; fi
+}
+
+# ---------------------------------------------------------------- 1. 官方包：KERNEL / SYSTEM
+log "解包 $(basename "$TAR_FILE")"
+mkdir -p "$WORK/pkg"
+tar xf "$TAR_FILE" -C "$WORK/pkg" --wildcards '*/target/KERNEL' '*/target/SYSTEM' '*/RELEASE'
+RKERNEL=$(ls "$WORK"/pkg/*/target/KERNEL)
+RSYSTEM=$(ls "$WORK"/pkg/*/target/SYSTEM)
+RRELEASE=$(head -1 "$WORK"/pkg/*/RELEASE)
+log "ROCKNIX 版本：$RRELEASE"
+
+# ---------------------------------------------------------------- 2. initramfs（内嵌在官方 KERNEL 里）
+python3 "${SCRIPT_DIR}/extract_initramfs.py" "$RKERNEL" "$OUT/initramfs.cpio.gz" | tail -2
+
+# ---------------------------------------------------------------- 3. SYSTEM → 目录
+log "unsquashfs（以 root 身份，保留文件属主）"
+$SUDO unsquashfs -no-xattrs -no-progress -d "$WORK/system" "$RSYSTEM" >/dev/null
+SYS="$WORK/system"
+
+# ---------------------------------------------------------------- 4. 内核模块
+# ROCKNIX 运行时把 usr/lib/kernel-overlays/base/lib/modules/<内核版本> 软链到 /run/kernel-overlays/modules，
+# 再由 /usr/lib/modules 指过去；initramfs 还会检查这个 <内核版本> 目录存不存在。
+OVERLAY_BASE="$SYS/usr/lib/kernel-overlays/base"
+KVER=$(ls "$MODULES_DIR" | head -1)
+[ -n "$KVER" ] && [ -d "$MODULES_DIR/$KVER" ] || die "模块目录里没有 <kver>/：$MODULES_DIR"
+[ -f "$MODULES_DIR/$KVER/modules.dep" ] || die "模块目录不完整（没有 modules.dep）：$MODULES_DIR/$KVER"
+if find "$MODULES_DIR/$KVER" -name '*.ko.*' | grep -q .; then
+  die "模块是压缩的（.ko.zst 等）：v168-rocknix 的 defconfig 关掉了 MODULE_COMPRESS，检查内核分支"
+fi
+log "装模块：$KVER（$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l) 个 .ko）"
+$SUDO rm -rf "$OVERLAY_BASE/lib/modules/"*
+$SUDO cp -r "$MODULES_DIR/$KVER" "$OVERLAY_BASE/lib/modules/"
+# depmod 的 -b 是「含 lib/modules 的那个目录」，和 ROCKNIX 的 scripts/image 一样按 overlay 的位置重做一遍
+$SUDO depmod -b "$OVERLAY_BASE" "$KVER"
+
+# ---------------------------------------------------------------- 5. WMT 固件 + wmtctl + V168 overlay
+# 内核的 WMT 驱动写死从 /etc/firmware/WMT_SOC.cfg 读配置，所以固件放 /etc/firmware（和 Debian 版一致）
+log "装 WMT 固件：$(find "$FIRMWARE_DIR" -type f | wc -l) 个文件 -> /etc/firmware"
+$SUDO mkdir -p "$SYS/etc/firmware"
+# cp -r（不带 -p）：文件归 root，权限位照抄；cp -a 会把 CI 用户的 uid 带进 squashfs
+$SUDO cp -r "$FIRMWARE_DIR"/. "$SYS/etc/firmware/"
+
+log "叠 overlay：$OVERLAY_DIR"
+$SUDO cp -r "$OVERLAY_DIR"/. "$SYS/"
+$SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
+$SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
+# quirk 目录里的脚本必须可执行（ROCKNIX 的约定）；目录名 = 设备树 model，这里核对一遍
+QUIRK_DIR="$SYS/usr/lib/autostart/quirks/devices"
+DT_MODEL=$(fdtget "$DTB" / model)
+[ -d "$QUIRK_DIR/$DT_MODEL" ] || die "overlay 里的 quirk 目录名和设备树 model 不一致：'$DT_MODEL'"
+$SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
+log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
+
+# 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
+for unit in v168-wmt v168-wifi v168-growfs; do
+  [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
+  $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
+  $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
+done
+
+# ---------------------------------------------------------------- 6. 默认设置 / 停用危险功能
+SETTINGS="$SYS/usr/config/system/configs/system.cfg"
+set_default() { # 把默认设置里的某个键改成 V168 的值；键必须原本存在，上游改了名字要在这里报出来
+  local key=$1 value=$2
+  $SUDO grep -q "^${key}=" "$SETTINGS" || die "默认设置里找不到 $key（上游变了？）"
+  $SUDO sed -i "s|^${key}=.*|${key}=${value}|" "$SETTINGS"
+  echo "  ${key}=${value}"
+}
+log "默认设置（usr/config/system/configs/system.cfg）："
+set_default system.hostname V168
+set_default updates.enabled 0            # 在线更新会用官方 H700 的 KERNEL/SYSTEM 覆盖掉 V168 的模块和配置
+set_default wifi.enabled 1               # 本机 wlan0 可用，默认打开
+set_default system.suspend.enable 0      # 没有做休眠
+set_default system.shutdown_delay 0      # 空闲自动关机 / 休眠先关掉，避免第一次试机时莫名断电
+set_default system.timezone Asia/Shanghai
+set_default wifi.country CN
+# H700 镜像默认 gpu.driver 是 libmali（只认 Bifrost），本机 Mali-T720 走 mesa panfrost
+if $SUDO grep -q '^gpu.driver=' "$SETTINGS"; then
+  $SUDO sed -i 's|^gpu.driver=.*|gpu.driver=panfrost|' "$SETTINGS"
+else
+  echo 'gpu.driver=panfrost' | $SUDO tee -a "$SETTINGS" >/dev/null
+fi
+echo "  gpu.driver=panfrost"
+
+# 会在手机上闯祸的命令：换成直接拒绝的桩
+for cmd in installtointernal rocknix-update updateabl; do
+  f="$SYS/usr/bin/$cmd"
+  if [ ! -f "$f" ]; then
+    log "注意：这个 ROCKNIX 版本里没有 /usr/bin/$cmd"
+  elif head -c 4 "$f" | grep -q '^#!'; then
+    log "停用 /usr/bin/$cmd"
+    $SUDO cp "$STUBS_DIR/disabled.sh" "$f"
+    $SUDO chmod 0755 "$f"
+  else
+    die "/usr/bin/$cmd 不再是脚本（二进制？），停用方式要改"
+  fi
+done
+# fs-resize 是改分区表的（给 ROCKNIX 自己的 U 盘 / TF 卡镜像用），在手机的分区表上不能跑；mask 掉
+$SUDO mkdir -p "$SYS/etc/systemd/system"
+$SUDO ln -sfn /dev/null "$SYS/etc/systemd/system/fs-resize.service"
+
+# automount 会把 blkid 认得出的 ext4/fat/ntfs 分区当「游戏盘」挂到 /storage/games：手机 eMMC 上是
+# Android 分区和本机自己的 linux 分区，一律跳过（TF 卡 mmcblk1 照常）
+AUTOMOUNT="$SYS/usr/bin/automount"
+n=$($SUDO grep -c 'ROOTDEV=$(echo ${DEV}' "$AUTOMOUNT" || true)
+[ "$n" = 1 ] || die "automount 里定位 ROOTDEV= 的那一行失败（匹配到 $n 处）"
+$SUDO sed -i '/ROOTDEV=$(echo ${DEV}/a\      if [ "${ROOTDEV}" = "mmcblk0" ]; then log $0 "V168: eMMC (Android + linux 分区)，不当游戏盘。"; continue; fi' "$AUTOMOUNT"
+
+# os-release：HW_DEVICE 保持 H700（平台 quirk 和可下载的模拟器包都按它选），只把 CPU 一行改成实话
+OSREL="$SYS/etc/os-release"
+$SUDO grep -q '^HW_DEVICE="H700"$' "$OSREL" || die "os-release 里的 HW_DEVICE 不是 H700（这个脚本只按 H700 镜像调过）"
+$SUDO grep -q '^HW_CPU="Allwinner H700"$' "$OSREL" || die "os-release 里的 HW_CPU 和预期不同"
+$SUDO sed -i 's|^HW_CPU=.*|HW_CPU="MediaTek MT6737T (V168, ROCKNIX port)"|' "$OSREL"
+
+# ---------------------------------------------------------------- 7. 重新打 squashfs
+# 参数和 ROCKNIX 自己的 scripts/image 一致：zstd、级别 19、1 MiB 块
+log "mksquashfs（zstd -$LEVEL，$(nproc) 线程）"
+$SUDO mksquashfs "$SYS" "$OUT/SYSTEM" -noappend -no-progress -comp zstd -Xcompression-level "$LEVEL" \
+  -b 1048576 -processors "$(nproc)" -no-xattrs >/dev/null
+$SUDO chown "$(id -u):$(id -g)" "$OUT/SYSTEM"
+unsquashfs -s "$OUT/SYSTEM" | sed -n '2,6p'
+
+# ---------------------------------------------------------------- 8. ext4 镜像 + Android sparse
+log "组 ext4 镜像"
+ROOT="$WORK/root"
+mkdir -p "$ROOT/rocknix_flash" "$ROOT/rocknix_storage"
+cp "$OUT/SYSTEM" "$ROOT/rocknix_flash/SYSTEM"
+[ -n "$KERNEL_IMAGE" ] && cp "$KERNEL_IMAGE" "$ROOT/rocknix_flash/KERNEL"
+cat > "$ROOT/README-v168.txt" <<EOF
+V168 的 ROCKNIX（移植版）—— 这个分区是 linux 分区（ext4，卷标 ${PART_LABEL}）。
+
+rocknix_flash/SYSTEM   ROCKNIX 用户态（只读 squashfs），开机时被挂成根
+rocknix_flash/KERNEL   V168 内核（留档；引导用的是 boot 分区里的 boot-rocknix-v168.img）
+rocknix_storage/       ROCKNIX 的 /storage：roms / bios / 存档 / 设置
+  把游戏放到 rocknix_storage/roms/<平台>/ 下（也可以插 TF 卡或 U 盘，会被自动挂到 /storage/games）
+
+注意：不要删除 rocknix_flash。刷回 Debian：fastboot flash linux <debian rootfs>.simg
+EOF
+SYSTEM_SIZE=$(stat -c%s "$OUT/SYSTEM")
+IMG_SIZE=$(( (SYSTEM_SIZE / 1048576 + 320) * 1048576 ))   # SYSTEM + 320 MiB 余量，开机后 v168-growfs 扩满分区
+log "镜像大小 $((IMG_SIZE / 1048576)) MiB（SYSTEM $((SYSTEM_SIZE / 1048576)) MiB）"
+truncate -s "$IMG_SIZE" "$OUT/rootfs.img"
+$SUDO mkfs.ext4 -q -F -L "$PART_LABEL" -m 0 -d "$ROOT" "$OUT/rootfs.img"
+$SUDO e2fsck -fn "$OUT/rootfs.img" >/dev/null
+for d in / /rocknix_flash; do
+  $SUDO debugfs -R "ls -l $d" "$OUT/rootfs.img" 2>/dev/null | tail -n +2 | sed 's/^/  /'
+done
+$SUDO chown "$(id -u):$(id -g)" "$OUT/rootfs.img"
+mv "$OUT/rootfs.img" "$OUT/v168-rocknix-rootfs.img"
+python3 "${CI_ROOT}/tools/raw2simg.py" "$OUT/v168-rocknix-rootfs.img" "$OUT/v168-rocknix-rootfs.simg"
+rm -f "$OUT/v168-rocknix-rootfs.img"
+
+# ---------------------------------------------------------------- 9. 自检
+log "自检（对着 squashfs 和 simg）"
+LIST="$WORK/system.listing"
+unsquashfs -ll "$OUT/SYSTEM" > "$LIST"
+check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
+  grep -q "kernel-overlays/base/lib/modules/$KVER/modules.dep$" "$LIST"
+check "squashfs 里没有别的内核版本的模块目录" \
+  sh -c "! grep 'lib/modules/[^/]*/modules.dep\$' '$1' | grep -v 'lib/modules/$KVER/' | grep -q ." _ "$LIST"
+check "squashfs 里有 V168 设备 quirk 目录" grep -q "quirks/devices/$DT_MODEL/" "$LIST"
+check "squashfs 里有 /etc/firmware/WMT_SOC.cfg" grep -q "/etc/firmware/WMT_SOC.cfg$" "$LIST"
+check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" \
+  sh -c "grep -q 'multi-user.target.wants/v168-wmt.service' '$1' && grep -q 'multi-user.target.wants/v168-wifi.service' '$1' && grep -q 'multi-user.target.wants/v168-growfs.service' '$1'" _ "$LIST"
+check "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" \
+  sh -c "! grep -q 'please_resize_me' '$1'" _ "$LIST"
+python3 - "$OUT/v168-rocknix-rootfs.simg" "$IMG_SIZE" <<'PY'
+import struct, sys
+simg, want = sys.argv[1], int(sys.argv[2])
+with open(simg, "rb") as f:
+    hdr = f.read(28)
+magic, major, minor, fhs, chs, blk, total_blks, total_chunks, csum = struct.unpack("<IHHHHIIII", hdr)
+assert magic == 0xED26FF3A and blk == 4096, (hex(magic), blk)
+assert total_blks * blk == want, (total_blks * blk, want)
+print("  OK   simg 头：total_blks=%d × 4096 = %d 字节，%d 个 chunk" % (total_blks, want, total_chunks))
+PY
+
+{
+  echo "# V168 ROCKNIX rootfs（移植版）"
+  echo "rocknix_release=$RRELEASE"
+  echo "rocknix_package=$(basename "$TAR_FILE")"
+  echo "rocknix_package_sha256=$(sha256sum "$TAR_FILE" | cut -d' ' -f1)"
+  echo "base_device=H700（os-release 的 HW_DEVICE 保持 H700：平台 quirk 与可下载的模拟器包按它选）"
+  echo "kernel_release=$KVER"
+  echo "modules=$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l)"
+  echo "dt_model=$DT_MODEL"
+  echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"
+  echo "kernel_cmdline=boot=FOLDER=LABEL=$PART_LABEL disk=FOLDER=LABEL=$PART_LABEL ..."
+  for f in initramfs.cpio.gz SYSTEM v168-rocknix-rootfs.simg; do
+    [ -f "$OUT/$f" ] && echo "$f size=$(stat -c%s "$OUT/$f") sha256=$(sha256sum "$OUT/$f" | cut -d' ' -f1)"
+  done
+} | tee "$OUT/rocknix-rootfs-info.txt"
+
+log "完成：$OUT"

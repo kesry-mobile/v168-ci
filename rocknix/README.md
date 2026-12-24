@@ -1,0 +1,15 @@
+# rocknix · V168 的 ROCKNIX（移植版）出包
+
+把官方 ROCKNIX 的用户态装到 V168（MT6737T 手机）上：内核用 `kesry-mobile/kernel` 的 `v168-rocknix-7.0.10` 分支，
+用户态取自官方发布包（默认 H700：与本机同为 4×A53），只替换与设备有关的部分。原理、分区布局、刷机步骤和
+已知限制见 [`docs/13-rocknix.md`](../docs/13-rocknix.md)；工作流是 [`.github/workflows/rocknix.yml`](../.github/workflows/rocknix.yml)。
+
+| 文件 | 作用 |
+| --- | --- |
+| `build-rootfs.sh` | 主脚本：解官方包 → 抽 initramfs → 改 SYSTEM（换模块、加固件 / wmtctl / 设备配置、改默认设置、停用危险功能）→ 重打 squashfs → 装 ext4 → 转 Android sparse → 自检 |
+| `extract_initramfs.py` | 从官方 KERNEL（内嵌 gzip 的 initramfs）里抽出 `initramfs.cpio.gz`，给 boot.img 的 ramdisk 段用 |
+| `check_kernel_config.py` | 内核编完后核对 `.config`：ROCKNIX 的 initramfs / 用户态要的选项必须内置，设备驱动必须存在，模块不能压缩 |
+| `overlay/` | 原样叠到 SYSTEM 根上的文件：V168 设备 quirk、WMT / WLAN / 扩容的 systemd 服务和脚本、sway 触摸映射 |
+| `stubs/disabled.sh` | 替换掉会在手机上闯祸的命令（`installtointernal`、`rocknix-update`、`updateabl`） |
+
+这些脚本只在 CI 里跑（需要 root、`squashfs-tools`、`e2fsprogs`），本地不做构建。

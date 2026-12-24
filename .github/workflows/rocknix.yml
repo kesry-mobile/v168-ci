@@ -1,0 +1,504 @@
+# V168 的 ROCKNIX（移植版）出包工作流：v168-rocknix-7.0.10 内核 + 官方 ROCKNIX 用户态 →
+#   * v168-rocknix-rootfs.simg   刷到 linux 分区（ROCKNIX 的 SYSTEM + 本机内核模块 / 固件 / 设备配置）
+#   * boot-rocknix-v168.img      刷到 boot 分区（zimage64 shim + V168 内核 + ROCKNIX 的 initramfs + DTB）
+#
+# 和 build.yml（Debian 线）相互独立：内核分支不同（v168-rocknix-7.0.10，defconfig 多了 ROCKNIX 需要的选项），
+# ccache 单独一份，不互相恢复。原理、布局和已知限制见 docs/13-rocknix.md。
+#
+# 出包路线：
+#   * 官方 ROCKNIX 发布包（默认 H700：和本机同样是 4xA53，用户态原样可用）→ 解出 KERNEL / SYSTEM；
+#   * KERNEL 里内嵌的 initramfs（gzip）抽出来，作为 boot.img 的 ramdisk 段 —— 原厂 LK 不把 ramdisk 地址
+#     告诉内核，所以由 zimage64 shim 写进 DTB 的 /chosen/linux,initrd-start,end（和 rescue 镜像一样）；
+#   * SYSTEM 解开 → 换成 V168 内核的模块、加 WMT 固件 / wmtctl / 设备 quirk → 重新打 squashfs →
+#     连同 rocknix_storage/ 一起装进 ext4（卷标 rocknix）→ Android sparse（原厂 LK 只认这种）。
+#
+# 输入（workflow_dispatch）：
+#   kernel_branch   内核仓分支（默认 v168-rocknix-7.0.10）
+#   defconfig       内核配置（默认 v168_defconfig）
+#   use_proxy       克隆内核仓是否走 gh-proxy
+#   rocknix_tag     官方发布包所在的 release tag
+#   rocknix_file    发布包文件名（必须是 initramfs 以 gzip 内嵌的 aarch64 设备包：H700 / RK3399 / SDM845 …）
+#   upload_release  同时传 Release（tag = rocknix-<内核 sha7>）
+
+name: rocknix
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: '内核仓分支'
+        required: false
+        default: 'v168-rocknix-7.0.10'
+      defconfig:
+        description: 'arm64 defconfig 名'
+        required: false
+        default: 'v168_defconfig'
+      use_proxy:
+        description: '经 gh-proxy 克隆内核仓'
+        type: boolean
+        default: true
+      rocknix_tag:
+        description: '官方 ROCKNIX 发布包的 release tag'
+        required: false
+        default: '20261202'
+      rocknix_file:
+        description: '官方 ROCKNIX 发布包文件名（.tar）'
+        required: false
+        default: 'ROCKNIX-H700.aarch64-20261201.tar'
+      upload_release:
+        description: '同时上传 Release（tag = rocknix-<sha7>）'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/rocknix.yml'
+      - 'rocknix/**'
+      - 'zimage64/**'
+      - 'wmt/**'
+      - 'tools/bootimg.py'
+      - 'tools/raw2simg.py'
+      - 'artifacts/boot/header.json'
+      - 'artifacts/wmt/firmware/**'
+
+env:
+  KERNEL_REPO: kesry-mobile/kernel
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-rocknix-7.0.10' }}
+  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_defconfig' }}
+  # zimage64 shim 的链接入口（zimage64/link.x：.text 按 0x10000 对齐落在 0x40200000）
+  KERNEL_ADDR: '0x40200000'
+  RAMDISK_ADDR: '0x44000000'
+  TAGS_ADDR: '0x4e000000'
+  # boot.img 头的 cmdline：只用来哄 LK（bootopt 第三段 32N2 → LK 按 32 位跳 shim）
+  BOOTOPT: '64S3,32N2,32N2'
+  # linux 分区上 ext4 的卷标；initramfs 按 boot=FOLDER=LABEL=… disk=FOLDER=LABEL=… 找它
+  PART_LABEL: rocknix
+  ROCKNIX_TAG: ${{ inputs.rocknix_tag || '20261202' }}
+  ROCKNIX_FILE: ${{ inputs.rocknix_file || 'ROCKNIX-H700.aarch64-20261201.tar' }}
+
+concurrency:
+  group: rocknix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    name: 内核（v168-rocknix，ROCKNIX 选项自检）+ wmtctl + mkzimage64
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    outputs:
+      short: ${{ steps.kernel.outputs.short }}
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross ccache \
+            bison flex bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
+            gcc zlib1g-dev curl
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: 克隆内核源码
+        id: kernel
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          BRANCH="$KERNEL_BRANCH"
+          DIRECT="https://github.com/${KERNEL_REPO}.git"
+          PROXY="https://gh-proxy.com/https://github.com/${KERNEL_REPO}.git"
+          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" kernel; }
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            echo "经 gh-proxy 克隆分支 $BRANCH：$PROXY"
+            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf kernel; clone "$DIRECT"; }
+          else
+            echo "直连克隆分支 $BRANCH：$DIRECT"
+            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf kernel; clone "$PROXY"; }
+          fi
+          SHA=$(git -C kernel rev-parse HEAD)
+          echo "内核提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          CFG_DIR="kernel/arch/arm64/configs"
+          if [ -f "$CFG_DIR/$KERNEL_DEFCONFIG" ]; then CFG="$KERNEL_DEFCONFIG"; else CFG=defconfig; fi
+          CFG_SHA=$(sha256sum "$CFG_DIR/$CFG" | cut -d' ' -f1)
+          echo "defconfig=$CFG" >> "$GITHUB_OUTPUT"
+          echo "defconfig_sha=$CFG_SHA" >> "$GITHUB_OUTPUT"
+          echo "使用 defconfig：$CFG（sha256 $CFG_SHA）"
+
+      - name: 准备 ccache 环境
+        run: |
+          set -euo pipefail
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,file_stat_matches"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_HARDLINK=true"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
+
+      - name: 恢复 ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          # 这条内核线自己的缓存：不回退到别的分支（v168-7.0.10 / v168-7.3.9）的前缀
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
+
+      - name: 构建内核（Image + dtbs + modules）
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          MAKE_ARGS=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache aarch64-linux-gnu-gcc")
+          mkdir -p out
+          cd kernel
+          {
+            make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
+            # defconfig 展开成完整的 .config 之后马上核对：ROCKNIX 的 initramfs / 用户态要的选项一个都不能少
+            python3 "$GITHUB_WORKSPACE/rocknix/check_kernel_config.py" "$KBUILD/.config"
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
+            ccache --show-stats
+          } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
+          cp "$KBUILD/arch/arm64/boot/Image" "$GITHUB_WORKSPACE/out/Image"
+          cp "$KBUILD/.config" "$GITHUB_WORKSPACE/out/kernel.config"
+          DTS_DIR="$KBUILD/arch/arm64/boot/dts/mediatek"
+          DTB=$(ls "$DTS_DIR"/v168*.dtb "$DTS_DIR"/*/v168*.dtb 2>/dev/null | head -1 || true)
+          [ -n "$DTB" ] || { echo "::error::没找到 v168*.dtb"; exit 1; }
+          cp "$DTB" "$GITHUB_WORKSPACE/out/v168.dtb"
+          # 模块：ROCKNIX 的 kmod / busybox insmod 只保证认未压缩的 .ko，所以这条线不压缩（defconfig 已关 MODULE_COMPRESS）
+          make O="$KBUILD" "${MAKE_ARGS[@]}" \
+            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/modtree" INSTALL_MOD_STRIP=1 \
+            modules_install >> "$GITHUB_WORKSPACE/kernel-build.log" 2>&1
+          rm -f "$GITHUB_WORKSPACE"/out/modtree/lib/modules/*/build "$GITHUB_WORKSPACE"/out/modtree/lib/modules/*/source
+          KVER=$(ls "$GITHUB_WORKSPACE/out/modtree/lib/modules")
+          echo "内核版本：$KVER，模块 $(find "$GITHUB_WORKSPACE/out/modtree/lib/modules/$KVER" -name '*.ko' | wc -l) 个"
+          tar -C "$GITHUB_WORKSPACE/out/modtree/lib/modules" -czf "$GITHUB_WORKSPACE/out/modules.tgz" "$KVER"
+          {
+            echo "kernel_branch=${KERNEL_BRANCH}"
+            echo "kernel_commit=${{ steps.kernel.outputs.sha }}"
+            echo "defconfig=${{ steps.kernel.outputs.defconfig }}"
+            echo "kernel_release=$KVER"
+            echo "modules=$(find "$GITHUB_WORKSPACE/out/modtree/lib/modules/$KVER" -name '*.ko' | wc -l)"
+            echo "image_size=$(stat -c%s "$GITHUB_WORKSPACE/out/Image")"
+            echo "dtb=$(basename "$DTB")"
+            echo "dtb_model=$(fdtget "$GITHUB_WORKSPACE/out/v168.dtb" / model)"
+          } | tee "$GITHUB_WORKSPACE/out/kernel-info.txt"
+          stat -c "%n %s bytes" "$GITHUB_WORKSPACE/out/Image"
+
+      - name: 安装 Go（构建 WMT 用户态 wmtctl）
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+
+      - name: 构建 WMT 用户态 wmtctl（Go，arm64 静态）
+        run: |
+          set -euo pipefail
+          go version
+          cd wmt
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/out/wmtctl" .
+          ls -l "$GITHUB_WORKSPACE/out/wmtctl"
+
+      - name: 构建 zimage64 shim 载荷打包工具 mkzimage64
+        run: |
+          set -euo pipefail
+          make -C zimage64 CC=aarch64-linux-gnu-gcc \
+            READELF=aarch64-linux-gnu-readelf OBJCOPY=aarch64-linux-gnu-objcopy
+          cp zimage64/mkzimage64 out/mkzimage64
+          ls -l out/mkzimage64
+
+      - name: 上传 artifact v168-rocknix-kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rocknix-kernel
+          path: |
+            out/Image
+            out/v168.dtb
+            out/modules.tgz
+            out/wmtctl
+            out/mkzimage64
+            out/kernel.config
+            out/kernel-info.txt
+            kernel-build.log
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 保存 ccache
+        if: always() && steps.kernel.outputs.sha != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+
+  rocknix:
+    name: ROCKNIX rootfs（官方 SYSTEM + V168 模块 / 固件 / 配置）+ boot.img
+    needs: kernel
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装依赖
+        run: |
+          set -euo pipefail
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            squashfs-tools e2fsprogs device-tree-compiler python3
+
+      - name: 下载内核 job 的产物
+        uses: actions/download-artifact@v4
+        with:
+          name: v168-rocknix-kernel
+          path: kin
+
+      - name: 下载官方 ROCKNIX 发布包并校验
+        run: |
+          set -euo pipefail
+          mkdir -p dl
+          URL="https://github.com/ROCKNIX/distribution/releases/download/${ROCKNIX_TAG}/${ROCKNIX_FILE}"
+          echo "$URL"
+          curl -fL --retry 8 --retry-delay 5 --retry-all-errors -C - -o "dl/${ROCKNIX_FILE}" "$URL"
+          curl -fL --retry 8 --retry-delay 5 --retry-all-errors -o "dl/${ROCKNIX_FILE}.sha256" "${URL}.sha256"
+          cat "dl/${ROCKNIX_FILE}.sha256"
+          ( cd dl && sha256sum -c "${ROCKNIX_FILE}.sha256" )
+          tar tf "dl/${ROCKNIX_FILE}" | grep -E '/target/(KERNEL|SYSTEM)$'
+
+      - name: 组 ROCKNIX rootfs（抽 initramfs、改 SYSTEM、打 squashfs、装 ext4、转 sparse）
+        run: |
+          set -euo pipefail
+          cat kin/kernel-info.txt
+          mkdir -p out/modtree/lib/modules out/rootfs
+          tar -C out/modtree/lib/modules -xzf kin/modules.tgz
+          bash rocknix/build-rootfs.sh \
+            --tar "dl/${ROCKNIX_FILE}" \
+            --modules out/modtree/lib/modules \
+            --wmtctl kin/wmtctl \
+            --firmware artifacts/wmt/firmware \
+            --dtb kin/v168.dtb \
+            --kernel-image kin/Image \
+            --out out/rootfs \
+            --work "$RUNNER_TEMP" 2>&1 | tee rocknix-rootfs.log
+          ls -l out/rootfs
+
+      - name: 打包 boot-rocknix-v168.img（shim + 内核 + ROCKNIX initramfs + DTB）
+        run: |
+          set -euo pipefail
+          mkdir -p out/bootdir
+          cp kin/v168.dtb out/v168-rocknix.dtb
+          # ROCKNIX 的 init：boot= 是放 SYSTEM 的那个「盘」，disk= 是 /storage。FOLDER=<分区> 表示把分区挂上后
+          # 用它里面的 rocknix_flash / rocknix_storage 子目录（本机两者都在 linux 分区上）。
+          BASE_CMD="$(fdtget out/v168-rocknix.dtb /chosen zimage64,cmdline-override)"
+          case "$BASE_CMD" in *root=*|*boot=*|*disk=*) echo "::error::DTS 的 cmdline 里已经有 root=/boot=/disk=：$BASE_CMD"; exit 1 ;; esac
+          ROCKNIX_CMD="boot=FOLDER=LABEL=${PART_LABEL} disk=FOLDER=LABEL=${PART_LABEL} console=tty0 loglevel=7 keep_bootcon printk.time=0 panic=10 consoleblank=0 fbcon=rotate:1 clk_ignore_unused pd_ignore_unused regulator_ignore_unused mtk_wdt.nowayout=1 systemd.gpt_auto=false"
+          fdtput -t s out/v168-rocknix.dtb /chosen zimage64,cmdline-override "$ROCKNIX_CMD"
+          # initramfs 地址 / 大小写进 DTB（LK 不会把 ramdisk 地址告诉内核）：
+          # fdtput -t u 的值按十进制解析，而且必须是两个 cell（高 32 位 0 + 低 32 位地址）——见 build.yml 的注释
+          RD_SIZE=$(stat -c%s out/rootfs/initramfs.cpio.gz)
+          RD_START=$(( RAMDISK_ADDR ))
+          RD_END=$(( RAMDISK_ADDR + RD_SIZE ))
+          fdtput -t u out/v168-rocknix.dtb /chosen linux,initrd-start 0 "$RD_START"
+          fdtput -t u out/v168-rocknix.dtb /chosen linux,initrd-end 0 "$RD_END"
+          echo "cmdline: $(fdtget out/v168-rocknix.dtb /chosen zimage64,cmdline-override)"
+          echo "initrd: start=$RD_START end=$RD_END size=$RD_SIZE"
+          RD_START="$RD_START" RD_END="$RD_END" python3 - <<'PY'
+          import os, struct
+          d = open("out/v168-rocknix.dtb", "rb").read()
+          magic, totalsize, off_struct, off_strings = struct.unpack(">4I", d[:16])
+          assert magic == 0xd00dfeed, hex(magic)
+
+          def getstr(o):
+              e = d.index(b"\0", off_strings + o)
+              return d[off_strings + o:e].decode()
+
+          pos, depth, in_chosen, chosen = off_struct, 0, False, {}
+          while True:
+              tok = struct.unpack(">I", d[pos:pos + 4])[0]
+              pos += 4
+              if tok == 1:  # BEGIN_NODE
+                  e = d.index(b"\0", pos)
+                  name = d[pos:e].decode()
+                  pos = (e + 4) & ~3
+                  if depth == 1 and name == "chosen":
+                      in_chosen = True
+                  depth += 1
+              elif tok == 2:  # END_NODE
+                  depth -= 1
+                  if in_chosen and depth == 1:
+                      in_chosen = False
+              elif tok == 3:  # PROP
+                  plen, noff = struct.unpack(">II", d[pos:pos + 8])
+                  pos += 8
+                  pname = getstr(noff)
+                  val = d[pos:pos + plen]
+                  pos = (pos + plen + 3) & ~3
+                  if in_chosen and depth == 2:
+                      chosen[pname] = val
+              elif tok == 4:  # NOP
+                  pass
+              elif tok == 9:  # END
+                  break
+              else:
+                  raise SystemExit("unknown fdt token %d" % tok)
+
+          def cells(name):
+              v = chosen.get(name)
+              assert v is not None and len(v) % 4 == 0, name
+              return [int.from_bytes(v[i:i + 4], "big") for i in range(0, len(v), 4)]
+
+          st, en = cells("linux,initrd-start"), cells("linux,initrd-end")
+          assert st == [0, int(os.environ["RD_START"])] and en == [0, int(os.environ["RD_END"])], (st, en)
+          cmd = chosen.get("zimage64,cmdline-override", b"").decode().strip("\0")
+          assert "boot=FOLDER=LABEL=rocknix" in cmd and "disk=FOLDER=LABEL=rocknix" in cmd, cmd
+          print("DTB /chosen 校验通过：initrd 两个 cell 正确，cmdline 带 boot=/disk=")
+          PY
+
+          # shim 载荷 = shim + zlib(Image) + 追加 DTB（dtb_off 回填在头 0x2c）
+          kin/mkzimage64 kin/Image out/kernel.shim out/v168-rocknix.dtb
+          python3 - <<'PY'
+          import struct
+          d = open("out/kernel.shim", "rb").read()
+          h = struct.unpack_from("<10Q", d, 0)
+          dtb_off = h[5] >> 32
+          print("shim 头: dtb_off=%#x compressed=%#x uncompressed=%#x" % (dtb_off, h[8], h[9]))
+          assert h[7] == 0x644d5241, "magic 不是 ARMd"
+          assert dtb_off != 0 and h[8] and h[9], "shim 载荷不完整"
+          assert d[dtb_off:dtb_off + 4] == b"\xd0\x0d\xfe\xed", "dtb_off 处不是 dtb"
+          PY
+
+          cp artifacts/boot/header.json out/bootdir/header.json
+          python3 - <<'PY'
+          import json
+          p = "out/bootdir/header.json"
+          h = json.load(open(p))
+          h["cmdline"] = "bootopt=64S3,32N2,32N2"
+          json.dump(h, open(p, "w"), indent=2)
+          PY
+          cp out/kernel.shim out/bootdir/kernel.zImage
+          cp out/rootfs/initramfs.cpio.gz out/bootdir/ramdisk.bin
+          python3 tools/bootimg.py pack out/bootdir out/boot-rocknix-v168.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          python3 tools/bootimg.py info out/boot-rocknix-v168.img | head -20
+          python3 - <<'PY'
+          import json, subprocess, sys
+          info = json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", "out/boot-rocknix-v168.img"]))
+          h = info["header"]
+          assert h["kernel_addr"] == "0x40200000" and h["ramdisk_addr"] == "0x44000000", h
+          assert h["tags_addr"] == "0x4e000000" and h["page_size"] == 2048, h
+          assert int(h["ramdisk_size"]) > 0, "boot.img 里没有 ramdisk（initramfs 没打进去）"
+          print("boot 头部校验通过：kernel_addr 0x40200000，ramdisk", h["ramdisk_size"], "字节")
+          PY
+          SIZE=$(stat -c%s out/boot-rocknix-v168.img)
+          echo "boot-rocknix-v168.img = $SIZE 字节（boot 分区上限 16777216）"
+          if [ "$SIZE" -gt 16777216 ]; then echo "::error::boot.img 超过 16 MiB"; exit 1; fi
+
+      - name: 生成 SHA256SUMS 与说明
+        run: |
+          set -euo pipefail
+          cp out/rootfs/initramfs.cpio.gz out/initramfs.cpio.gz
+          cp out/rootfs/rocknix-rootfs-info.txt out/rocknix-rootfs-info.txt
+          mv out/rootfs/v168-rocknix-rootfs.simg out/v168-rocknix-rootfs.simg
+          {
+            echo "# V168 ROCKNIX（移植版）build info"
+            echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "ci_run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "v168_ci_commit=${GITHUB_SHA}"
+            cat kin/kernel-info.txt
+            echo "rocknix_tag=${ROCKNIX_TAG}"
+            echo "rocknix_file=${ROCKNIX_FILE}"
+            echo
+            echo "# 刷机"
+            echo "fastboot flash linux v168-rocknix-rootfs.simg    # linux 分区：ROCKNIX SYSTEM + /storage（会盖掉原来的 Debian）"
+            echo "fastboot flash boot boot-rocknix-v168.img        # boot 分区（或 fastboot boot 只试一次）"
+            echo "# boot.img 参数"
+            echo "bootimg_kernel_addr=${KERNEL_ADDR}"
+            echo "bootimg_ramdisk_addr=${RAMDISK_ADDR}"
+            echo "bootimg_tags_addr=${TAGS_ADDR}"
+            echo "bootimg_page_size=2048"
+            echo "bootimg_cmdline=bootopt=${BOOTOPT}"
+            echo "kernel_cmdline=$(fdtget out/v168-rocknix.dtb /chosen zimage64,cmdline-override)"
+            echo
+            echo "# 产物"
+            for f in boot-rocknix-v168.img kernel.shim v168-rocknix.dtb initramfs.cpio.gz v168-rocknix-rootfs.simg; do
+              p="out/$f"; [ -f "$p" ] || p="out/rootfs/$f"
+              [ -f "$p" ] && echo "$f size=$(stat -c%s "$p") sha256=$(sha256sum "$p" | cut -d' ' -f1)"
+            done
+          } | tee out/rocknix-info.txt
+          ( cd out && : > SHA256SUMS
+            for f in boot-rocknix-v168.img kernel.shim v168-rocknix.dtb initramfs.cpio.gz \
+                     v168-rocknix-rootfs.simg rocknix-info.txt rocknix-rootfs-info.txt; do
+              p="$f"; [ -f "$p" ] || p="rootfs/$f"
+              [ -f "$p" ] && sha256sum "$p" | sed "s#  rootfs/#  #" >> SHA256SUMS
+            done
+            cat SHA256SUMS )
+
+      - name: 上传 artifact v168-rocknix
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rocknix
+          path: |
+            out/boot-rocknix-v168.img
+            out/v168-rocknix-rootfs.simg
+            out/kernel.shim
+            out/v168-rocknix.dtb
+            out/initramfs.cpio.gz
+            out/rocknix-info.txt
+            out/rocknix-rootfs-info.txt
+            out/SHA256SUMS
+            rocknix-rootfs.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: rocknix-${{ needs.kernel.outputs.short }}
+          name: rocknix ${{ needs.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            V168 的 ROCKNIX（移植版）：内核 `${{ env.KERNEL_BRANCH }}@${{ needs.kernel.outputs.short }}`，
+            用户态来自官方 ROCKNIX `${{ env.ROCKNIX_FILE }}`（H700）。
+            刷法：`fastboot flash linux v168-rocknix-rootfs.simg`，再 `fastboot flash boot boot-rocknix-v168.img`。
+          files: |
+            out/boot-rocknix-v168.img
+            out/v168-rocknix-rootfs.simg
+            out/rocknix-info.txt
+            out/SHA256SUMS
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 ROCKNIX"
+            echo "- 内核：\`${KERNEL_BRANCH}@${{ needs.kernel.outputs.short }}\`；ROCKNIX：\`${ROCKNIX_FILE}\`"
+            echo '```'
+            [ -f out/rocknix-info.txt ] && cat out/rocknix-info.txt || echo "（没有 rocknix-info.txt）"
+            [ -f out/rootfs/rocknix-rootfs-info.txt ] && cat out/rootfs/rocknix-rootfs-info.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,12 @@
+#!/bin/sh
+# 111-sway-init 每次开机都用 /usr/share/sway/config.kiosk 重写 /storage/.config/sway/config，
+# 所以 V168 的追加项要放在它之后跑：autostart 的「自定义启动脚本」正好在所有 common 脚本之后、
+# sway 启动之前执行。这个文件第一次开机由 userconfig-setup 从 /usr/config 拷到 /storage/.config/autostart/。
+#
+# 触摸屏（Goodix GT917s）按面板的原生方向（竖屏）上报坐标；把它映射到 DSI 输出上，
+# 手势才会跟着合成器的 90° 旋转走。
+CONFIG=/storage/.config/sway/config
+
+if [ -f "${CONFIG}" ] && ! grep -q '^input type:touch map_to_output DSI-1$' "${CONFIG}"; then
+  echo 'input type:touch map_to_output DSI-1' >> "${CONFIG}"
+fi

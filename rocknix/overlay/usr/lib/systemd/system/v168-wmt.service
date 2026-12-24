@@ -1,0 +1,17 @@
+# V168: WMT/WiFi 用户态（wmtctl = loader + launcher，常驻）
+# 本机 Wi-Fi/BT/GPS 是 MT6735 CONNSYS（SoC 内建），要先用这套用户态把固件加载起来，wlan_gen2 的
+# platform 驱动才会去 probe。和 Debian 版 rootfs/debian13/overlay 里的同名服务一致，路径改成 /usr/sbin。
+[Unit]
+Description=V168 WMT/WiFi userspace (wmtctl loader + launcher)
+After=systemd-modules-load.service
+# 不要加 ConditionPathExists=/dev/wmtdetect：这个节点是 mtk_wmt_detect 模块加载后才出现的，
+# unit 启动时还不存在，整个服务会被跳过。
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-wmt-up.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

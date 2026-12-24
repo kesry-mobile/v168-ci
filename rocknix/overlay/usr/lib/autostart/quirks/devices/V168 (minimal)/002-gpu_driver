@@ -1,0 +1,9 @@
+#!/bin/sh
+# V168 的 GPU 是 Mali-T720（Midgard），只能走 mesa 的 panfrost；H700 镜像带的 libmali 是 ARM 的闭源库，
+# 只认 Bifrost（G31/G52），在本机上不能用。ROCKNIX 的 gpudriver 工具在没设置时默认选 libmali，
+# 这里在第一次开机就把默认值定成 panfrost。
+. /etc/profile.d/001-functions
+
+if [ "$(get_setting gpu.driver)" != "panfrost" ]; then
+  set_setting gpu.driver panfrost
+fi

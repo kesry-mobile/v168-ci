@@ -1,0 +1,13 @@
+#!/bin/sh
+# V168 的移植里没有做休眠（PMIC / 显示的 suspend 路径没有验证过），ROCKNIX 默认按电源键就 suspend，
+# 会把机器挂死。第一次开机把平台 quirk 设的 mem 改成 off（logind 的 AllowSuspend=no）。
+# 之后用户在界面里改过 suspendmode 就不再动它。
+. /etc/profile.d/001-functions
+
+MIGRATED="/storage/.config/.v168_sleep_migrated"
+
+if [ ! -e "${MIGRATED}" ]; then
+  mkdir -p /storage/.config/sleep.conf.d
+  /usr/bin/suspendmode off
+  touch "${MIGRATED}"
+fi
