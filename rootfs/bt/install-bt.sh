@@ -27,7 +27,10 @@ fi
 if [ -s install_panel.sh ]; then
   head -3 install_panel.sh
   log "执行安装脚本（自动回答 y；chroot 里没有 systemd，systemctl start 失败属正常）"
-  yes | bash install_panel.sh ed8484bec 2>&1 | tail -120
+  # 宝塔脚本里 System_Check 用 `ps -ef | grep nginx/php-fpm/mysqld` 判断「已有 Web/mysql 环境」——
+  # chroot 里 /proc 挂的是 runner 宿主机的 → 会匹配到宿主机进程 → 要求输入 yes 强制安装（read 的是整行 "yes"）。
+  # 所以喂 `yes yes`（不是 `yes`）；不想要这个检查也可以 INSTALL_FORCE=1 但脚本会重置它。
+  yes yes | bash install_panel.sh ed8484bec 2>&1 | tail -160
   log "安装脚本退出码：${PIPESTATUS[1]:-?}"
 else
   log "错误：install_panel.sh 为空"
