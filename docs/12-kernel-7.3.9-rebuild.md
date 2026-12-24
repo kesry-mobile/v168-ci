@@ -93,6 +93,10 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
    `rescue-boot-v168-7.3.9.img` 14,196,736 B（sha256 `c24d8b86e3ee…`，boot 分区上限 16 MiB）、
    `boot-linux-v168-7.3.9.img` 8,081,408 B（sha256 `1c360c901c7b…`）；boot 头部校验与原机黄金回环都通过。
    ccache 是 7.3.9 单独的新缓存（`cache-hit=false`，首轮冷编译约 17 分钟）。
+- 推到 `v168-7.3.9` 之后在该分支上再跑了一次带 rootfs 的完整运行（run `51500638743`，两个 job 都绿）：
+  `v168-rootfs-7.3.9` 里 `v168-debian13-rootfs.simg` 591,569,632 B（sha256 `c41df0955897…`）、
+  `v168-debian13-rootfs.img.gz` 252,963,369 B（sha256 `9dadacb8b3a6…`），模块 295 个装在 `/lib/modules/7.3.9+/`，
+  WMT 固件 15 个文件、WIFI NVRAM、USTC apt 源与 7.0.10 线一致。
 - **未上真机。** 验证顺序：`fastboot boot rescue-boot-v168-7.3.9.img`（带 initramfs，不挂分区）看能否进
   initramfs 的串口 shell；再 `fastboot boot boot-linux-v168-7.3.9.img` 引导 eMMC 上现有的 Debian 13
   （里面的模块是 7.0.10 的，Wi-Fi / 蓝牙等需要模块的功能要刷 `v168-rootfs-7.3.9` 里的 rootfs 才能用）。
