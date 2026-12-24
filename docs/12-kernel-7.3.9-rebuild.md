@@ -1,9 +1,9 @@
 # 12 · 内核换代：按 v168-7.0.10 的差异重建 v168-7.3.9
 
 - 日期：2026-12-24
-- 分支：kernel `v168-7.3.9` = `034604896`（重建后含 `scoped_with_init_fs()` 固件读取修复；旧分支头 `404cd0715` 备份在 `backup/v168-7.3.9-20261224`）
+- 分支：kernel `v168-7.3.9` = `955ee4720`（重建 + `scoped_with_init_fs()` 固件读取修复 + `u_serial` 慢关机修复；旧分支头 `404cd0715` 备份在 `backup/v168-7.3.9-20261224`）
 - 配套：v168-ci `.github/workflows/build-7.3.9.yml`（artifact 名字带 `-7.3.9`）
-- 状态：**CI 编译通过、出包成功**（run `51496322192`）；**还没有上过真机**（见第 6 节）
+- 状态：**已上真机**：能启动 Debian 13（USB 网络正常），**Wi-Fi 实机正常**；`reboot` 慢关机（~110 秒）根因已定位并在内核修复（见第 6 节），重启耗时待新包复测
 
 ## 1. 结论
 
@@ -81,25 +81,47 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
   只回退到同一标签的前缀；`build.yml` 也去掉了通配前缀回退。两条内核线的缓存互不恢复、互不混用。
 - artifact：`v168-build-7.3.9`、`v168-modules-7.3.9`、（可选）`v168-rootfs-7.3.9`；
   镜像文件名 `rescue-boot-v168-7.3.9.img`、`boot-linux-v168-7.3.9.img`。
-- 内核用 `make -k` 编译：换版本后的第一轮把编译错误一次报全。
+- 内核用普通 `make` 编译，与 `build.yml` 相同（首轮排错期的 `make -k` 已去掉）。
 - initramfs 里的模块目录是 `/lib/modules/7.3.9/`（`initfs/build-prod.sh --kver`；`init` 按 `/lib/modules/*/` 找模块，不再写死版本号）。
 - Debian 13 rootfs 一起出：`rootfs` job 依赖 `build`，artifact `v168-rootfs-7.3.9`（模块是 7.3.9 的，基础 chroot 缓存与 7.0.10 线共用——那份缓存与内核无关）。
 
 两个工作流的步骤内容是重复的，改出包逻辑时两边一起改；7.3.9 实机跑通、7.0.10 退役后合成一份。
 
-## 6. 现状与下一步
+## 6. 实机验证记录与下一步
 
-- CI（run `51496322192`，内核 `ac2445e88`，`v168_defconfig`）：`Image` 19,216,392 B（7.0.10 是 18,212,872 B）、
-   `v168.dtb` 28,803 B、模块 295 个（7.0.10 是 297）、initramfs 13 个 `.ko` 在 `/lib/modules/7.3.9/`；
-   `rescue-boot-v168-7.3.9.img` 14,196,736 B（sha256 `c24d8b86e3ee…`，boot 分区上限 16 MiB）、
-   `boot-linux-v168-7.3.9.img` 8,081,408 B（sha256 `1c360c901c7b…`）；boot 头部校验与原机黄金回环都通过。
-   ccache 是 7.3.9 单独的新缓存（`cache-hit=false`，首轮冷编译约 17 分钟）。
-- 推到 `v168-7.3.9` 之后在该分支上再跑了一次带 rootfs 的完整运行（run `51500638743`，两个 job 都绿）：
-  `v168-rootfs-7.3.9` 里 `v168-debian13-rootfs.simg` 591,569,632 B（sha256 `c41df0955897…`）、
-  `v168-debian13-rootfs.img.gz` 252,963,369 B（sha256 `9dadacb8b3a6…`），模块 295 个装在 `/lib/modules/7.3.9+/`，
-  WMT 固件 15 个文件、WIFI NVRAM、USTC apt 源与 7.0.10 线一致。
-- **未上真机。** 验证顺序：`fastboot boot rescue-boot-v168-7.3.9.img`（带 initramfs，不挂分区）看能否进
-  initramfs 的串口 shell；再 `fastboot boot boot-linux-v168-7.3.9.img` 引导 eMMC 上现有的 Debian 13
-  （里面的模块是 7.0.10 的，Wi-Fi / 蓝牙等需要模块的功能要刷 `v168-rootfs-7.3.9` 里的 rootfs 才能用）。
-- 换内核后第一次启动要和 7.3.9 之前的开机日志逐项比对（CPU 数、内存、eMMC、面板 / fbcon、USB 串口与网络），
-  有差异按第 4 节的接口清单先查。
+### 6.1 首次上机与 Wi-Fi 修复（已实机验证通过）
+
+- 首轮出包（run `51496322192`，内核 `ac2445e88`）：`Image` 19,216,392 B、模块 295 个、`rescue-boot-v168-7.3.9.img` 14,196,736 B、`boot-linux-v168-7.3.9.img` 8,081,408 B，boot 头部校验与原机黄金回环通过。
+- 7.3.9 第一次实机启动（run `51500638743` 包）：能进 Debian 13、USB 网络（`usb0` 10.42.2.2）可用，但 **Wi-Fi 上电失败**（`wmtctl wifi on` 写 `/dev/wmtWifi` 报 EIO）。日志：内核里 `/etc/firmware/WMT_SOC.cfg` 与 patch 文件 `filp_open` 返回 `-2`（`-ENOENT`），用户态 `wmtctl` 却读得到。
+- 根因（设备侧核实）：`readlink /proc/<mtk_wmtd>/root` 显示 `/`，但 `ls /proc/<mtk_wmtd>/root/etc/firmware` 不存在——7.3.x 上游 `chroot_fs_refs()` 跳过 `PF_KTHREAD`，kthreadd 系内核线程的 `fs->root` 停在换根后被卸载的旧 rootfs（`d_path` 也显示 `/`）。
+- 修复（kernel `20c644526` + `034604896` 修 include 笔误）：WMT 与 Wi-Fi 驱动里所有 `filp_open` 改用上游 `scoped_with_init_fs()` 包路径解析。
+- **实机结果（run `51583480201` 包，内核 `034604896`）**：重刷后 7.3.9 正常启动到 Debian 13，`wlan0` 出现（`192.168.1.16`、NM 自动连接），**Wi-Fi 正常可用**；模块来自 `v168-rootfs-7.3.9`（`/lib/modules/7.3.9+/`，295 个）。`rescue-boot-v168-7.3.9.img` sha256 `9949e688…`、`boot-linux-v168-7.3.9.img` sha256 `a91a59a5…`。
+- **未定性偶发项（保留观察）**：有一次启动出现屏幕 fbcon 字呈竖条花字、PC 上完全不枚举 USB 设备（无 RNDIS、无 ACM）；重刷一次即恢复（用户判断为偶发）。**未复现定位，不记为已修**；若再出现，用 pstore（`ramoops` 已确认注册成功）或另一颗系统挂载 rootfs 取日志。
+
+### 6.2 reboot 很久才进充电界面 / 关机慢（已定位并在内核修复，待新包复测）
+
+**现象**：`reboot` 后要过很久才到充电界面。进充电界面本身是预期的——`fastboot boot` 只进内存、不写 boot 分区，boot 分区里仍是原厂 Android（已核对 `/dev/mmcblk1p7` sha256 与原机 `android/boot.img` 完全一致）。
+
+**取证（持久 journal，纯只读取证，未写分区）**：
+
+- 关机流程本身正常走完（14:06:20 `Reached target reboot.target` → `Shutting down.`），无 D 状态卡死进程。
+- 但耗时约 **108 秒**（14:04:32 开始关机 → 14:06:20 `Shutting down`），且 **PID 1（`systemd`）每打一条状态都间隔约 1 秒**，而同时段用户态 `systemd[334]` 1 秒内能出 5 条日志。7.0.10 在 progress 第 96 条中关机约 23 秒。
+
+**根因（本机实测确认）**：
+
+1. 7.3.9 上 7.0.10 当年的三处防串口登录加固与 `GS_CLOSE_TIMEOUT=1` 全部已在，问题不在这三处。
+2. 当 PC 只开 USB 网络（`usb0` RNDIS）SSH、**没开串口软件读 `ttyACM*`** 时，主机 CDC-ACM 不下发读 URB，设备端 16 个 USB TX 请求（`QUEUE_SIZE`）一直挂在 `write_started` 上，8 KB 的 `port_write_buf` 也堆满：
+   - `gs_close()` 只看 `kfifo_len > 0` 就等 `drain_wait` 超时（1 秒），每次都必然超时——关机写几十上百条 unit 状态就是 ~90 次白等；
+   - `gs_write()` 在缓冲满时 `kfifo_in` 返回 0、`write_room` 返回 0，`n_tty_write` 便睡到 `write_wait` 上——实测写 16 KB 卡满 4 秒未返回、写 32 KB 超 60 秒未返回（`user+sys` 仅几毫秒，纯睡内核）。
+3. 7.0.10 当时把 `GS_CLOSE_TIMEOUT` 15→1 只缩短了单次 close 的等待，没有处理「TX 已挂死不流动」的情况。
+
+**修复（kernel `955ee4720`，只改 `v168-7.3.9` 的 `u_serial.c`）**：
+
+- `gs_close`：只在 `write_started < QUEUE_SIZE`（TX 还能流动）时做排空等待；挂满时直接清缓冲关闭。
+- `gs_write` / `gs_write_room`：缓冲满时丢弃最旧的未发字节腾出空间，`write_room` 保底非零，不再让 `n_tty_write` 睡死。
+
+### 6.3 下一步
+
+- 已出包：CI run `51602897968`（内核 `955ee4720`）build job 全绿，`v168-build-7.3.9` 里 `boot-linux-v168-7.3.9.img` 8,083,456 B（sha256 `9cc3ae1233a9cc0a…`）、`rescue-boot-v168-7.3.9.img` 14,200,832 B（`36be9398b3fb50df…`）。复测方法：`fastboot boot boot-linux-v168-7.3.9.img`（只进内存、不写 boot 分区），进去后只开 USB 网络 SSH（不读串口）执行 `reboot` 计时； `reboot`：确认「发 reboot → 开始真正复位进充电界面」的时间降到秒级（之前 ~110 秒）。注意 boot 分区未写 Linux 时，复位后进原厂 Android / 充电界面是正常链路行为。
+- 7.3.9 上其余外设与 7.0.10 逐项核对（蓝牙、GPS、音频、触控、充电/电池、KVM、Docker netfilter、休眠）。
+- 用户决定是否把 7.3.9 作为主线、7.0.10 线与 `build.yml` 何时退役；决定后合成一份参数化工作流。

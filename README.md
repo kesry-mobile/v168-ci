@@ -59,7 +59,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 | `build` | `v168-modules` | `out/modtree/lib/modules/**/*.ko*` + `modules.*`（247 个 `.ko.zst`，给 rootfs job 复用，不自己编内核） |
 | `rootfs` | `v168-rootfs` | `v168-debian13-rootfs.simg`（Android sparse，**线刷用**）、`v168-debian13-rootfs.img.gz`、`rootfs-info.txt`、`SHA256SUMS` |
 
-`build-7.3.9.yml`（7.3.9，2026-12-24 起）同样两个 job，artifact 名字都带 `-7.3.9`，两张镜像的文件名也带：
+`build-7.3.9.yml`（7.3.9，2026-12-24 起）同样两个 job，artifact 名字都带 `-7.3.9`，两张镜像的文件名也带。**实机状态**：7.3.9 已实机启动 Debian 13 且 Wi-Fi 正常（修复见 [12-kernel-7.3.9-rebuild.md](docs/12-kernel-7.3.9-rebuild.md)），reboot 慢关机修复在 kernel `955ee4720`：
 
 | job | artifact | 内容 |
 | --- | --- | --- |
