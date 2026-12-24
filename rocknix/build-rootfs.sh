@@ -216,11 +216,12 @@ unsquashfs -s "$OUT/SYSTEM" | sed -n '2,6p'
 
 # ---------------------------------------------------------------- 8. ext4 镜像 + Android sparse
 log "组 ext4 镜像"
+# 用 root 建目录和拷文件：mkfs.ext4 -d 会照抄源目录里的属主，用 CI 用户拷的话镜像里的文件就都归它了
 ROOT="$WORK/root"
-mkdir -p "$ROOT/rocknix_flash" "$ROOT/rocknix_storage"
-cp "$OUT/SYSTEM" "$ROOT/rocknix_flash/SYSTEM"
-[ -n "$KERNEL_IMAGE" ] && cp "$KERNEL_IMAGE" "$ROOT/rocknix_flash/KERNEL"
-cat > "$ROOT/README-v168.txt" <<EOF
+$SUDO mkdir -p "$ROOT/rocknix_flash" "$ROOT/rocknix_storage"
+$SUDO cp "$OUT/SYSTEM" "$ROOT/rocknix_flash/SYSTEM"
+[ -n "$KERNEL_IMAGE" ] && $SUDO cp "$KERNEL_IMAGE" "$ROOT/rocknix_flash/KERNEL"
+cat > "$WORK/README-v168.txt" <<EOF
 V168 的 ROCKNIX（移植版）—— 这个分区是 linux 分区（ext4，卷标 ${PART_LABEL}）。
 
 rocknix_flash/SYSTEM   ROCKNIX 用户态（只读 squashfs），开机时被挂成根
@@ -230,6 +231,7 @@ rocknix_storage/       ROCKNIX 的 /storage：roms / bios / 存档 / 设置
 
 注意：不要删除 rocknix_flash。刷回 Debian：fastboot flash linux <debian rootfs>.simg
 EOF
+$SUDO cp "$WORK/README-v168.txt" "$ROOT/README-v168.txt"
 SYSTEM_SIZE=$(stat -c%s "$OUT/SYSTEM")
 IMG_SIZE=$(( (SYSTEM_SIZE / 1048576 + 320) * 1048576 ))   # SYSTEM + 320 MiB 余量，开机后 v168-growfs 扩满分区
 log "镜像大小 $((IMG_SIZE / 1048576)) MiB（SYSTEM $((SYSTEM_SIZE / 1048576)) MiB）"

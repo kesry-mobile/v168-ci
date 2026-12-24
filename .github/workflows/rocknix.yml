@@ -223,21 +223,16 @@ jobs:
           make -C zimage64 CC=aarch64-linux-gnu-gcc \
             READELF=aarch64-linux-gnu-readelf OBJCOPY=aarch64-linux-gnu-objcopy
           cp zimage64/mkzimage64 out/mkzimage64
-          ls -l out/mkzimage64
+          # 日志也放进 out/：upload-artifact 以所有路径的公共父目录为根，根目录下的 kernel-build.log
+          会让整个 artifact 多出一层目录（下载后变成 kin/out/…）
+          mv kernel-build.log out/kernel-build.log
+          ls -l out/mkzimage64 out/kernel-build.log
 
       - name: 上传 artifact v168-rocknix-kernel
         uses: actions/upload-artifact@v4
         with:
           name: v168-rocknix-kernel
-          path: |
-            out/Image
-            out/v168.dtb
-            out/modules.tgz
-            out/wmtctl
-            out/mkzimage64
-            out/kernel.config
-            out/kernel-info.txt
-            kernel-build.log
+          path: out/*
           if-no-files-found: error
           retention-days: 14
 
