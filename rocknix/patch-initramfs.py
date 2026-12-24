@@ -4,6 +4,10 @@
 第一次实机启动时，屏幕在 initramfs 挂上 linux 分区之后变黑，之后再没有任何输出，又没有可用的调试通道，
 所以正常镜像的 initramfs 做这些改动：
 
+* 定义 OSNAME=rocknix：官方 init 在 boot=FOLDER=… / disk=FOLDER=… 模式下要把分区里的 ${OSNAME}_flash、
+  ${OSNAME}_storage 两个目录 bind 到 /flash、/storage，但 init 里没有给 OSNAME 赋值，于是去找不存在的
+  /dev/bind_tmp/_flash，重试 15 次后关机 —— 这就是前两次实机启动「挂上分区后黑屏」的原因（进度行打出来了）。
+* mount 失败时的报错写进内核日志（官方 init 把它丢掉了，屏幕上看不到原因）。
 * 进度行：init 每做完一个启动步骤（挂载 flash / 挂载 SYSTEM / 挂载 storage / …）就往 /dev/kmsg 打一行
   「v168-initramfs: <步骤> 完成」；每次 mount 调用、bind、卸载、重新挂载也各打一行（含返回值）。
   界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕上最后一行就是卡住的位置。
@@ -36,7 +40,7 @@ exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS}
 '''
 
 # 每一步里再细分：mount 调用、bind、umount、remount 都各打一行
-MARK_MOUNT_COMMON = '''    mount ${MOUNT_OPTIONS} $1 $2 >&${SILENT_OUT} 2>&1
+MARK_MOUNT_COMMON = '''    mount ${MOUNT_OPTIONS} $1 $2 >/dev/null 2>/dev/kmsg
     RC=$?
     echo "v168-initramfs: mount -o $3 $1 -> $2（返回 $RC）" >/dev/kmsg
     [ "$RC" -eq "0" ] && ERR_ENV=0 && break
@@ -55,6 +59,14 @@ MARK_MOUNT_SYSROOT = '''    mount_part "/flash/${IMAGE_SYSTEM}" "/sysroot" "ro,l
   echo "v168-initramfs: SYSTEM 已挂到 /sysroot；$(ls /sysroot | tr "\\n" " ")" >/dev/kmsg
 '''
 # USB 串口（正常镜像里也放一个；主机不连也不影响启动）
+# ROCKNIX 这份 init 用 boot=FOLDER=… / disk=FOLDER=… 时，要把分区里的 ${OSNAME}_flash / ${OSNAME}_storage
+# 两个目录 bind 到 /flash、/storage，但 init 里从头到尾没有给 OSNAME 赋值（functions 里也没有），
+# 于是它去找 /dev/bind_tmp/_flash —— 不存在 —— 重试 15 次 后关机。
+# 第一次和第二次实机启动的「黑屏」就是这轮关机（进度行把原因打出来了）。这里把它定义成和 os-release 一致。
+MARK_OSNAME = '''
+# ===== V168：官方 init 里的 OSNAME 没有定义，FOLDER 模式会去找 /dev/bind_tmp/_flash =====
+OSNAME=rocknix
+'''
 MARK_USB = '''
 # ===== V168：USB 串口（CDC ACM），主机连上后每 10 秒收到一次状态，并有一个 shell =====
 mount -t configfs none /sys/kernel/config 2>/dev/null
@@ -244,7 +256,7 @@ def main():
                 MARK_MOUNT_SYSROOT, "mount_sysroot 里的挂载")
             # USB 串口
             anchor = ". /device.init 2>/dev/null\n"
-            text = replace_once(text, anchor, anchor + MARK_USB + MARK_CACHE, "`. /device.init`")
+            text = replace_once(text, anchor, anchor + MARK_OSNAME + MARK_USB + MARK_CACHE, "`. /device.init`")
             content = text.encode()
         out.append((name, m, rmaj, rmin, content))
     if ko:
@@ -256,7 +268,7 @@ def main():
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} 完成") == 1 and "v168-initramfs: 所有步骤完成" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
-    assert "PARTNAME=cache" in init
+    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
