@@ -32,7 +32,7 @@ mount -t devpts devpts /dev/pts 2>/dev/null
 # switch_root 前会拆掉这个 gadget，USB 交回给 rootfs 自己的 adb gadget。
 # ---------------------------------------------------------------------------
 load_early_mods() {
-	for m in /lib/modules/7.0.10/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko; do
+	for m in /lib/modules/*/usb-conn-gpio.ko /lib/modules/usb-conn-gpio.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" 2>/dev/null; then
 			echo "v168-init: early module $(basename "$m") loaded" > /dev/kmsg 2>/dev/null
@@ -49,7 +49,7 @@ load_early_mods() {
 	# 2026-12-20: 触屏 goodix_ts 不在 initramfs 里加载了（它会打一行
 	# `input: Goodix Capacitive TouchScreen as …`，而 initramfs 阶段用不到触屏）。
 	for m in ncp1854_charger mt6328_battery mtk-pmic-keys mtk-kpd-mt6735; do
-		for f in /lib/modules/7.0.10/$m.ko /lib/modules/$m.ko; do
+		for f in /lib/modules/*/$m.ko /lib/modules/$m.ko; do
 			[ -f "$f" ] || continue
 			if insmod "$f" 2>/dev/null; then
 				echo "v168-init: module $m loaded" > /dev/kmsg 2>/dev/null
@@ -63,7 +63,7 @@ load_early_mods() {
 	done
 	# 面板驱动带模块参数 enable（默认 0 = 不 probe、不碰显示），必须 enable=1 才点亮
 	# （Debian 侧是 /etc/modprobe.d/v168-panel.conf 里的 options panel_v168_nt35521 enable=1）
-	for m in /lib/modules/7.0.10/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
+	for m in /lib/modules/*/panel-v168-nt35521.ko /lib/modules/panel-v168-nt35521.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" enable=1 2>/dev/null; then
 			echo "v168-init: early module $(basename "$m") loaded (enable=1)" > /dev/kmsg 2>/dev/null
@@ -112,14 +112,14 @@ teardown_usbserial() {
 	echo ">>> usb serial: gadget removed (USB handed to the rootfs)"
 }
 
-# WMT / WiFi / BT / GNSS 家族模块（CI 把内核模块全部打进 /lib/modules/7.0.10，固件在
+# WMT / WiFi / BT / GNSS 家族模块（CI 把内核模块全部打进 /lib/modules/<内核版本>/，固件在
 # /etc/firmware，wmtctl 在 /sbin/wmtctl）。依赖顺序靠多遍 insmod 兜底。
 load_wmt_mods() {
 	for pass in 1 2 3; do
-		for f in /lib/modules/7.0.10/*stp*.ko /lib/modules/7.0.10/*wmt*.ko \
-			 /lib/modules/7.0.10/*combo*.ko /lib/modules/7.0.10/*wifi*.ko \
-			 /lib/modules/7.0.10/*gnss*.ko /lib/modules/7.0.10/*conninfra*.ko \
-			 /lib/modules/7.0.10/*consys*.ko; do
+		for f in /lib/modules/*/*stp*.ko /lib/modules/*/*wmt*.ko \
+			 /lib/modules/*/*combo*.ko /lib/modules/*/*wifi*.ko \
+			 /lib/modules/*/*gnss*.ko /lib/modules/*/*conninfra*.ko \
+			 /lib/modules/*/*consys*.ko; do
 			[ -f "$f" ] || continue
 			n=$(basename "$f" .ko)
 			grep -q "^$n " /proc/modules 2>/dev/null && continue
@@ -166,7 +166,7 @@ kmsg() {
 # 用的是 CI 一起编的 v168_fastboot.ko（tools/fastboot-mode，normal=1 = 清这两位）。
 # 厂商定义见 mtk_rtc_hw.h：RTC_PDN1_KPOC (1U << 14)、RTC_PDN1_FAST_BOOT (1U << 13)。
 v168_normal_boot() {
-	for m in /lib/modules/7.0.10/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
+	for m in /lib/modules/*/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
 		[ -f "$m" ] || continue
 		if insmod "$m" normal=1 2>/dev/null; then
 			echo "v168-init: RTC_PDN1 KPOC/FAST_BOOT cleared -> next reset boots Android" > /dev/kmsg 2>/dev/null
@@ -200,7 +200,7 @@ kmsg "udc state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ') ; gadge
 cat > /bin/reboot <<'V168REBOOT'
 #!/bin/busybox sh
 echo ">>> v168 reboot: clear RTC_PDN1 KPOC/FAST_BOOT, sync, reboot -f" > /dev/kmsg 2>/dev/null
-for m in /lib/modules/7.0.10/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
+for m in /lib/modules/*/v168_fastboot.ko /lib/modules/v168_fastboot.ko; do
 	[ -f "$m" ] && insmod "$m" normal=1 2>/dev/null && break
 done
 sync
@@ -323,7 +323,7 @@ load_disp_debug() {
 	# /sys/kernel/debug/v168-disp/regs already exists when the watcher needs it
 	# in a failing boot.  Its init only ioremaps and registers debugfs - it
 	# never touches a display register.  Called from both hand-over paths.
-	for m in /newroot/lib/modules/7.0.10/v168-disp-debug.ko \
+	for m in /newroot/lib/modules/*/v168-disp-debug.ko \
 		 /newroot/lib/modules/v168-disp-debug.ko; do
 		[ -f "$m" ] || continue
 		insmod "$m" 2>/dev/null && echo ">>> v168-disp-debug: loaded from $m"
@@ -1144,7 +1144,7 @@ TRAILU
 # after graphical.target means /data/v168-trail-*.txt still has the state at
 # the moment of any hang, instead of a mystery.
 set -u
-M=/lib/modules/7.0.10/mtk-pmic-keys.ko
+M=$(ls /lib/modules/*/mtk-pmic-keys.ko /lib/modules/mtk-pmic-keys.ko 2>/dev/null | head -1)
 [ -f "$M" ] || { echo "v168-keys: $M is missing, no power key" > /dev/console; exit 0; }
 if [ -e /sys/bus/platform/devices/mt6328-keys/driver ]; then
 	echo "v168-keys: driver already bound to mt6328-keys, nothing to do" > /dev/console
@@ -1190,7 +1190,7 @@ KEYUNIT
 # v168-keys-test: reproduce the k71/k72 early-probe hang on purpose.
 set -u
 grep -q 'v168_keys_test=1' /proc/cmdline 2>/dev/null || exit 0
-M=/lib/modules/7.0.10/mtk-pmic-keys.ko
+M=$(ls /lib/modules/*/mtk-pmic-keys.ko /lib/modules/mtk-pmic-keys.ko 2>/dev/null | head -1)
 [ -f "$M" ] || { echo "v168-keys-test: $M missing" > /dev/console; exit 0; }
 echo "v168-keys-test: EARLY load test at uptime $(cut -d' ' -f1 /proc/uptime)" > /dev/console
 echo "file drivers/mfd/mt6397-irq.c +p" > /sys/kernel/debug/dynamic_debug/control 2>/dev/null
@@ -1253,7 +1253,7 @@ KEYTESTUNIT
 # v168-kpd: load the legacy keypad driver (volume keys), late like the PMIC
 # key driver so that the crash trail always has the state leading up to a hang.
 set -u
-M=/lib/modules/7.0.10/mtk-kpd-mt6735.ko
+M=$(ls /lib/modules/*/mtk-kpd-mt6735.ko /lib/modules/mtk-kpd-mt6735.ko 2>/dev/null | head -1)
 [ -f "$M" ] || { echo "v168-kpd: $M is missing, no volume keys" > /dev/console; exit 0; }
 if [ -e /sys/bus/platform/devices/10003000.keypad/driver ]; then
 	echo "v168-kpd: driver already bound" > /dev/console

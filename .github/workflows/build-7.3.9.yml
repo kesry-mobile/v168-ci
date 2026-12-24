@@ -1,0 +1,803 @@
+# V168 内核 7.3.9 的出包工作流（独立于 build.yml，后者是实机跑通的 7.0.10）
+#
+# 2026-12-24：v168-7.3.9 分支按「v168-7.0.10 相对上游的差异」重建后，用它出 7.3.9 的 boot.img。
+# 内容与 build.yml 的 build / rootfs 两个 job 相同（同一套 shim、initramfs、打包与校验脚本），
+# 差别只有：
+#   * 内核分支默认 v168-7.3.9，ccache 按分支分开（key 含分支名，首次是冷编译）；
+#   * 所有 artifact 名字带 -7.3.9：v168-build-7.3.9 / v168-modules-7.3.9 / v168-rootfs-7.3.9；
+#     两张 boot.img 也带：rescue-boot-v168-7.3.9.img / boot-linux-v168-7.3.9.img
+#     （和 7.0.10 的同名镜像不会混）；
+#   * 内核用 make -k 编译：换内核版本后首轮编译错误一次报全，不用改一个错跑一轮；
+#   * initramfs 里的模块目录是 /lib/modules/7.3.9/（initfs/build-prod.sh --kver；init 按
+#     /lib/modules/*/ 找模块，不认版本号）；
+#   * Debian 13 rootfs 默认不出（dispatch 输入 build_rootfs=true 才出，模块是 7.3.9 的）。
+#
+# 出包路线与 build.yml 相同（原厂 LK 不改，kernel 段放 zimage64 shim，cmdline / initramfs 走 DTB），
+# 见 docs/7-不改LK启动Linux移植指南.md。
+#
+# 产物（artifact v168-build-7.3.9）：rescue-boot-v168-7.3.9.img、boot-linux-v168-7.3.9.img、
+#   Image、v168.dtb / v168-linux.dtb、kernel*.shim、initramfs.cpio.gz、build-info.txt、SHA256SUMS
+#
+# 输入（workflow_dispatch）：
+#   kernel_branch  内核仓分支（默认 v168-7.3.9）
+#   defconfig      内核配置（默认 v168_defconfig）
+#   initramfs      prod = rootfs/initramfs 生产 initramfs（默认）；rescue = initfs/ 的 Alpine rescue
+#   use_proxy      克隆内核仓是否走 gh-proxy
+#   upload_release 同时传 Release（tag = build-7.3.9-<sha7> / rootfs-7.3.9-<sha7>）
+#   build_rootfs   同时出 Debian 13 rootfs（artifact v168-rootfs-7.3.9；默认 false）
+#
+# 注意：两个工作流（build.yml 与本文件）的步骤内容是重复的 —— 改出包逻辑时两边一起改。
+#       7.3.9 实机跑通、7.0.10 退役后合成一份参数化的工作流。
+
+name: build-7.3.9
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: '内核仓分支'
+        required: false
+        default: 'v168-7.3.9'
+      defconfig:
+        description: 'arm64 defconfig 名'
+        required: false
+        default: 'v168_defconfig'
+      initramfs:
+        description: 'initramfs 用哪个（prod = rootfs/initramfs 生产版；rescue = initfs/ Alpine rescue）'
+        type: choice
+        options: [prod, rescue]
+        default: prod
+      use_proxy:
+        description: '经 gh-proxy 克隆内核仓'
+        type: boolean
+        default: true
+      upload_release:
+        description: '同时上传 Release（tag = build-7.3.9-<sha7>）'
+        type: boolean
+        default: false
+      build_rootfs:
+        description: '同时出 Debian 13 rootfs（模块为 7.3.9；artifact v168-rootfs-7.3.9）'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-7.3.9.yml'
+      - 'initfs/**'
+      - 'rootfs/initramfs/**'
+      - 'tools/check_initramfs.py'
+      - 'tools/pick_modules.py'
+
+env:
+  KERNEL_REPO: kesry-mobile/kernel
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
+  KERNEL_DEFCONFIG: ${{ inputs.defconfig || 'v168_defconfig' }}
+  INITRAMFS_KIND: ${{ inputs.initramfs || 'prod' }}
+  # initramfs 里放模块的目录名（/lib/modules/7.3.9/）
+  KVER: '7.3.9'
+  # zimage64 shim 的链接入口（zimage64/link.x：.text 按 0x10000 对齐落在 0x40200000）
+  KERNEL_ADDR: '0x40200000'
+  RAMDISK_ADDR: '0x44000000'
+  TAGS_ADDR: '0x4e000000'
+  # boot.img 头的 cmdline：只用来哄 LK（原厂那种，bootopt 第三段 32N2 → LK 按 32 位跳 shim）
+  BOOTOPT: '64S3,32N2,32N2'
+  # 内核真正用的 cmdline 由内核分支的 DTS 自带（/chosen/zimage64,cmdline-override），这里不覆盖。
+
+concurrency:
+  group: build-7.3.9-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 7.3.9 内核 + shim + initramfs + 两个 boot.img（-7.3.9）
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross ccache \
+            bison flex bc libssl-dev libelf-dev libncurses-dev \
+            device-tree-compiler cpio rsync kmod python3 xz-utils lz4 zstd \
+            gcc zlib1g-dev curl
+          aarch64-linux-gnu-gcc --version | head -1
+          ccache --version | head -1
+
+      - name: 克隆内核源码
+        id: kernel
+        env:
+          USE_PROXY: ${{ github.event_name != 'workflow_dispatch' || inputs.use_proxy }}
+        run: |
+          set -euo pipefail
+          BRANCH="$KERNEL_BRANCH"
+          DIRECT="https://github.com/${KERNEL_REPO}.git"
+          PROXY="https://gh-proxy.com/https://github.com/${KERNEL_REPO}.git"
+          clone() { git clone --depth=1 --single-branch --branch "$BRANCH" "$1" kernel; }
+          if [ "${USE_PROXY:-true}" = "true" ]; then
+            echo "经 gh-proxy 克隆分支 $BRANCH：$PROXY"
+            clone "$PROXY" || { echo "::warning::gh-proxy 克隆失败，回退直连 GitHub"; rm -rf kernel; clone "$DIRECT"; }
+          else
+            echo "直连克隆分支 $BRANCH：$DIRECT"
+            clone "$DIRECT" || { echo "::warning::直连克隆失败，回退 gh-proxy"; rm -rf kernel; clone "$PROXY"; }
+          fi
+          SHA=$(git -C kernel rev-parse HEAD)
+          echo "内核提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          CFG_DIR="kernel/arch/arm64/configs"
+          if [ -f "$CFG_DIR/$KERNEL_DEFCONFIG" ]; then CFG="$KERNEL_DEFCONFIG"; else CFG=defconfig; fi
+          CFG_SHA=$(sha256sum "$CFG_DIR/$CFG" | cut -d' ' -f1)
+          echo "defconfig=$CFG" >> "$GITHUB_OUTPUT"
+          echo "defconfig_sha=$CFG_SHA" >> "$GITHUB_OUTPUT"
+          echo "使用 defconfig：$CFG（sha256 $CFG_SHA）"
+
+      - name: 准备 ccache 环境
+        run: |
+          set -euo pipefail
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=include_file_mtime,include_file_ctime,time_macros,file_stat_matches"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_HARDLINK=true"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ccache"
+
+      - name: 恢复 ccache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-
+            ccache-${{ runner.os }}-
+
+      - name: 构建内核（Image + dtbs）
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          MAKE_ARGS=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache aarch64-linux-gnu-gcc")
+          cd kernel
+          {
+            echo "== ccache 恢复结果（cache-hit=${{ steps.ccache.outputs.cache-hit }}）=="
+            make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
+            make -k O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
+            stat -c "%n %s bytes" "$KBUILD/arch/arm64/boot/Image"
+            # 模块：initramfs 要用两个（面板 → 屏幕能显示 fbcon 文字；usb-conn-gpio → OTG 角色切到
+            # device，USB 串口控制台才能绑上）
+            make -k O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
+            ccache --show-stats
+          } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
+          # 模块：全部 117 个 .ko 有 292 MiB（带 debug 信息），塞不进 boot.img；
+          # 先 modules_install（INSTALL_MOD_STRIP=1 剥掉 debug）再按名字 + modules.dep 挑
+          make O="$KBUILD" "${MAKE_ARGS[@]}" \
+            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/modtree" INSTALL_MOD_STRIP=1 \
+            modules_install >> "$GITHUB_WORKSPACE/kernel-build.log" 2>&1
+          ls -d "$GITHUB_WORKSPACE/out/modtree/lib/modules/"*
+          rm -rf "$GITHUB_WORKSPACE/out/modules"
+          python3 "$GITHUB_WORKSPACE/tools/pick_modules.py" \
+            "$GITHUB_WORKSPACE/out/modtree/lib/modules" "$GITHUB_WORKSPACE/out/modules"
+          du -sh "$GITHUB_WORKSPACE/out/modules"
+          # 2026-12-20: 面板驱动改成内置（defconfig =y），不再有 panel-v168-nt35521.ko
+          for m in usb-conn-gpio.ko; do
+            [ -f "$GITHUB_WORKSPACE/out/modules/$m" ] || echo "::warning::模块 $m 没挑出来"
+          done
+          # 树外模块 v168_fastboot.ko（tools/fastboot-mode）：initramfs 复位前用它清 PMIC
+          # RTC_PDN1 的 KPOC(bit14)/FAST_BOOT(bit13)，否则原厂 LK 会进「充电 UI」再关机
+          make -C "$KBUILD" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            M="$GITHUB_WORKSPACE/tools/fastboot-mode" modules \
+            >> "$GITHUB_WORKSPACE/kernel-build.log" 2>&1 \
+            || echo "::warning::v168_fastboot 树外模块编译失败（initramfs 里就没有 KPOC 清理）"
+          if [ -f "$GITHUB_WORKSPACE/tools/fastboot-mode/v168_fastboot.ko" ]; then
+            cp "$GITHUB_WORKSPACE/tools/fastboot-mode/v168_fastboot.ko" "$GITHUB_WORKSPACE/out/modules/"
+            ls -l "$GITHUB_WORKSPACE/out/modules/v168_fastboot.ko"
+          fi
+
+      - name: 安装 Go（构建 WMT 用户态 wmtctl）
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+
+      - name: 构建 WMT 用户态 wmtctl（Go，arm64 静态）
+        run: |
+          set -euo pipefail
+          go version
+          cd wmt
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/wmtctl" .
+          ls -l "$RUNNER_TEMP/wmtctl"
+          echo "WMTCTL_BIN=$RUNNER_TEMP/wmtctl" >> "$GITHUB_ENV"
+
+      - name: 编译 busybox（Alpine 配置 + 静态 aarch64，带 mke2fs）
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cd /tmp
+          curl -fsSL --retry 3 --retry-delay 2 -o busybox.tar.bz2 \
+            https://busybox.net/downloads/busybox-1.37.0.tar.bz2
+          echo "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4  busybox.tar.bz2" | sha256sum -c -
+          tar xjf busybox.tar.bz2
+          cd busybox-1.37.0
+          # Alpine 的 busybox 配置（aports main/busybox/busyboxconfig，已存仓库
+          # artifacts/busyboxconfig —— gitlab.alpinelinux.org 对 CI 的 curl 回 418，别在线拉）；
+          # 只改四处：STATIC=y（Alpine 默认是动态 musl + PIE）、MKE2FS=y、MKFS_EXT2=y
+          cp "$GITHUB_WORKSPACE/artifacts/busyboxconfig" .config
+          # USE_BB_CRYPT：Alpine 的配置用 libc 的 crypt()（musl 在 libc 里），而 glibc ≥2.28 把 crypt
+          # 拆到 libcrypt —— 静态链接时没有 libcrypt.a → undefined reference to `crypt'；
+          # 打开 busybox 自带的 crypt（USE_BB_CRYPT + USE_BB_CRYPT_SHA）就不依赖 glibc 了
+          sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' \
+                 -e 's/^CONFIG_PIE=y/# CONFIG_PIE is not set/' \
+                 -e 's/^# CONFIG_MKE2FS is not set/CONFIG_MKE2FS=y/' \
+                 -e 's/^# CONFIG_MKFS_EXT2 is not set/CONFIG_MKFS_EXT2=y/' \
+                 -e 's/^# CONFIG_USE_BB_CRYPT is not set/CONFIG_USE_BB_CRYPT=y/' \
+                 -e 's/^# CONFIG_USE_BB_CRYPT_SHA is not set/CONFIG_USE_BB_CRYPT_SHA=y/' .config
+          grep -E '^(CONFIG_STATIC|CONFIG_MKE2FS|CONFIG_MKFS_EXT2|CONFIG_USE_BB_CRYPT)=y|^# CONFIG_PIE' .config
+          yes "" | make oldconfig >/dev/null || true
+          make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            LDFLAGS=-static busybox
+          aarch64-linux-gnu-strip --strip-unneeded busybox
+          ls -l busybox
+          cp busybox "$GITHUB_WORKSPACE/out/busybox"
+          echo "mke2fs 字符串出现次数: $(grep -c -a 'mke2fs' "$GITHUB_WORKSPACE/out/busybox" || true)"
+
+      - name: 编译 static mkfs.ext4（e2fsprogs mke2fs，aarch64 静态）
+        run: |
+          set -euo pipefail
+          mkdir -p out/e2fs-tools
+          cd /tmp
+          curl -fsSL --retry 3 --retry-delay 2 -o e2fsprogs.tar.gz \
+            http://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsprogs_1.47.2.orig.tar.gz
+          echo "6dcd67ff9d8b13274ba3f088e4318be4f5b71412cd863524423fc49d39a6371f  e2fsprogs.tar.gz" | sha256sum -c -
+          tar xzf e2fsprogs.tar.gz
+          cd e2fsprogs-1.47.2
+          ./configure --host=aarch64-linux-gnu --disable-nls --without-libarchive \
+            --disable-elf-shlibs --disable-fsck --disable-debugfs --disable-imager \
+            --disable-defrag --disable-uuidd --disable-tdb --disable-fuse2fs \
+            --disable-e2initrd-helper --disable-subset \
+            LDFLAGS=-static > /tmp/e2fs-configure.log 2>&1 || { tail -40 /tmp/e2fs-configure.log; exit 1; }
+          make -j"$(nproc)" libs > /tmp/e2fs-build.log 2>&1 || { tail -40 /tmp/e2fs-build.log; exit 1; }
+          make -C misc -j"$(nproc)" mke2fs >> /tmp/e2fs-build.log 2>&1 || { tail -40 /tmp/e2fs-build.log; exit 1; }
+          aarch64-linux-gnu-strip misc/mke2fs
+          ls -l misc/mke2fs
+          cp misc/mke2fs "$GITHUB_WORKSPACE/out/e2fs-tools/mkfs.ext4"
+
+      - name: 构建 initramfs（prod = rootfs/initramfs；rescue = initfs/）
+        run: |
+          set -euo pipefail
+          if [ "$INITRAMFS_KIND" = "rescue" ]; then
+            bash initfs/build.sh --out out
+          else
+            # --modules：内核模块打进 initramfs 的 /lib/modules/7.3.9/（initfs/build-prod.sh --kver "$KVER"）
+            # --tools：parted / sgdisk / mke2fs —— 直接用仓库里的 artifacts/tools（不下载）
+            bash initfs/build-prod.sh --out out --modules out/modules --kver "$KVER" --tools artifacts/tools \
+              --busybox out/busybox --e2fs-tools out/e2fs-tools
+          fi
+          ls -l out/initramfs.cpio.gz
+          # 确认模块/固件/wmtctl 真进去了（heredoc 在 if 里缩进会被 YAML 去掉块缩进后
+          # 变成 "  PY"，bash 认不出终止符 —— 所以放到 tools/check_initramfs.py）
+          if [ "$INITRAMFS_KIND" != "rescue" ]; then
+            python3 tools/check_initramfs.py out/initramfs.cpio.gz
+          fi
+          cp out/initfs-prod-info.txt out/initfs-info.txt 2>/dev/null || true
+
+      - name: 构建 zimage64 shim + mkzimage64
+        run: |
+          set -euo pipefail
+          make -C zimage64 CC=aarch64-linux-gnu-gcc \
+            READELF=aarch64-linux-gnu-readelf OBJCOPY=aarch64-linux-gnu-objcopy
+          ls -l zimage64/payload.bin zimage64/mkzimage64
+          aarch64-linux-gnu-readelf -h zimage64/payload.elf | grep -i 'entry point'
+          aarch64-linux-gnu-readelf -SW zimage64/payload.elf | grep ' \.text '
+
+      - name: 清理 modtree 里的 build/source 符号链接（否则 artifact 会打包整棵内核源码树）
+        run: |
+          set -euo pipefail
+          ls -l out/modtree/lib/modules/*/build out/modtree/lib/modules/*/source 2>/dev/null || true
+          rm -f out/modtree/lib/modules/*/build out/modtree/lib/modules/*/source
+          echo "清理后 modtree:"; du -sh out/modtree/lib/modules/* 2>/dev/null || true
+          echo "ko 数量: $(find out/modtree/lib/modules -name '*.ko*' | wc -l)"
+
+      - name: 上传 artifact v168-modules-7.3.9（模块树，rootfs job 复用，不再自己编内核）
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-modules-7.3.9
+          # 1) modules_install 是嵌套目录（7.0.10+/kernel/mm/zsmalloc.ko.zst、drivers/...），
+          #    所以必须用 **/*.ko*（上一版写成 */*.ko* 只匹配一层 → 一个 .ko 都没传上去）。
+          # 2) modtree 里的 build/source 是指回内核源码树的符号链接，glob 会跟进去把整棵源码树
+          #    （~1.3 GB）打包 → 上传前先删掉这两个链接。
+          path: |
+            out/modtree/lib/modules/**/*.ko*
+            out/modtree/lib/modules/*/modules.*
+          if-no-files-found: error
+
+      - name: 选 dtb、补 /chosen 属性、生成 shim 载荷
+        id: payload
+        run: |
+          set -euo pipefail
+          KBUILD="$GITHUB_WORKSPACE/kbuild"
+          mkdir -p out
+          cp "$KBUILD/arch/arm64/boot/Image" out/Image
+          DTS_DIR="$KBUILD/arch/arm64/boot/dts/mediatek"
+          DTB=$(ls "$DTS_DIR"/v168*.dtb "$DTS_DIR"/*/v168*.dtb 2>/dev/null | head -1 || true)
+          if [ -z "$DTB" ]; then echo "::error::没找到 v168*.dtb"; exit 1; fi
+          cp "$DTB" out/v168.dtb
+          echo "dtb=$(basename "$DTB")" >> "$GITHUB_OUTPUT"
+
+          # initramfs 地址/大小写进 DTB（LK 不会把 ramdisk 地址告诉内核）
+          #
+          # 坑（2026-12-19 实测）：DTS 里 `linux,initrd-start = <0 RAMDISK_ADDR>;` 是**两个 cell
+          # （8 字节、大端：高 32 位 0 + 低 32 位地址）**，而且 `fdtput -t u` 的值按十进制解析
+          # （传 "0x44000000" 会写成 0）→ 之前写成了 4 字节的 0，内核拿不到 initrd，initramfs 根本没跑。
+          # 这里按「十进制 + 两个 cell」写，并自己解析 DTB 断言回读值。
+          RD_SIZE=$(stat -c%s out/initramfs.cpio.gz)
+          RD_START=$(( RAMDISK_ADDR ))
+          RD_END=$(( RAMDISK_ADDR + RD_SIZE ))
+          echo "initrd: start=$RD_START (0x$(printf %x $RD_START)) + size=$RD_SIZE -> end=$RD_END (0x$(printf %x $RD_END))"
+          fdtput -t u out/v168.dtb /chosen linux,initrd-start 0 "$RD_START"
+          fdtput -t u out/v168.dtb /chosen linux,initrd-end   0 "$RD_END"
+          echo "chosen/zimage64,cmdline-override（DTS 自带，不改）: $(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
+          echo "chosen/linux,initrd-start: $(fdtget -t u out/v168.dtb /chosen linux,initrd-start)"
+          echo "chosen/linux,initrd-end:   $(fdtget -t u out/v168.dtb /chosen linux,initrd-end)"
+          RD_START="$RD_START" RD_END="$RD_END" python3 - <<'PY'
+          import os, struct
+          d = open("out/v168.dtb", "rb").read()
+          magic, totalsize, off_struct, off_strings = struct.unpack(">4I", d[:16])
+          assert magic == 0xd00dfeed, hex(magic)
+
+          def getstr(o):
+              e = d.index(b"\0", off_strings + o)
+              return d[off_strings + o:e].decode()
+
+          pos = off_struct
+          depth = 0
+          in_chosen = False
+          chosen = {}
+          while True:
+              tok = struct.unpack(">I", d[pos:pos + 4])[0]
+              pos += 4
+              if tok == 1:  # BEGIN_NODE
+                  e = d.index(b"\0", pos)
+                  name = d[pos:e].decode()
+                  pos = (e + 4) & ~3
+                  if depth == 1 and name == "chosen":
+                      in_chosen = True
+                  depth += 1
+              elif tok == 2:  # END_NODE
+                  depth -= 1
+                  if in_chosen and depth == 1:
+                      in_chosen = False
+              elif tok == 3:  # PROP
+                  plen, noff = struct.unpack(">II", d[pos:pos + 8])
+                  pos += 8
+                  pname = getstr(noff)
+                  val = d[pos:pos + plen]
+                  pos = (pos + plen + 3) & ~3
+                  if in_chosen and depth == 2:
+                      chosen[pname] = val
+              elif tok == 4:  # NOP
+                  pass
+              elif tok == 9:  # END
+                  break
+              else:
+                  raise SystemExit("unknown fdt token %d" % tok)
+
+          assert chosen, "DTB 里没有 /chosen"
+
+          def cells(name):
+              v = chosen.get(name)
+              assert v is not None, "缺 " + name
+              assert len(v) % 4 == 0, (name, len(v))
+              return [int.from_bytes(v[i:i + 4], "big") for i in range(0, len(v), 4)]
+
+          st = cells("linux,initrd-start")
+          en = cells("linux,initrd-end")
+          want_s = int(os.environ["RD_START"])
+          want_e = int(os.environ["RD_END"])
+          print("DTB /chosen initrd-start cells:", [hex(x) for x in st],
+                "end cells:", [hex(x) for x in en])
+          assert len(st) == 2 and st[0] == 0 and st[1] == want_s, ("initrd-start 不对", st, hex(want_s))
+          assert len(en) == 2 and en[0] == 0 and en[1] == want_e, ("initrd-end 不对", en, hex(want_e))
+          cmd = chosen.get("zimage64,cmdline-override", b"").decode(errors="replace").strip("\0")
+          print("DTB /chosen cmdline-override:", cmd)
+          assert cmd, "zimage64,cmdline-override 为空（内核会拿不到 cmdline）"
+          print("DTB /chosen 校验通过（initrd 8 字节两 cell + cmdline 非空）")
+          PY
+
+          # shim 载荷 = shim + zlib(Image) + 追加 DTB（dtb_off 回填在头 0x2c）
+          zimage64/mkzimage64 out/Image out/kernel.shim out/v168.dtb
+          ls -l out/kernel.shim
+          python3 - <<'PY'
+          import struct
+          d = open("out/kernel.shim", "rb").read()
+          h = struct.unpack_from("<10Q", d, 0)
+          dtb_off = h[5] >> 32
+          print("shim 头: word0=%#x text_offset=%#x image_size=%#x flags=%#x dtb_off=%#x magic=%#x compressed=%#x uncompressed=%#x"
+                % (h[0], h[1], h[2], h[3], dtb_off, h[7], h[8], h[9]))
+          assert h[7] == 0x644d5241, "magic 不是 ARMd"
+          assert dtb_off != 0, "dtb_off=0（DTB 没追加进去）"
+          assert h[8] and h[9], "compressed/uncompressed 为 0"
+          assert d[dtb_off:dtb_off+4] == b"\xd0\x0d\xfe\xed", "dtb_off 处不是 dtb"
+          PY
+
+      - name: 打包两个 boot.img（rescue-boot-v168-7.3.9.img / boot-linux-v168-7.3.9.img）
+        run: |
+          set -euo pipefail
+          mkdir -p out/bootdir
+          cp artifacts/boot/header.json out/bootdir/header.json
+          python3 - <<'PY'
+          import json
+          p = "out/bootdir/header.json"
+          h = json.load(open(p))
+          h["cmdline"] = "bootopt=64S3,32N2,32N2"
+          json.dump(h, open(p, "w"), indent=2)
+          PY
+          # --- rescue-boot-v168-7.3.9.img：原来的 boot.img（initramfs：日志 + USB 串口 shell + 工具；
+          #     不挂任何分区、不 switch_root，停在 initramfs 等手动重启）
+          cp out/kernel.shim out/bootdir/kernel.zImage
+          cp out/initramfs.cpio.gz out/bootdir/ramdisk.bin
+          python3 tools/bootimg.py pack out/bootdir out/rescue-boot-v168-7.3.9.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          echo "--- rescue-boot-v168-7.3.9.img ---"
+          python3 tools/bootimg.py info out/rescue-boot-v168-7.3.9.img | head -20
+
+          # --- boot-linux-v168-7.3.9.img：引导 linux 分区上的 rootfs —— **内核自己挂根**：
+          #   * DTB cmdline 末尾加 root=PARTLABEL=linux rootfstype=ext4 rootwait rw
+          #   * 去掉 /chosen/linux,initrd-start/end → 内核没有 initramfs，走 prepare_namespace
+          #   * boot.img 的 ramdisk 为空（ramdisk_size=0）
+          cp out/v168.dtb out/v168-linux.dtb
+          BASE_CMD="$(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+          case "$BASE_CMD" in
+            *root=*) echo "::error::cmdline 里已经有 root="; exit 1 ;;
+          esac
+          fdtput -t s out/v168-linux.dtb /chosen zimage64,cmdline-override \
+            "$BASE_CMD root=PARTLABEL=linux rootfstype=ext4 rootwait rw"
+          fdtput -d out/v168-linux.dtb /chosen linux,initrd-start
+          fdtput -d out/v168-linux.dtb /chosen linux,initrd-end
+          LINUX_CMD="$(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+          echo "linux dtb cmdline: $LINUX_CMD"
+          case "$LINUX_CMD" in *root=PARTLABEL=linux*) ;; *) echo "::error::linux cmdline 没写进去"; exit 1 ;; esac
+          if fdtget out/v168-linux.dtb /chosen linux,initrd-start >/dev/null 2>&1; then
+            echo "::error::v168-linux.dtb 里还有 linux,initrd-start（内核会以为有 initramfs）"; exit 1
+          fi
+          zimage64/mkzimage64 out/Image out/kernel-linux.shim out/v168-linux.dtb
+          mkdir -p out/bootdir-linux
+          cp artifacts/boot/header.json out/bootdir-linux/header.json
+          python3 - <<'PY'
+          import json
+          p = "out/bootdir-linux/header.json"
+          h = json.load(open(p))
+          h["cmdline"] = "bootopt=64S3,32N2,32N2"
+          json.dump(h, open(p, "w"), indent=2)
+          PY
+          cp out/kernel-linux.shim out/bootdir-linux/kernel.zImage
+          # 不拷 ramdisk.bin → boot.img 里 ramdisk_size=0
+          python3 tools/bootimg.py pack out/bootdir-linux out/boot-linux-v168-7.3.9.img \
+            --kernel-addr "$KERNEL_ADDR" --bootopt "$BOOTOPT"
+          echo "--- boot-linux-v168-7.3.9.img ---"
+          python3 tools/bootimg.py info out/boot-linux-v168-7.3.9.img | head -20
+
+          for f in rescue-boot-v168-7.3.9.img boot-linux-v168-7.3.9.img; do
+            python3 - "$f" <<'PY'
+          import json, subprocess, sys
+          f = sys.argv[1]
+          i = json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", "out/" + f]))
+          h = i["header"]
+          assert h["kernel_addr"] == "0x40200000", h["kernel_addr"]
+          assert h["ramdisk_addr"] == "0x44000000", h["ramdisk_addr"]
+          assert h["tags_addr"] == "0x4e000000", h["tags_addr"]
+          assert h["page_size"] == 2048, h["page_size"]
+          print(f, "头部校验通过")
+          PY
+            SIZE=$(stat -c%s "out/$f")
+            echo "$f = $SIZE 字节（boot 分区上限 16777216）"
+            if [ "$SIZE" -gt 16777216 ]; then echo "::warning::$f 超过 16 MiB"; fi
+          done
+          python3 - <<'PY'
+          import hashlib, json, struct, subprocess, sys
+          def sections(p):
+              d = open(p, "rb").read()
+              ks, ka, rs, ra, ss, sa, ta, ps = struct.unpack("<8I", d[8:40])
+              k = d[ps:ps + ks]
+              r = d[(ps + (ks + ps - 1) // ps * ps):][:rs]
+              return hashlib.sha256(k).hexdigest(), len(r), hashlib.sha256(r).hexdigest()
+          kr, rr, hr = sections("out/rescue-boot-v168-7.3.9.img")
+          kl, rl, hl = sections("out/boot-linux-v168-7.3.9.img")
+          print("rescue: kernel", kr[:16], "ramdisk", rr, hr[:16])
+          print("linux : kernel", kl[:16], "ramdisk", rl, hl[:16])
+          assert rr > 0, "rescue 镜像应该有 initramfs ramdisk"
+          assert rl == 0, f"boot-linux 镜像不该带 ramdisk（现在是 {rl} 字节）"
+          assert kr != kl, "两个 boot.img 的 kernel 段一样（DTB/cmdline 没改？）"
+          print("OK：rescue 带 initramfs；boot-linux 无 ramdisk、cmdline 用 root=PARTLABEL=linux")
+          PY
+          rm -f out/boot.img out/bootdir/kernel.zImage
+
+      - name: 校验打包脚本（原机黄金回环 + AOSP mkbootimg 交叉）
+        run: |
+          set -euo pipefail
+          # 1) 黄金回环：原机 boot.img 解包件重打包 == 原机前 7,688,192 字节（逐字节）
+          python3 tools/bootimg.py pack artifacts/boot out/stock-repacked.img
+          python3 - <<'PY'
+          import hashlib
+          h = hashlib.sha256(open("out/stock-repacked.img", "rb").read()).hexdigest()
+          want = "38870e76625706529cbfc0b3e1b1c826ce700e40e332be6fcd4b7cae30478ce3"
+          print("stock repack sha256:", h)
+          assert h == want, "重打包结果与原机 boot.img 不一致！"
+          print("OK：重打包 == 原机 android/boot.img 前 7,688,192 字节")
+          PY
+          # 2) AOSP mkbootimg 交叉校验（LineageOS 镜像）
+          BASE=https://raw.githubusercontent.com/LineageOS/android_system_tools_mkbootimg/lineage-22.2
+          mkdir -p /tmp/aosp-mkbootimg/gki
+          curl -fsSL "$BASE/mkbootimg.py" -o /tmp/aosp-mkbootimg/mkbootimg.py
+          curl -fsSL "$BASE/gki/generate_gki_certificate.py" -o /tmp/aosp-mkbootimg/gki/generate_gki_certificate.py
+          cp -r artifacts/boot out/aospbootdir
+          python3 tools/bootimg.py pack out/aospbootdir out/ours.img \
+            --kernel-addr 0x40080000 --bootopt 64S3,32N2,64N2
+          python3 /tmp/aosp-mkbootimg/mkbootimg.py \
+            --kernel out/aospbootdir/kernel.zImage --ramdisk out/aospbootdir/ramdisk.bin \
+            --cmdline "bootopt=64S3,32N2,64N2" \
+            --base 0x40000000 --kernel_offset 0x00080000 --ramdisk_offset 0x04000000 \
+            --second_offset 0x00f00000 --tags_offset 0x0e000000 --pagesize 2048 \
+            --header_version 0 --board "1505127327" -o out/aosp.img
+          python3 - <<'PY'
+          import json, subprocess, sys
+          def info(p):
+              return json.loads(subprocess.check_output([sys.executable, "tools/bootimg.py", "info", p]))["header"]
+          a, b = info("out/ours.img"), info("out/aosp.img")
+          ignore = {"id"}
+          if a["second_size"] == 0 and b["second_size"] == 0:
+              ignore.add("second_addr")
+          bad = [(k, a.get(k), b.get(k)) for k in sorted(set(a) | set(b))
+                 if k not in ignore and a.get(k) != b.get(k)]
+          assert not bad, bad
+          print("头部字段一致（除 id/second_addr）")
+          PY
+          rm -f out/ours.img out/aosp.img out/stock-repacked.img
+
+      - name: 生成 build-info.txt 与 SHA256SUMS
+        run: |
+          set -euo pipefail
+          {
+            echo "# V168 build info"
+            echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "ci_run=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "v168_ci_commit=${GITHUB_SHA}"
+            echo "kernel_branch=${KERNEL_BRANCH}"
+            echo "kernel_commit=${{ steps.kernel.outputs.sha }}"
+            echo "defconfig=${{ steps.kernel.outputs.defconfig }}"
+            echo "initramfs_kind=${INITRAMFS_KIND}"
+            echo "dtb=${{ steps.payload.outputs.dtb }}"
+            echo
+            echo "# boot.img 参数（zimage64 shim 路线）"
+            echo "bootimg_kernel_addr=${KERNEL_ADDR}"
+            echo "bootimg_ramdisk_addr=${RAMDISK_ADDR}"
+            echo "bootimg_tags_addr=${TAGS_ADDR}"
+            echo "bootimg_page_size=2048"
+            echo "bootimg_cmdline=bootopt=${BOOTOPT}"
+            echo "kernel_cmdline（DTB /chosen/zimage64,cmdline-override，DTS 自带）=$(fdtget out/v168.dtb /chosen zimage64,cmdline-override)"
+            echo "kernel_cmdline_linux（boot-linux-v168-7.3.9.img 的 DTB）= $(fdtget out/v168-linux.dtb /chosen zimage64,cmdline-override)"
+            echo "两张镜像：rescue-boot-v168-7.3.9.img = 原 boot.img（initramfs 诊断/串口 shell；不挂任何分区、不 switch_root）；"
+            echo "          boot-linux-v168-7.3.9.img = 无 initramfs（ramdisk_size=0），cmdline 带 root=PARTLABEL=linux rootfstype=ext4 rootwait rw，内核自己挂根"
+            echo
+            echo "# 产物"
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz rescue-boot-v168-7.3.9.img boot-linux-v168-7.3.9.img; do
+              [ -f "out/$f" ] && echo "$f size=$(stat -c%s "out/$f") sha256=$(sha256sum "out/$f" | cut -d' ' -f1)"
+            done
+          } > out/build-info.txt
+          ( cd out && : > SHA256SUMS
+            for f in Image v168.dtb kernel.shim v168-linux.dtb kernel-linux.shim initramfs.cpio.gz \
+                     rescue-boot-v168-7.3.9.img boot-linux-v168-7.3.9.img \
+                     build-info.txt initfs-info.txt initfs-prod-info.txt; do
+              [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS
+            done )
+          cat out/build-info.txt
+
+      - name: 上传 artifact v168-build-7.3.9
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-build-7.3.9
+          path: |
+            out/Image
+            out/v168.dtb
+            out/kernel.shim
+            out/v168-linux.dtb
+            out/kernel-linux.shim
+            out/initramfs.cpio.gz
+            out/initfs-info.txt
+            out/initfs-prod-info.txt
+            out/rescue-boot-v168-7.3.9.img
+            out/boot-linux-v168-7.3.9.img
+            out/build-info.txt
+            out/SHA256SUMS
+            kernel-build.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 保存 ccache
+        if: always() && steps.kernel.outputs.sha != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ env.KERNEL_BRANCH }}-${{ steps.kernel.outputs.defconfig_sha }}-v2
+
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-7.3.9-${{ steps.kernel.outputs.short }}
+          name: build ${{ steps.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            自动构建：内核 `${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`
+            boot.img：kernel_addr `0x40200000`（zimage64 shim），cmdline 走 DTB，initramfs = `${{ env.INITRAMFS_KIND }}`
+            用法：`fastboot boot rescue-boot-v168-7.3.9.img`（initramfs：诊断/串口 shell，不挂任何分区）
+                  `fastboot boot boot-linux-v168-7.3.9.img`（无 initramfs，内核 cmdline
+                   `root=PARTLABEL=linux rootfstype=ext4 rootwait rw` 自己挂 linux 分区）
+          files: |
+            out/rescue-boot-v168-7.3.9.img
+            out/boot-linux-v168-7.3.9.img
+            out/kernel.shim
+            out/kernel-linux.shim
+            out/Image
+            out/v168.dtb
+            out/v168-linux.dtb
+            out/initramfs.cpio.gz
+            out/build-info.txt
+            out/SHA256SUMS
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 build（7.3.9）"
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`；defconfig：\`${{ steps.kernel.outputs.defconfig }}\`；initramfs：\`$INITRAMFS_KIND\`"
+            echo "- rescue-boot-v168-7.3.9.img：$( [ -f out/rescue-boot-v168-7.3.9.img ] && stat -c%s out/rescue-boot-v168-7.3.9.img || echo 未生成 )；boot-linux-v168-7.3.9.img：$( [ -f out/boot-linux-v168-7.3.9.img ] && stat -c%s out/boot-linux-v168-7.3.9.img || echo 未生成 )（kernel_addr 0x40200000，zimage64 shim）"
+            echo '```'
+            [ -f out/SHA256SUMS ] && cat out/SHA256SUMS || echo "（没有 SHA256SUMS）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rootfs:
+    name: Debian 13 rootfs - 7.3.9（模块来自 build 的 v168-modules-7.3.9；dispatch 输入 build_rootfs=true 才跑）
+    runs-on: ubuntu-latest
+    # 2026-12-20: 不再自己克隆内核 + 编 modules（和 build job 重复，白等 ~8 分钟）——
+    # 等 build 完事，直接下它的 v168-modules artifact（out/modtree/lib/modules）。
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.build_rootfs
+    timeout-minutes: 240
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross \
+            bison flex bc libssl-dev libelf-dev libncurses-dev \
+            kmod python3 xz-utils zstd curl \
+            binfmt-support e2fsprogs
+
+      - name: 取内核提交（模块由 build job 的 v168-modules-7.3.9 artifact 提供）
+        id: kernel
+        run: |
+          set -euo pipefail
+          SHA=$(git ls-remote "https://github.com/${KERNEL_REPO}.git" "refs/heads/${KERNEL_BRANCH}" | cut -f1)
+          [ -n "$SHA" ] || { echo "::error::ls-remote 没取到 $KERNEL_BRANCH 的 sha"; exit 1; }
+          echo "内核提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: 下载 v168-modules-7.3.9（build job 的完整模块树）
+        uses: actions/download-artifact@v4
+        with:
+          name: v168-modules-7.3.9
+          path: out/modtree/lib/modules
+
+      - name: 安装 Go（构建 WMT 用户态 wmtctl，装进 rootfs）
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+
+      - name: 构建 WMT 用户态 wmtctl（Go，arm64 静态）
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          go version
+          cd wmt
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags "-s -w" -o "$GITHUB_WORKSPACE/out/wmtctl" .
+          ls -l "$GITHUB_WORKSPACE/out/wmtctl"
+
+      - name: 缓存基础 rootfs（官方云镜像解包 + apt 之后的 chroot）
+        uses: actions/cache@v4
+        with:
+          path: rootfs-cache
+          # key 只用 packages.list 的 hash：改脚本其它部分（固件路径、overlay 等）不会让缓存失效；
+          # 2026-12-20 换成官方云镜像 rootfs → bump 到 v2（旧缓存是 debootstrap 出的，不能用）
+          key: rootfs-base-${{ hashFiles('rootfs/debian13/packages.list') }}-v2
+
+      - name: 构建 Debian 13 (trixie) arm64 rootfs
+        run: |
+          set -euo pipefail
+          ls -d "$PWD/out/modtree/lib/modules"/* 2>/dev/null || { echo "::error::没有 out/modtree/lib/modules（v168-modules artifact 没解出来）"; exit 1; }
+          sudo -E env WMTCTL_BIN="$PWD/out/wmtctl" ROOTFS_CACHE="$PWD/rootfs-cache" \
+            bash rootfs/debian13/build-rootfs.sh "$PWD/out" "$PWD/out/modtree/lib/modules"
+          ls -l out/v168-debian13-rootfs.img.gz out/v168-debian13-rootfs.simg out/rootfs-info.txt
+
+      - name: 上传 artifact v168-rootfs-7.3.9
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rootfs-7.3.9
+          path: |
+            out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
+            out/rootfs-info.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传到 Release（可选，失败不阻塞）
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: rootfs-7.3.9-${{ steps.kernel.outputs.short }}
+          name: rootfs ${{ steps.kernel.outputs.short }}（${{ env.KERNEL_BRANCH }}）
+          prerelease: true
+          fail_on_unmatched_files: false
+          body: |
+            Debian 13 (trixie) arm64 rootfs：内核模块（`${{ env.KERNEL_BRANCH }}@${{ steps.kernel.outputs.short }}`）
+            + USB 串口免密登录（serial-getty@ttyGS0 --autologin root）
+            用法：`fastboot flash linux v168-debian13-rootfs.simg`（sparse 镜像，直接线刷）
+                  或 `gunzip -c v168-debian13-rootfs.img.gz | dd of=/dev/block/by-name/linux bs=4M`
+                  然后 `fastboot boot boot-linux-v168-7.3.9.img`（另一个 job 的产物 `v168-build-7.3.9`）
+          files: |
+            out/v168-debian13-rootfs.img.gz
+            out/v168-debian13-rootfs.simg
+            out/rootfs-info.txt
+            out/SHA256SUMS
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 Debian 13 rootfs（7.3.9）"
+            echo "- 内核：\`$KERNEL_BRANCH@${{ steps.kernel.outputs.short }}\`（模块来自 build job 的 v168-modules artifact）"
+            echo '```'
+            [ -f out/rootfs-info.txt ] && cat out/rootfs-info.txt || echo "（没有 rootfs-info.txt）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,10 +2,11 @@
 """检查 initramfs.cpio.gz 里有没有必须的文件（CI 用，失败即退出码 1）。
 
 注意：必须真解析 cpio 条目，不能在解压后的字节流里做子串查找——rootfs 的 `init`
-脚本里就写着 `/lib/modules/7.0.10/usb-conn-gpio.ko` 之类的路径，子串查找会假阳性。
+脚本里就写着 `/lib/modules/*/usb-conn-gpio.ko` 之类的路径，子串查找会假阳性。
 
 用法：python3 tools/check_initramfs.py out/initramfs.cpio.gz
 """
+import fnmatch
 import gzip
 import sys
 
@@ -13,7 +14,9 @@ REQUIRED = [
     # 面板驱动 2026-12-20 起改成内置（CONFIG_DRM_PANEL_V168_NT35521=y + enable 默认 1），
     # 这样 boot-linux（无 initramfs）启动时也有 fbcon/屏幕日志 —— 不再要求 initramfs 里有 .ko。
     # OTG 角色切换 → musb 进 device → USB 串口控制台能绑上
-    "lib/modules/7.0.10/usb-conn-gpio.ko",
+    # 模块目录名跟内核版本走（initfs/build-prod.sh --kver：7.0.10 的包是 lib/modules/7.0.10/，
+    # 7.3.9 的包是 lib/modules/7.3.9/），这里用通配符认任意一层目录。
+    "lib/modules/*/usb-conn-gpio.ko",
     # WMT / WiFi / BT / GNSS 用户态 + 固件
     "sbin/wmtctl",
     # busybox 自带的 mke2fs（Alpine 配置 + 静态 + 打开 MKE2FS）
@@ -56,7 +59,10 @@ def main():
         print("  %s (%d 字节)" % (n, names[n][1]))
     bad = []
     for name in REQUIRED:
-        ok = name in names and names[name][1] > 0
+        if "*" in name:
+            ok = any(fnmatch.fnmatchcase(n, name) and names[n][1] > 0 for n in names)
+        else:
+            ok = name in names and names[name][1] > 0
         print("initramfs 里有 %s: %s" % (name, ok))
         if not ok:
             bad.append(name)

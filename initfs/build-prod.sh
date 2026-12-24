@@ -9,8 +9,9 @@
 # 组件：Alpine busybox-static（版本 + sha256 与 initfs/build.sh 同一份，静态、不依赖 libc）
 #       + rootfs/initramfs/{init,opt/*}
 #
-# 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR]
-#   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/7.0.10/
+# 用法：initfs/build-prod.sh [--out DIR] [--work DIR] [--cache DIR] [--mirror URL] [--modules DIR] [--kver VER]
+#   --modules DIR  把该目录下的 *.ko 放进 initramfs 的 /lib/modules/<kver>/（见 --kver）
+#   --kver VER     模块目录名，默认 7.0.10（7.3.9 的包传 7.3.9；init 脚本按 /lib/modules/*/ 找，不认版本）
 #   --tools DIR    把 parted / sgdisk / resize2fs（+ musl 与 e2fsprogs 的 .so）放进 /sbin、/lib
 #   --busybox BIN  用自己编的 busybox（Alpine 配置 + 静态）代替下载 Alpine busybox-static
 #   --e2fs-tools DIR  里面的 mkfs.ext4（静态 mke2fs，CI 现编）→ /sbin/mkfs.ext4（+ mkfs.ext2/3 软链）
@@ -23,6 +24,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 OUT=$REPO/out
 MODS=""
+KVER=7.0.10
 BUSYBOX_BIN=""
 E2FS_TOOLS=""
 # 工具（parted/sgdisk）默认就用仓库里的 artifacts/tools（不联网）
@@ -42,6 +44,7 @@ while [ $# -gt 0 ]; do
         --cache) CACHE=$2; shift 2 ;;
         --mirror) MIRROR=$2; shift 2 ;;
         --modules) MODS=$2; shift 2 ;;
+        --kver) KVER=$2; shift 2 ;;
         --tools) TOOLS=$2; shift 2 ;;
         --busybox) BUSYBOX_BIN=$2; shift 2 ;;
         --e2fs-tools) E2FS_TOOLS=$2; shift 2 ;;
@@ -156,9 +159,9 @@ if [ -n "$TOOLS" ] && [ -d "$TOOLS" ]; then
 fi
 
 if [ -n "$MODS" ] && [ -d "$MODS" ]; then
-    mkdir -p "$ROOT/lib/modules/7.0.10"
-    cp "$MODS"/*.ko "$ROOT/lib/modules/7.0.10/" 2>/dev/null || true
-    info "模块：$(ls "$ROOT/lib/modules/7.0.10" | wc -l) 个 .ko（$(du -sh "$ROOT/lib/modules/7.0.10" | cut -f1)）-> /lib/modules/7.0.10"
+    mkdir -p "$ROOT/lib/modules/$KVER"
+    cp "$MODS"/*.ko "$ROOT/lib/modules/$KVER/" 2>/dev/null || true
+    info "模块：$(ls "$ROOT/lib/modules/$KVER" | wc -l) 个 .ko（$(du -sh "$ROOT/lib/modules/$KVER" | cut -f1)）-> /lib/modules/$KVER"
 fi
 
 # WMT/WiFi/BT/GNSS 固件 → /etc/firmware（内核 WMT 驱动 wmt_conf.h CUST_CFG_WMT_PREFIX）
@@ -193,7 +196,8 @@ rm -f "$OUT/initramfs.cpio"
     echo "init=$PROD/init sha256=$(sha256_of "$PROD/init")"
     echo "opt_files=$(find "$PROD/opt" -type f 2>/dev/null | wc -l)"
     echo "applets=$(echo $APPLETS | wc -w)"
-    echo "modules=$(ls "$ROOT/lib/modules/7.0.10" 2>/dev/null | tr '\n' ' ')"
+    echo "modules_dir=/lib/modules/$KVER"
+    echo "modules=$(ls "$ROOT/lib/modules/$KVER" 2>/dev/null | tr '\n' ' ')"
     echo "wmt_firmware=$(find "$ROOT/etc/firmware" -type f 2>/dev/null | wc -l)"
     echo "wmtctl=$([ -x "$ROOT/sbin/wmtctl" ] && echo yes || echo no)"
     echo "tools=$(ls "$ROOT/sbin" 2>/dev/null | tr '\n' ' ') libs=$(ls "$ROOT/lib" 2>/dev/null | tr '\n' ' ') mke2fs_applet=$(grep -c -a '^mke2fs$' "$ROOT/bin/busybox" 2>/dev/null || echo '?')"
