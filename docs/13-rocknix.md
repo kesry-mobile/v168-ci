@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**CI 出包成功（当前产物来自 run `51562089350`，artifact `v168-rocknix`），还没有上过真机**（见第 9 节）
+- 状态：**第一次实机启动黑屏，原因未定位**；当前产物来自 run `51586186275`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -223,6 +223,22 @@ fastboot flash boot boot-rocknix-v168.img
 第一次开机会慢一些（拷默认设置、建库缓存、`resize2fs`）。游戏放到 `rocknix_storage/roms/<平台>/`，或插 TF 卡 / U 盘
 （自动挂到 `/storage/games`）。默认 root 密码 `rocknix`（ROCKNIX 的默认值）。
 
+## 6.0 黑屏时怎么排查
+
+镜像里自带三条不需要额外工具的排查通道（第一次实机启动黑屏、USB 串口又用不了之后加的）：
+
+1. **屏幕进度行**：initramfs 的 init 每做完一步在屏幕上打一行 `v168-initramfs: <步骤> 完成`，切换到 systemd 之前打
+   `v168-initramfs: 所有步骤完成，切换到 systemd`。界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕最后一行就是卡住的位置。
+   （由 `rocknix/patch-initramfs.py markers` 加到官方 initramfs 上。）
+2. **屏幕诊断页**：`v168-boot-status.service` 在界面（EmulationStation）5 分钟内没有稳定运行时，停掉 sway，
+   把这些信息打到屏幕上并保存到 `/storage/v168/`：没起来的服务、关键服务的状态、图形状态（`/dev/dri`、panfrost）、
+   内核日志末尾、系统日志里的错误、sway 日志末尾。
+3. **USB 网络 + ssh**：默认打开 ROCKNIX 自带的 USB 网络（NCM + RNDIS），手机地址 `169.254.170.2`，电脑一头自动拿到
+   `169.254.170.1`；ssh 默认开启，`ssh root@169.254.170.2`，密码是 ROCKNIX 的默认值 `rocknix`。在界面里关掉 USB 网络后不再自动打开。
+
+另外，如果 Mali-T720 的内核驱动（panfrost）没有起来（没有 `/dev/dri/renderD128`），设备 quirk 会给 sway 和 EmulationStation
+加上软件渲染的设置（sway 用 pixman，EmulationStation 用 `LIBGL_ALWAYS_SOFTWARE=1`）。这样界面能出来，但会明显变慢。
+
 ## 6.1 调试版 boot.img（进不去系统时用）
 
 `rocknix.yml` 手动触发时勾上 `debug_boot`，会多产出一个 artifact `v168-rocknix-debug`（`boot-rocknix-v168-debug.img`）。
@@ -236,7 +252,8 @@ fastboot flash boot boot-rocknix-v168.img
 - 屏幕上不再显示 initramfs 自己的输出，内核日志照旧。
 
 用法：`fastboot boot boot-rocknix-v168-debug.img`（只在内存里引导，不写任何分区），然后保持数据线连着电脑，
-用终端软件打开那个 COM 口。
+用终端软件打开那个 COM 口。2026-12-24 实际试过一次，用户反馈这条路走不通（没有拿到串口日志，原因没有查清），
+所以又加了第 6.0 节的三条通道。
 
 ## 6.2 盘号不固定
 
@@ -271,15 +288,16 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `064f8d4a…fe1d` |
-| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `bbf2705d…38fd` |
+| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `d219d672…8663` |
+| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `c43869db…04fa` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51562089350`（v168-ci `90a5357`，内核 `4146f6e8f`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51586186275`（v168-ci `3b60c03`，内核 `4146f6e8f`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
-`51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）。
+`51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
+用户第一次实机启动刷的就是这个 run 的产物）。
 
 内核：`v168-rocknix-7.0.10@4146f6e8f`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
 `Image` 18,884,616 B（Debian 线 18,212,872 B），模块 309 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
@@ -288,7 +306,7 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 出包后做过的核对（只证明包的内容对，不证明能在机器上跑）：
 
-- CI 里 `build-rootfs.sh` 的 26 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
+- CI 里 `build-rootfs.sh` 的 27 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
   `devices/V168 (minimal)` quirk 目录、有 WMT 固件、`/etc/firmware` 软链还在、三个服务有启用链接、没有
   `.please_resize_me`；简体中文翻译、`zh_CN` locale 数据、中文字体、主题及其中文字体设置、PortMaster 安装包和
   启动脚本、box64 / box86 都在；`retroarch.cfg` 已是简体中文；触摸手柄覆盖层和它引用的 21 张图片都在，默认设置指向它，
@@ -305,7 +323,7 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 ## 9. 已知限制与待验证
 
-2026-12-24 第一次实机启动（刷了 run `51562089350` 之前的产物，见第 8.1 节）：内核启动到 ROCKNIX 的 initramfs，
+2026-12-24 第一次实机启动（刷的是 run `51562089350` 的产物）：内核启动到 ROCKNIX 的 initramfs，
 按卷标找到并挂上了 linux 分区（`/dev/mmcblk1p24`，卷标 `rocknix`，文件系统干净），之后屏幕变黑，插电脑没有反应。
 之后停在哪一步还不清楚（ROCKNIX 默认不配置 USB gadget，所以「电脑没反应」不能说明系统没起来）；
 用第 6.1 节的调试版 boot.img 取启动日志再定位。
