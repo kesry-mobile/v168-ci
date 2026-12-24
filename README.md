@@ -87,6 +87,8 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - 在线更新、`installtointernal`、`fs-resize` 在 V168 版里被停用（会覆盖掉 V168 的模块 / 配置，或重写手机分区表）；
 - 界面默认简体中文（EmulationStation 的 zh_CN 翻译 + RetroArch 中文菜单，字体用镜像自带的 Noto Sans CJK SC），内置主题 Art Book Next；
 - Port 游戏：ROCKNIX 自带 PortMaster 和 box64 / box86 转译层，端口游戏本身要在 PortMaster 界面里联网下载；内核为此把 `FUSE_FS` 改成内置；
+- 社区主题：按 Batocera 主题列表的 GitHub 星数内置 5 个（`rocknix/themes.list`，固定提交 + sha256），默认 Switch 风格的 Alekfull NX；
+- 触摸：本机没有游戏按键。界面靠触摸（sway、EmulationStation 都把触摸当鼠标），RetroArch 游戏里用屏幕上的虚拟手柄（`usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg`，边框装饰因此默认关闭），RetroArch 菜单换成可触摸的 materialui；
 - 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**产物还没有上过真机。**
 
 ## 文档约定

@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**CI 出包成功（当前产物来自 run `51552117786`，artifact `v168-rocknix`），还没有上过真机**（见第 9 节）
+- 状态：**CI 出包成功（当前产物来自 run `51562089350`，artifact `v168-rocknix`），还没有上过真机**（见第 9 节）
 
 ## 1. 结论
 
@@ -107,6 +107,8 @@ CI 在 `make v168_defconfig` 之后立刻用 `rocknix/check_kernel_config.py` �
 | 扩容 | `v168-growfs.service`：第一次开机对 linux 分区 `resize2fs` | 刷进去的 simg 只比内容大一点；ROCKNIX 自带的 `fs-resize` 是改分区表的，不能用 |
 | 默认设置 | `usr/config/system/configs/system.cfg`：主机名 `V168`、`updates.enabled=0`、`wifi.enabled=1`、`system.suspend.enable=0`、`system.shutdown_delay=0`、时区 `Asia/Shanghai`、`wifi.country=CN`、`gpu.driver=panfrost`、`system.language=zh_CN` | 第一次开机拷到 `/storage/.config`，成为用户的初始设置 |
 | RetroArch 中文 | `usr/config/retroarch/retroarch.cfg`：`user_language = "12"`（简体中文），`ozone_font`、`xmb_font`、`video_font_path` 指向 `NotoSansCJKsc-Regular.otf` | RetroArch 的菜单语言不跟着 `system.language` 走，默认英文；它的默认字体里没有汉字 |
+| 社区主题 | `/usr/share/themes/` 下多 5 个主题和清单 `v168-theme-sets.txt`；`es_settings.cfg` 的 `ThemeSet` 设为 `Alekfull-NX` | 用户要求内置常用主题，默认用 Switch 风格的（第 5.3 节） |
+| 触摸手柄 | `/usr/share/retroarch-overlays/gamepads/gba_easy_touch/`（含 `v168-touch.cfg`）；默认 `global.bezel=none`、`global.overlayset=…v168-touch.cfg`；`retroarch.cfg` 的 `menu_driver` 改为 `materialui`，加 `input_overlay_hide_when_gamepad_connected` | 本机没有游戏按键（第 5.4 节） |
 | 停用 | `installtointernal`、`rocknix-update`、`updateabl` 换成拒绝执行的桩；mask `fs-resize.service` | `installtointernal` / `fs-resize` 会重写分区表；在线更新会用官方 H700 的 KERNEL/SYSTEM 覆盖掉 V168 的模块和配置 |
 | automount | `find_games` 里跳过 `mmcblk0` | 它会把 blkid 认得出的 ext4/fat/ntfs 分区当游戏盘挂到 `/storage/games`，eMMC 上是 Android 分区和本机自己的 linux 分区；TF 卡（`mmcblk1`）不受影响 |
 | os-release | `HW_CPU` 改为 `MediaTek MT6737T (V168, ROCKNIX port)`；**`HW_DEVICE` 保持 `H700`** | 平台 quirk（4×A53 的性能档位、音频延迟、调度器）和可下载的模拟器包都按 `HW_DEVICE` 选 |
@@ -158,6 +160,53 @@ ROCKNIX 自带 PortMaster，官方 H700 镜像里核对过的文件：
 以上都是对着镜像文件和 EmulationStation 源码（主题按 `system.language` 取语言）核对出来的；实际显示效果、
 哪些地方还会出现英文，要上真机才能确认。
 
+## 5.3 社区主题
+
+除了 ROCKNIX 自带的 Art Book Next，镜像里还装了 5 个社区主题（清单在 `rocknix/themes.list`，每个固定一个提交和压缩包的
+sha256，由 `rocknix/fetch-themes.sh` 下载后装进 `/usr/share/themes/`）：
+
+| 主题 | 风格 | 大小 | 来源 |
+| --- | --- | --- | --- |
+| **Alekfull-NX**（默认） | Switch 风格，作者注明灵感来自 Switch 界面 | 194 MB | `fagnerpc/Alekfull-NX` |
+| Alekfull-ARTFLIX | Netflix 式的封面墙 | 400 MB | `fagnerpc/Alekfull-ARTFLIX` |
+| Epic Noir | 深色的经典主题 | 31 MB | `c64-dev/es-theme-epicnoir` |
+| Retrofix | 复古海报风 | 94 MB | `20GotoTen/es-theme-retrofix` |
+| Colorful Simplified | 轻量的图标风 | 35 MB | `anthonycaccese/colorful-simplified-es` |
+
+- **怎么挑的**：ROCKNIX 的 EmulationStation 与 Batocera 同源（ROCKNIX wiki「Themes」页说明可以用 Batocera 的主题），
+  所以在 Batocera 官方主题列表（也是 EmulationStation 里「下载主题」用的那份）里按 GitHub 星数从高到低挑，去掉已内置的
+  Art Book Next，再去掉单个超过 400 MB 的 Ckau-Book（1096 MB）和 PlayStation-X（950 MB），它们主要是视频。
+  要换主题，改 `rocknix/themes.list` 里对应的一行（提交和 sha256 用 `fetch-themes.sh … --record-sha256` 生成）。
+- **默认主题**是 Alekfull-NX：`es_settings.cfg` 里 `ThemeSet` 设成它。它的系统画面资源分 1080p / 720p / 540p 三档，
+  EmulationStation 在没选过时用第一档，所以构建时把 720p 那一档挪到了最前面（面板就是 1280×720）。
+  换主题和其它档位在「UI 设置 > 主题」里改。
+- **EmulationStation 怎么找到它们**：它只扫用户目录（`/storage/.config/emulationstation/themes`、`/storage/roms/themes`），
+  不扫只读系统里的 `/usr/share/themes`。ROCKNIX 自己只给默认主题做了一个叫 `system-theme` 的软链；V168 的设备 quirk
+  `001-device_config` 每次开机按 `/usr/share/themes/v168-theme-sets.txt` 把 6 个主题都软链过去。
+- **中文**：这些主题自带的字体里没有汉字。EmulationStation 在字体缺字时会用回退字体补字（源码 `Font.cpp` 的
+  `getFallbackFontPaths`，第一候选是 `DroidSansFallbackFull.ttf`），ROCKNIX 把这个文件换成指向 Noto Sans CJK SC 的软链，
+  所以中文应能显示，只是字形和主题自带字体不一致。
+
+## 5.4 触摸
+
+V168 没有游戏按键（只有电源、音量上下和一个侧键），全靠触摸屏（Goodix GT917s）操作：
+
+- **驱动**：内核里的 Goodix 触摸驱动是模块（`goodix_ts.ko`），设备树里有触摸节点，udev 按设备标识自动加载。
+  Debian 线在真机上见过驱动注册设备的日志（`docs/0-progress.md` 第 46 条的「input: Goodix」），但没有记录过触摸坐标是否正确。
+- **系统界面**：sway 在程序不支持触摸时把触摸当成鼠标（源码 `cursor.c` 的 `simulating_pointer_from_touch`）；
+  EmulationStation 把触摸当成点击（源码 `InputManager.cpp`：单击 = 确定，SDL 给触摸屏生成的右键 = 返回），
+  列表可以拖着滚动。打字用 ROCKNIX 自带的屏幕键盘。
+- **玩游戏**：RetroArch 的复古游戏用屏幕上的虚拟手柄。ROCKNIX 镜像里只有装饰用的覆盖层，没有触摸手柄，
+  所以构建时从同一个仓库（`libretro/common-overlays`）取了 `gamepads/gba_easy_touch`，把其中横屏的一组做成
+  `usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg`：方向键（含四个斜角）、A / B、L / R / L2 / R2、
+  开始、选择、快进和菜单键，共 22 个按键区。
+- **默认设置**：`global.bezel=none`、`global.overlayset` 指向这个文件。ROCKNIX 每次启动游戏都会按这两项重写 RetroArch 的
+  覆盖层设置，装饰边框和虚拟手柄在 RetroArch 里是同一个东西，只能二选一。RetroArch 的菜单从 ozone 换成按触屏设计的
+  materialui（ozone 不认触摸），这样按虚拟手柄上的菜单键之后能用手指操作；接上 USB / 蓝牙手柄后覆盖层自动隐藏。
+
+没有覆盖到的：独立模拟器（如 DuckStation、PPSSPP 的独立版）和 PortMaster 端口没有虚拟手柄，需要外接手柄；
+EmulationStation 以外的 ROCKNIX 界面（例如 RetroArch 以外的设置菜单）能否全部用触摸完成，没有验证过。
+
 ## 6. 刷机
 
 前提：设备已经按 Debian 线的方法分好区（有 `linux` 分区，约 9.5 GiB）。
@@ -177,6 +226,8 @@ fastboot flash boot boot-rocknix-v168.img
 ## 7. 工作流与产物
 
 `rocknix.yml`：手动触发，或 push 到 `main` 且改了 `rocknix/**`、`zimage64/**`、`wmt/**`、固件目录时自动触发。
+
+产物大小：`v168-rocknix-rootfs.simg` 约 1.96 GB（1.82 GiB），刷写比不带社区主题时慢一倍左右。
 
 | job | artifact | 内容 |
 | --- | --- | --- |
@@ -198,25 +249,29 @@ fastboot flash boot boot-rocknix-v168.img
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `985647e7…15f8` |
-| `v168-rocknix-rootfs.simg` | 1,286,440,224 B（对应 ext4 镜像 1,602,224,128 B） | `7a0919d6…4b61` |
+| `boot-rocknix-v168.img` | 10,891,264 B（boot 分区上限 16,777,216） | `064f8d4a…fe1d` |
+| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `bbf2705d…38fd` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51552117786`（v168-ci `08cea1b`，内核 `4146f6e8f`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
-比对内容时看大小和下面的核对项。此前两次全绿：run `51541214131`（首次，v168-ci `8815c32`）、run `51545821080`（v168-ci `e1bad40`）。
+哈希取自 run `51562089350`（v168-ci `90a5357`，内核 `4146f6e8f`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
+`51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）。
 
 内核：`v168-rocknix-7.0.10@4146f6e8f`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
-`Image` 18,884,616 B（Debian 线 18,212,872 B），模块 309 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,267,662,848 B。
-冷编译 19 分钟（kernel job），ccache 命中后 kernel job 约 2 分钟、`rocknix` job 约 6 分钟（其中 `mksquashfs` 约 3.5 分钟）。
+`Image` 18,884,616 B（Debian 线 18,212,872 B），模块 309 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
+（官方的 1,261,281,280 B 加上 5 个社区主题约 750 MB）。重新打出来的 `SYSTEM` 1,267,662,848 B。
+冷编译 19 分钟（kernel job），ccache 命中后 kernel job 约 2 分钟；`rocknix` job 现在约 8 分钟（`SYSTEM` 变大后 `mksquashfs` 约 5 分钟）。
 
 出包后做过的核对（只证明包的内容对，不证明能在机器上跑）：
 
-- CI 里 `build-rootfs.sh` 的 18 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
+- CI 里 `build-rootfs.sh` 的 26 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
   `devices/V168 (minimal)` quirk 目录、有 WMT 固件、`/etc/firmware` 软链还在、三个服务有启用链接、没有
   `.please_resize_me`；简体中文翻译、`zh_CN` locale 数据、中文字体、主题及其中文字体设置、PortMaster 安装包和
-  启动脚本、box64 / box86 都在；`retroarch.cfg` 已是简体中文；simg 头的总块数 × 4096 等于 ext4 镜像大小。
+  启动脚本、box64 / box86 都在；`retroarch.cfg` 已是简体中文；触摸手柄覆盖层和它引用的 21 张图片都在，默认设置指向它，
+  RetroArch 菜单是 materialui；5 个社区主题和主题清单都在，默认主题是 Alekfull-NX 且它的 720p 资源档排在第一；
+  simg 头的总块数 × 4096 等于 ext4 镜像大小。
 - 把首次全绿 run `51541214131` 的 artifact 下载回来解包（之后只改了 `SYSTEM` 的内容和内核配置，boot.img 的打包步骤没变）：`boot-rocknix-v168.img` 头部 `kernel_addr 0x40200000` / `ramdisk_addr 0x44000000` /
   `tags_addr 0x4e000000` / 页大小 2048 / cmdline `bootopt=64S3,32N2,32N2`；kernel 段与 `kernel.shim` 逐字节相同，
   ramdisk 段与 `initramfs.cpio.gz` 逐字节相同；shim 里追加的 DTB 与 `v168-rocknix.dtb` 相同。
@@ -235,13 +290,14 @@ fastboot flash boot boot-rocknix-v168.img
    `HandlePowerKey=suspend`，改完之后按电源键不会休眠，是否弹出 ROCKNIX 的电源菜单要看 `rocknix-hotkey` 的行为。
    长按电源键的硬件复位不受影响。
 4. **旋转方向**：`fbcon=rotate:1` 是猜的方向；如果界面上下颠倒，在 `system.cfg` 里加 `v168.rotate=3`。
-5. **输入**：本机只有电源键、音量上下和一个侧键，没有摇杆和 ABXY；需要 USB（OTG 转 host）或蓝牙手柄。
-   蓝牙在 V168 上还没有验证过（内核侧 `MTK_COMBO_BT` 已编出）。
+5. **输入**：界面和 RetroArch 的游戏可以只用触摸（第 5.4 节：EmulationStation 把触摸当点击，游戏里有虚拟手柄），
+   独立模拟器和 PortMaster 端口仍然需要 USB（OTG 转 host）或蓝牙手柄。触摸驱动只在 Debian 线上见过注册日志，
+   坐标、虚拟手柄在 5 英寸多屏幕上的手感、RetroArch 菜单能否点按都还没有验证；蓝牙也没有验证过。
 6. **Wi-Fi 出现的时间**：`wlan0` 要等 `v168-wmt` / `v168-wifi` 两个服务跑完才出现（十几秒到半分钟）；
    ROCKNIX 用 NetworkManager，默认 `wifi.enabled=1`，应能自动接管，但开机时 `wifictl enable` 可能早于 `wlan0` 出现。
 7. **温度传感器**：quirk 里指向 `thermal_zone0`，没有核对过它是不是 SoC 温度。
 8. **中文**：EmulationStation 的翻译约 84%，没译到的条目显示英文；RetroArch 菜单字体换成 Noto CJK 后的实际显示、
-   屏幕键盘能否输入中文，都没有在真机上看过。
+   屏幕键盘能否输入中文、社区主题里用回退字体显示的中文长什么样，都没有在真机上看过。
 9. 在线更新、`installtointernal`、ABL 更新都被停用；要升级只能用新的官方包重新出包。
 10. **Port 游戏**：没有实际装过端口。端口要从 GitHub 下载；GPU（panfrost）起不来的话大部分端口也跑不了。
 11. `automount` 的 eMMC 跳过靠补丁脚本；ROCKNIX 自己的判断是「有 `mmcblk0boot0` 就当 Android 设备」，
@@ -253,4 +309,5 @@ fastboot flash boot boot-rocknix-v168.img
    进不去时先看停在哪个阶段（内核日志 → `rocknix-splash` → systemd → sway）。
 2. 进系统后逐项核对第 9 节：`glxinfo`/`es2_info` 看 panfrost，`aplay -l` 看声卡，`ip a` 看 `wlan0`，接手柄看 `/dev/input`。
    界面应是中文：看 EmulationStation、主题、RetroArch 菜单里的中文是否都正常显示；进 PortMaster 装一个 aarch64 端口试跑。
-3. 确认可用后：在 Debian 线的 `docs/0-progress.md` 记录结果，把设备 quirk 的几个猜测值（旋转方向、温度 zone）改对。
+3. 只用手指操作一遍：点选、返回、拖动列表、屏幕键盘打字；进一个 RetroArch 游戏看虚拟手柄的位置和菜单键。
+4. 确认可用后：在 Debian 线的 `docs/0-progress.md` 记录结果，把设备 quirk 的几个猜测值（旋转方向、温度 zone）改对。
