@@ -128,11 +128,13 @@ $SUDO cp -r "$MODULES_DIR/$KVER" "$OVERLAY_BASE/lib/modules/"
 $SUDO depmod -b "$OVERLAY_BASE" "$KVER"
 
 # ---------------------------------------------------------------- 5. WMT 固件 + wmtctl + V168 overlay
-# 内核的 WMT 驱动写死从 /etc/firmware/WMT_SOC.cfg 读配置，所以固件放 /etc/firmware（和 Debian 版一致）
-log "装 WMT 固件：$(find "$FIRMWARE_DIR" -type f | wc -l) 个文件 -> /etc/firmware"
-$SUDO mkdir -p "$SYS/etc/firmware"
+# 内核的 WMT 驱动写死从 /etc/firmware/WMT_SOC.cfg 读配置。ROCKNIX 里 /etc/firmware 和 /usr/lib/firmware 都是指向
+# /run/kernel-overlays/firmware 的软链，initramfs 的 kernel-overlays-setup 在 switch_root 之前把 SYSTEM 里的
+# usr/lib/kernel-overlays/base/lib/firmware/* 软链到那里。所以固件要放进 kernel overlay 的 lib/firmware
+# （etc/firmware 是软链，往 etc/firmware 下写东西会落到宿主机上或直接失败）。
+log "装 WMT 固件：$(find "$FIRMWARE_DIR" -type f | wc -l) 个文件 -> usr/lib/kernel-overlays/base/lib/firmware"
 # cp -r（不带 -p）：文件归 root，权限位照抄；cp -a 会把 CI 用户的 uid 带进 squashfs
-$SUDO cp -r "$FIRMWARE_DIR"/* "$SYS/etc/firmware/"
+$SUDO cp -r "$FIRMWARE_DIR"/* "$OVERLAY_BASE/lib/firmware/"
 
 log "叠 overlay：$OVERLAY_DIR"
 $SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
@@ -255,7 +257,9 @@ check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/
 check "squashfs 里没有别的内核版本的模块目录" \
   sh -c "! grep 'lib/modules/[^/]*/modules.dep\$' '$1' | grep -v 'lib/modules/$KVER/' | grep -q ." _ "$LIST"
 check "squashfs 里有 V168 设备 quirk 目录" grep -q "quirks/devices/$DT_MODEL/" "$LIST"
-check "squashfs 里有 /etc/firmware/WMT_SOC.cfg" grep -q "/etc/firmware/WMT_SOC.cfg$" "$LIST"
+check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_SOC.cfg（/etc/firmware 运行时指到这里）" \
+  grep -q "kernel-overlays/base/lib/firmware/WMT_SOC.cfg$" "$LIST"
+check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
 check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" \
   sh -c "grep -q 'multi-user.target.wants/v168-wmt.service' '$1' && grep -q 'multi-user.target.wants/v168-wifi.service' '$1' && grep -q 'multi-user.target.wants/v168-growfs.service' '$1'" _ "$LIST"
 check "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" \
