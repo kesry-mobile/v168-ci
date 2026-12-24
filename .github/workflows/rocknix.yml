@@ -300,6 +300,8 @@ jobs:
       - name: 打包 boot-rocknix-v168.img（shim + 内核 + ROCKNIX initramfs + DTB）
         run: |
           set -euo pipefail
+          # upload/download-artifact 不保留可执行位
+          chmod +x kin/mkzimage64
           mkdir -p out/bootdir
           cp kin/v168.dtb out/v168-rocknix.dtb
           # ROCKNIX 的 init：boot= 是放 SYSTEM 的那个「盘」，disk= 是 /storage。FOLDER=<分区> 表示把分区挂上后
