@@ -22,22 +22,22 @@ mkdir -p "$LOG"
 TS=$(date +%Y%m%d-%H%M%S)
 
 report() {
-  echo "===== V168：界面没有在 5 分钟内启动（开机后 $(cut -d. -f1 /proc/uptime) 秒）====="
-  echo "--- 没起来的服务 ---"
+  echo "===== V168: UI did not start within 5 min (uptime $(cut -d. -f1 /proc/uptime) s) ====="
+  echo "--- failed units ---"
   systemctl --failed --no-legend --no-pager 2>&1
-  echo "--- 关键服务 ---"
+  echo "--- key services ---"
   for u in sway essway rocknix-autostart NetworkManager v168-wmt v168-wifi; do
     printf '%s: %s\n' "$u" "$(systemctl is-active "$u.service" 2>&1)"
   done
-  echo "--- 图形 ---"
-  echo "DRM 设备: $(ls /dev/dri 2>&1 | tr '\n' ' ')"
+  echo "--- graphics ---"
+  echo "DRM devices: $(ls /dev/dri 2>&1 | tr '\n' ' ')"
   echo "panfrost: $(ls /sys/bus/platform/drivers/panfrost/ 2>&1 | tr '\n' ' ')"
   dmesg | grep -i -E 'panfrost|mali|gpu' | tail -n 8
-  echo "--- 内核日志末尾 ---"
+  echo "--- dmesg tail ---"
   dmesg | tail -n 12
-  echo "--- 系统日志里的错误（最后 20 行）---"
+  echo "--- journal errors (last 20) ---"
   journalctl -b -p err --no-pager -n 20 2>&1 | cut -c1-160
-  echo "--- sway 日志末尾 ---"
+  echo "--- sway log tail ---"
   tail -n 10 /var/log/sway.log 2>&1
 }
 
@@ -49,4 +49,4 @@ systemctl stop essway.service sway.service 2>&1
 sleep 3
 report >/dev/console 2>&1
 report | while read -r line; do echo "$line" >/dev/kmsg; done
-echo "诊断信息已保存到 $LOG/boot-status-$TS.txt；USB 网络默认开启：ssh root@169.254.170.2（密码是 rocknix 的默认值 rocknix）" >/dev/console
+echo "Saved to $LOG/boot-status-$TS.txt. USB network is on: ssh root@169.254.170.2 (default password)" >/dev/console

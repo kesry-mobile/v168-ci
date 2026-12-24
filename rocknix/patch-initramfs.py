@@ -31,32 +31,32 @@ import stat
 import sys
 
 MARK_AFTER_STEP = '''  ${BOOT_STEP}
-  echo "v168-initramfs: ${BOOT_STEP} 完成" >/dev/kmsg
+  echo "v168-initramfs: ${BOOT_STEP} done" >/dev/kmsg
   [ -n "${DEBUG}" ] && break_after ${BOOT_STEP}
 '''
 
-MARK_BEFORE_SWITCH = '''echo "v168-initramfs: 所有步骤完成，切换到 systemd" >/dev/kmsg
+MARK_BEFORE_SWITCH = '''echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
 exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
 '''
 
 # 每一步里再细分：mount 调用、bind、umount、remount 都各打一行
 MARK_MOUNT_COMMON = '''    mount ${MOUNT_OPTIONS} $1 $2 >/dev/null 2>/dev/kmsg
     RC=$?
-    echo "v168-initramfs: mount -o $3 $1 -> $2（返回 $RC）" >/dev/kmsg
+    echo "v168-initramfs: mount -o $3 $1 -> $2 (rc=$RC)" >/dev/kmsg
     [ "$RC" -eq "0" ] && ERR_ENV=0 && break
 '''
 MARK_MOUNT_FOLDER = '''  mount_common "$target" "/dev/bind_tmp" "rw,noatime"
-  echo "v168-initramfs: $target 已挂到 /dev/bind_tmp，开始 bind ${OSNAME}_$(basename $2)" >/dev/kmsg
+  echo "v168-initramfs: $target mounted on /dev/bind_tmp, binding ${OSNAME}_$(basename $2) to $2" >/dev/kmsg
   mount_common "/dev/bind_tmp/${OSNAME}_$(basename $2)" "$2" "bind"
-  echo "v168-initramfs: $2 bind 完成" >/dev/kmsg
+  echo "v168-initramfs: bind to $2 done" >/dev/kmsg
   umount /dev/bind_tmp &>/dev/null
-  echo "v168-initramfs: /dev/bind_tmp 已卸载" >/dev/kmsg
+  echo "v168-initramfs: /dev/bind_tmp unmounted" >/dev/kmsg
   [ "$2" = "/flash" ] && mount -o remount,ro /flash
-  [ "$2" = "/flash" ] && echo "v168-initramfs: /flash 已重新挂成只读" >/dev/kmsg
+  [ "$2" = "/flash" ] && echo "v168-initramfs: /flash remounted read-only" >/dev/kmsg
 '''
 MARK_MOUNT_SYSROOT = '''    mount_part "/flash/${IMAGE_SYSTEM}" "/sysroot" "ro,loop"
   fi
-  echo "v168-initramfs: SYSTEM 已挂到 /sysroot；$(ls /sysroot | tr "\\n" " ")" >/dev/kmsg
+  echo "v168-initramfs: SYSTEM mounted on /sysroot: $(ls /sysroot | tr "\\n" " ")" >/dev/kmsg
 '''
 # USB 串口（正常镜像里也放一个；主机不连也不影响启动）
 # ROCKNIX 这份 init 用 boot=FOLDER=… / disk=FOLDER=… 时，要把分区里的 ${OSNAME}_flash / ${OSNAME}_storage
@@ -93,7 +93,7 @@ if [ -d /sys/kernel/config/usb_gadget ] && [ ! -d "$G" ]; then
   (
     while true; do
       [ -e /dev/ttyGS0 ] || { sleep 2; continue; }
-      echo "v168-initramfs: USB 串口可用" >/dev/kmsg
+      echo "v168-initramfs: USB serial (ttyGS0) available" >/dev/kmsg
       break
     done
     exec 4<>/dev/ttyGS0
@@ -131,22 +131,22 @@ MARK_CACHE = '''
     i=$((i + 1))
     sleep 1
   done
-  echo "v168-initramfs: cache 分区 = ${CACHE_DEV:-没找到}" >/dev/kmsg
+  echo "v168-initramfs: cache partition = ${CACHE_DEV:-not found}" >/dev/kmsg
   [ -n "$CACHE_DEV" ] || exit 0
   mkdir -p /v168cache
   if mount -t ext4 -o rw,noatime "$CACHE_DEV" /v168cache 2>/dev/null; then
-    echo "v168-initramfs: cache 分区已按 ext4 挂上，日志写在里面的 v168/boot.log" >/dev/kmsg
+    echo "v168-initramfs: cache partition mounted as ext4, log goes to v168/boot.log on it" >/dev/kmsg
     RAW=0
   else
-    echo "v168-initramfs: cache 分区挂不上 ext4，日志直接写进分区开头的原始数据" >/dev/kmsg
+    echo "v168-initramfs: cache partition is not ext4-mountable, log written raw at its start" >/dev/kmsg
     RAW=1
   fi
   while true; do
     {
-      echo "===== V168 启动日志（开机后 $(cut -d. -f1 /proc/uptime) 秒）====="
-      echo "--- 挂载表 ---"
+      echo "===== V168 boot log (uptime $(cut -d. -f1 /proc/uptime) s) ====="
+      echo "--- mounts ---"
       cat /proc/mounts
-      echo "--- 内核日志 ---"
+      echo "--- dmesg ---"
       dmesg
     } >/v168log.new 2>&1
     mv /v168log.new /v168log
@@ -266,7 +266,7 @@ def main():
         f.write(gzip.compress(write_newc(out), compresslevel=9, mtime=0))
     back = read_newc(gzip.decompress(open(dst, "rb").read()))
     init = [e for e in back if e[0] == "init"][0][4].decode()
-    assert init.count("v168-initramfs: ${BOOT_STEP} 完成") == 1 and "v168-initramfs: 所有步骤完成" in init
+    assert init.count("v168-initramfs: ${BOOT_STEP} done") == 1 and "v168-initramfs: all steps done" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
     assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)

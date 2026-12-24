@@ -437,7 +437,7 @@ has_status_service() {
   grep -q 'systemd/system/v168-cache-log.service$' "$1" && grep -q 'usr/sbin/v168-cache-log.sh$' "$1"
 }
 initramfs_has_markers() {
-  gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} 完成' >/dev/null && \
+  gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} done' >/dev/null && \
     ! gzip -dc "$OUT/initramfs.cpio.gz" | grep -a '    load_splash \\' >/dev/null
 }
 check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
