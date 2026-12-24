@@ -10,7 +10,7 @@
 #   * 内核用 make -k 编译：换内核版本后首轮编译错误一次报全，不用改一个错跑一轮；
 #   * initramfs 里的模块目录是 /lib/modules/7.3.9/（initfs/build-prod.sh --kver；init 按
 #     /lib/modules/*/ 找模块，不认版本号）；
-#   * Debian 13 rootfs 默认不出（dispatch 输入 build_rootfs=true 才出，模块是 7.3.9 的）。
+#   * Debian 13 rootfs 一起出（rootfs job 依赖 build，模块是 7.3.9 的）：artifact v168-rootfs-7.3.9。
 #
 # 出包路线与 build.yml 相同（原厂 LK 不改，kernel 段放 zimage64 shim，cmdline / initramfs 走 DTB），
 # 见 docs/7-不改LK启动Linux移植指南.md。
@@ -24,7 +24,6 @@
 #   initramfs      prod = rootfs/initramfs 生产 initramfs（默认）；rescue = initfs/ 的 Alpine rescue
 #   use_proxy      克隆内核仓是否走 gh-proxy
 #   upload_release 同时传 Release（tag = build-7.3.9-<sha7> / rootfs-7.3.9-<sha7>）
-#   build_rootfs   同时出 Debian 13 rootfs（artifact v168-rootfs-7.3.9；默认 false）
 #
 # 注意：两个工作流（build.yml 与本文件）的步骤内容是重复的 —— 改出包逻辑时两边一起改。
 #       7.3.9 实机跑通、7.0.10 退役后合成一份参数化的工作流。
@@ -55,10 +54,6 @@ on:
         description: '同时上传 Release（tag = build-7.3.9-<sha7>）'
         type: boolean
         default: false
-      build_rootfs:
-        description: '同时出 Debian 13 rootfs（模块为 7.3.9；artifact v168-rootfs-7.3.9）'
-        type: boolean
-        default: false
   push:
     branches: [main]
     paths:
@@ -67,6 +62,7 @@ on:
       - 'rootfs/initramfs/**'
       - 'tools/check_initramfs.py'
       - 'tools/pick_modules.py'
+      - 'rootfs/debian13/**'
 
 env:
   KERNEL_REPO: kesry-mobile/kernel
@@ -682,12 +678,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   rootfs:
-    name: Debian 13 rootfs - 7.3.9（模块来自 build 的 v168-modules-7.3.9；dispatch 输入 build_rootfs=true 才跑）
+    name: Debian 13 rootfs - 7.3.9（官方云镜像 rootfs + 模块来自 build 的 v168-modules-7.3.9）
     runs-on: ubuntu-latest
     # 2026-12-20: 不再自己克隆内核 + 编 modules（和 build job 重复，白等 ~8 分钟）——
     # 等 build 完事，直接下它的 v168-modules artifact（out/modtree/lib/modules）。
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.build_rootfs
     timeout-minutes: 240
     steps:
       - name: 检出 v168-ci
