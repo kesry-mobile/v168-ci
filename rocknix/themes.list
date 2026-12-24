@@ -1,0 +1,18 @@
+# 随镜像打包的社区主题。每行：名字<TAB>owner/repo<TAB>提交<TAB>archive/<提交>.zip 的 sha256
+# 名字就是主题目录名，也是 EmulationStation「UI 设置 > 主题」里显示的名字。
+#
+# 怎么挑的：ROCKNIX 的 EmulationStation 与 Batocera 同源（ROCKNIX wiki「Themes」），所以从 Batocera 官方主题列表
+# （updates.batocera.org/themes.json，也就是 EmulationStation 里「下载主题」用的那份）里按 GitHub 星数从高到低挑，
+# 去掉已经内置的 Art Book Next，再去掉单个超过 400 MB 的（Ckau-Book 1096 MB、PlayStation-X 950 MB，主要是视频）。
+# Alekfull-NX 是 Switch 风格（作者注明 inspired by Switch interface），设为默认主题。
+#
+# Alekfull NX —— Switch 风格（默认）
+Alekfull-NX	fagnerpc/Alekfull-NX	9b4e7bea2494f0bed7075d13bf6bf1514b9d2d5f	4b748fc2cefae89aed3ca575220c541aaa7908a55762604a4c5ca1a68216e6a7
+# Alekfull ARTFLIX —— Netflix 风格的封面墙
+Alekfull-ARTFLIX	fagnerpc/Alekfull-ARTFLIX	59d7edc6e9998584c4b28601c864fe1b3bf092ac	e064479c3e496aaa3fc089967e17d63a42f6d6408867b446f36ae9e971b5b19a
+# Epic Noir —— 深色的经典主题
+es-theme-epicnoir	c64-dev/es-theme-epicnoir	105d2bb6b7986a55cb7e9dd073c6e18a3a61595b	90699eed405e0bb9e6db7c88f6aa6373dbf2ec0d28248c9f5f61ef38009623f8
+# Retrofix —— 复古海报风
+es-theme-retrofix	20GotoTen/es-theme-retrofix	6f8f10335936a82039ecdfc5955c3756a3a70d1d	3d47ad9d4ca89ead417f94f3a36dd2ba7af7fbd5db323314ea353874d325ce07
+# Colorful Simplified —— 轻量的图标风
+colorful-simplified-es	anthonycaccese/colorful-simplified-es	037f228c27384596d8411c3574c63bc503585ba2	ec1941e92dbead69460e24411c5814ee5d1d9a89479573bdd7bf029397639199

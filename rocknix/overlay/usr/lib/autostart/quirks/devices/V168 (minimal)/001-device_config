@@ -21,3 +21,15 @@ EOF
 cat <<EOF >/storage/.config/profile.d/410-gpu_freq
 GPU_FREQ=("/sys/devices/platform/13040000.gpu/devfreq/13040000.gpu")
 EOF
+
+# 镜像内置的主题。ROCKNIX 的 EmulationStation 只扫用户目录（/storage/.config/emulationstation/themes、
+# /storage/roms/themes），不扫只读系统里的 /usr/share/themes，所以每次开机按 build-rootfs.sh 写的清单做软链。
+# （ROCKNIX 自己只给默认主题做了一个叫 system-theme 的软链。）
+THEME_LIST=/usr/share/themes/v168-theme-sets.txt
+if [ -r "${THEME_LIST}" ]; then
+  mkdir -p /storage/.config/emulationstation/themes
+  while read -r theme; do
+    [ -n "${theme}" ] && [ -d "/usr/share/themes/${theme}" ] && \
+      ln -sfn "/usr/share/themes/${theme}" "/storage/.config/emulationstation/themes/${theme}"
+  done <"${THEME_LIST}"
+fi

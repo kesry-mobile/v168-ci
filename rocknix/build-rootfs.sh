@@ -25,6 +25,11 @@ OVERLAY_DIR="${SCRIPT_DIR}/overlay"
 STUBS_DIR="${SCRIPT_DIR}/stubs"
 DTB=""
 KERNEL_IMAGE=""
+THEMES_SRC=""      # fetch-themes.sh 的输出目录；不给就不装社区主题
+DEFAULT_THEME="Alekfull-NX"   # 默认主题：Switch 风格的 Alekfull NX
+OVERLAY_TARBALL=""  # libretro/common-overlays 的源码包（取触摸手柄覆盖层用）；不给就不装
+OVERLAY_COMMIT=ea3f2bf187ae814fdd90431cf796dfe1438cf98c   # 与 ROCKNIX 的 retroarch-overlays 包同一个提交
+OVERLAY_SHA256=4025f26129d3278aa650acffab6a7823c79299d0de0dd9e2599440fb47e649dd
 OUT=""
 WORK=""
 LEVEL=19
@@ -42,6 +47,8 @@ usage() {
   --firmware      WMT 固件目录（artifacts/wmt/firmware，含 WMT_SOC.cfg）
   --dtb           V168 的 dtb：读 model 来核对设备 quirk 目录名
   --kernel-image  V168 的 Image，留档到 rocknix_flash/KERNEL
+  --themes        fetch-themes.sh 解好的社区主题目录（每个主题一个子目录），装进 /usr/share/themes
+  --overlay-tarball  libretro/common-overlays 源码包（archive/<提交>.tar.gz），装触摸手柄覆盖层
   --out           输出目录：initramfs.cpio.gz、SYSTEM、v168-rocknix-rootfs.simg、rocknix-rootfs-info.txt
   --level         squashfs 的 zstd 压缩级别（默认 19，与 ROCKNIX 自己的镜像一致）
 EOF
@@ -57,6 +64,8 @@ while [ $# -gt 0 ]; do
     --stubs) STUBS_DIR=$2; shift 2 ;;
     --dtb) DTB=$2; shift 2 ;;
     --kernel-image) KERNEL_IMAGE=$2; shift 2 ;;
+    --themes) THEMES_SRC=$2; shift 2 ;;
+    --overlay-tarball) OVERLAY_TARBALL=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --work) WORK=$2; shift 2 ;;
     --level) LEVEL=$2; shift 2 ;;
@@ -178,6 +187,13 @@ else
   echo 'gpu.driver=panfrost' | $SUDO tee -a "$SETTINGS" >/dev/null
 fi
 echo "  gpu.driver=panfrost"
+if [ -n "$OVERLAY_TARBALL" ]; then
+  # 游戏里用触摸手柄覆盖层代替边框装饰：两者在 RetroArch 里是同一个「覆盖层」，只能二选一。
+  # ROCKNIX 每次启动游戏都按 bezel / overlayset 这两项重写 RetroArch 的覆盖层设置（setsettings.sh 的 set_overlay）。
+  set_default global.bezel none
+  echo 'global.overlayset=gamepads/gba_easy_touch/v168-touch.cfg' | $SUDO tee -a "$SETTINGS" >/dev/null
+  echo "  global.overlayset=gamepads/gba_easy_touch/v168-touch.cfg"
+fi
 
 # RetroArch 自己的菜单（游戏里按快捷键进的那个）不跟着 system.language 走，默认英文、字体里也没有汉字：
 # 语言改成简体中文（libretro.h 的 RETRO_LANGUAGE_CHINESE_SIMPLIFIED = 12），ozone 菜单和屏幕提示改用
@@ -194,7 +210,97 @@ for key in ozone_font xmb_font video_font_path; do
     echo "${key} = \"${RA_FONT}\"" | $SUDO tee -a "$RA_CFG" >/dev/null
   fi
 done
+if [ -n "$OVERLAY_TARBALL" ]; then
+  # ozone 菜单不认触摸；materialui 是按触屏设计的，覆盖层上的菜单键打开它之后能用手指操作
+  if $SUDO grep -q '^menu_driver = ' "$RA_CFG"; then
+    $SUDO sed -i 's|^menu_driver = .*|menu_driver = "materialui"|' "$RA_CFG"
+  else
+    echo 'menu_driver = "materialui"' | $SUDO tee -a "$RA_CFG" >/dev/null
+  fi
+  echo 'input_overlay_hide_when_gamepad_connected = "true"' | $SUDO tee -a "$RA_CFG" >/dev/null
+  echo "  retroarch: menu_driver=materialui，接上手柄时自动隐藏触摸覆盖层"
+fi
 echo "  retroarch: user_language=12（简体中文），ozone_font / xmb_font / video_font_path = Noto Sans CJK SC"
+
+# ---------------------------------------------------------------- 6b. 社区主题
+# ROCKNIX 的 EmulationStation 只扫用户目录（/storage/.config/emulationstation/themes、/storage/roms/themes），
+# 不扫 /usr/share/themes；镜像里的主题放后者，设备 quirk（001-device_config）每次开机按清单做软链过去。
+# 默认主题设成 Switch 风格的 Alekfull NX。它的系统画面资源有 1080p / 720p / 540p 三档，没选过时 EmulationStation 用
+# 第一个声明的那档（1080p）；面板是 1280x720，所以把 720p 那行挪到最前面。这里不去改全局的 ThemeSystemView 设置：
+# 别的主题（如 ARTFLIX）也有叫 systemview 的子集但取值不同，留着全局值会让它们的条件变量失效。
+THEMES_DIR="$SYS/usr/share/themes"
+ES_CFG="$SYS/usr/config/emulationstation/es_settings.cfg"
+if [ -n "$THEMES_SRC" ]; then
+  [ -d "$THEMES_SRC" ] || die "找不到主题目录：$THEMES_SRC"
+  [ -f "$THEMES_SRC/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在 $THEMES_SRC 里"
+  for d in "$THEMES_SRC"/*/; do
+    n=$(basename "$d")
+    [ -f "$d/theme.xml" ] || die "主题 $n 根目录没有 theme.xml"
+  done
+  log "装社区主题：$(ls "$THEMES_SRC" | tr '\n' ' ')（默认 $DEFAULT_THEME）"
+  $SUDO cp -r "$THEMES_SRC"/* "$THEMES_DIR/"
+  { ls "$THEMES_SRC"; echo es-theme-art-book-next; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
+  $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
+  $SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n</config>|" "$ES_CFG"
+  NX_CFG="$THEMES_DIR/$DEFAULT_THEME/config.xml"
+  NX_720='<include subset="systemview" name="HD 720p">./systemview/hd.xml</include>'
+  NX_1080='<include subset="systemview" name="Full HD 1080p">./systemview/fullhd.xml</include>'
+  $SUDO grep -qF "$NX_720" "$NX_CFG" && $SUDO grep -qF "$NX_1080" "$NX_CFG" || die "Alekfull-NX 的 config.xml 里找不到 720p / 1080p 两行（上游变了？）"
+  $SUDO sed -i '\#<include subset="systemview" name="HD 720p">#d' "$NX_CFG"
+  $SUDO sed -i "\#<include subset=\"systemview\" name=\"Full HD 1080p\">#i\\$NX_720" "$NX_CFG"
+  $SUDO grep -n 'subset="systemview"' "$NX_CFG"
+  $SUDO cat "$ES_CFG"
+fi
+
+# ---------------------------------------------------------------- 6c. 触摸手柄（RetroArch 的屏幕覆盖层）
+# V168 没有 ABXY 和方向键，复古游戏靠 RetroArch 的屏幕覆盖层当虚拟手柄：common-overlays 里的
+# gamepads/gba_easy_touch 是按触摸设计的一套（方向键和四个斜角、A/B、L/R/L2/R2、开始、选择、快进、
+# 菜单键、切换布局的小图标）。ROCKNIX 的 retroarch-overlays 只装了那个仓库的 borders / ctr / effects /
+# keyboards / misc，没带 gamepads，这里从同一个提交把这一个目录取进来。
+#
+# 原文件 gba_dpad_fix.cfg 里有 16 组带名字的布局（竖屏 / 横屏 / 带摇杆 / 带连发…），RetroArch 默认只用第一组，
+# 而第一组是竖屏的；这里把「landscape」那一组抽成单组文件 v168-touch.cfg。切换布局的小图标指向别的组，
+# 在单组文件里按了没有反应，不影响使用。
+OVERLAY_DIR="$SYS/usr/share/retroarch-overlays/gamepads/gba_easy_touch"
+if [ -n "$OVERLAY_TARBALL" ]; then
+  [ -f "$OVERLAY_TARBALL" ] || die "找不到 common-overlays 源码包：$OVERLAY_TARBALL"
+  got=$(sha256sum "$OVERLAY_TARBALL" | cut -d' ' -f1)
+  [ "$got" = "$OVERLAY_SHA256" ] || die "common-overlays 源码包 sha256 不对：期望 $OVERLAY_SHA256，实际 $got"
+  $SUDO python3 - "$OVERLAY_TARBALL" "$OVERLAY_DIR" <<'PYOV'
+import os, re, sys, tarfile
+tarball, dest = sys.argv[1], sys.argv[2]
+prefix = "gamepads/gba_easy_touch/"
+os.makedirs(dest, exist_ok=True)
+with tarfile.open(tarball, "r:gz") as tf:
+    for m in tf.getmembers():
+        parts = m.name.split("/", 1)
+        if len(parts) != 2 or not parts[1].startswith(prefix) or not m.isfile():
+            continue
+        rel = parts[1][len(prefix):]
+        if rel.startswith("src/") or rel in ("export.ps1", "readme.md", "gba.cfg"):
+            continue
+        out = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with tf.extractfile(m) as src, open(out, "wb") as dst:
+            dst.write(src.read())
+        os.chmod(out, 0o644)
+lines = open(os.path.join(dest, "gba_dpad_fix.cfg"), encoding="utf-8").read().splitlines()
+# 找名字叫 landscape 的那一组（overlayN_*），其余组丢掉
+start = next(i for i, l in enumerate(lines) if re.match(r'^overlay\d+_name = "landscape"$', l))
+num = re.match(r"^overlay(\d+)_", lines[start]).group(1)
+block = []
+for l in lines[start:]:
+    if l.startswith("overlay%s_" % num):
+        block.append(l)
+    elif l.strip():
+        break
+out = ["overlays = 1"] + [re.sub(r"^overlay%s_" % num, "overlay0_", l) for l in block]
+open(os.path.join(dest, "v168-touch.cfg"), "w", encoding="utf-8").write("\n".join(out) + "\n")
+print("  触摸手柄覆盖层：%d 行，%d 个按键区" % (len(out), sum(1 for l in out if re.match(r"^overlay0_desc\d+ =", l))))
+PYOV
+  [ -f "$OVERLAY_DIR/v168-touch.cfg" ] && [ -f "$OVERLAY_DIR/img/action_button_A.png" ] || die "触摸手柄覆盖层没有装好"
+  log "装触摸手柄覆盖层 -> usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg"
+fi
 
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
@@ -278,6 +384,19 @@ check_not() {
 }
 has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
+es_cfg_has_default_theme() { $SUDO grep -q "^\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />$" "$ES_CFG"; }
+nx_720p_is_first() { $SUDO grep -n 'subset="systemview"' "$THEMES_DIR/$DEFAULT_THEME/config.xml" | head -1 | grep -q 'name="HD 720p"'; }
+overlay_images_present() {
+  local img
+  $SUDO grep -o 'img/[A-Za-z0-9_.-]*[.]png' "$SYS/usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg" | sort -u | \
+    while read -r img; do
+      grep -q "gamepads/gba_easy_touch/$img$" "$LIST" || { echo "缺 $img" >&2; return 1; }
+    done
+}
+touch_defaults_present() {
+  $SUDO grep -q '^global.bezel=none$' "$SETTINGS" && $SUDO grep -q '^global.overlayset=gamepads/gba_easy_touch/v168-touch.cfg$' "$SETTINGS"
+}
+ra_menu_is_touch_friendly() { $SUDO grep -q '^menu_driver = "materialui"$' "$RA_CFG"; }
 ra_cfg_is_chinese() { $SUDO grep -q '^user_language = "12"$' "$RA_CFG" && $SUDO grep -q "^ozone_font = \"${RA_FONT}\"" "$RA_CFG"; }
 has_x86_compat_stack() {
   grep -q '/usr/bin/box64$' "$1" && grep -q '/usr/bin/box86$' "$1" && grep -q 'etc/binfmt.d/box64.conf$' "$1"
@@ -309,6 +428,23 @@ check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-th
 $SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
   || die "主题 fonts.xml 里没有 lang=\"zh\" 的字体设置（上游变了？）"
 echo "  OK   主题 fonts.xml 在中文下改用 Noto Sans CJK"
+# 触摸手柄：覆盖层文件和图片在，默认设置指向它，RetroArch 菜单能触摸
+if [ -n "$OVERLAY_TARBALL" ]; then
+  check "squashfs 里有触摸手柄覆盖层 usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg" \
+    grep -q "retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg$" "$LIST"
+  check "覆盖层引用的按键图片都在" overlay_images_present
+  check "默认设置里 global.bezel=none、global.overlayset 指向触摸手柄" touch_defaults_present
+  check "retroarch.cfg 的菜单是 materialui" ra_menu_is_touch_friendly
+fi
+# 社区主题：每个主题目录都在、清单文件在、默认主题已写进 es_settings.cfg
+if [ -n "$THEMES_SRC" ]; then
+  for n in $(ls "$THEMES_SRC"); do
+    check "squashfs 里有社区主题 $n" grep -q "themes/$n/theme.xml$" "$LIST"
+  done
+  check "squashfs 里有内置主题清单 usr/share/themes/v168-theme-sets.txt" grep -q "themes/v168-theme-sets.txt$" "$LIST"
+  check "es_settings.cfg 的默认主题是 $DEFAULT_THEME" es_cfg_has_default_theme
+  check "Alekfull-NX 的系统画面资源默认用 720p（config.xml 里排在第一）" nx_720p_is_first
+fi
 # Port 游戏：PortMaster 的安装包和工具都在镜像里（端口游戏本身要从网络下载）
 check "squashfs 里有 PortMaster 安装包 usr/config/PortMaster/release/PortMaster.zip" \
   grep -q "usr/config/PortMaster/release/PortMaster.zip$" "$LIST"
@@ -334,6 +470,8 @@ PY
   echo "kernel_release=$KVER"
   echo "modules=$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l)"
   echo "dt_model=$DT_MODEL"
+[ -n "$OVERLAY_TARBALL" ] && echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
+if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（系统画面资源默认 720p）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"
   echo "kernel_cmdline=boot=FOLDER=LABEL=$PART_LABEL disk=FOLDER=LABEL=$PART_LABEL ..."
   for f in initramfs.cpio.gz SYSTEM v168-rocknix-rootfs.simg; do
