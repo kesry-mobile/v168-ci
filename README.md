@@ -85,6 +85,8 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - 刷法：`fastboot flash linux v168-rocknix-rootfs.simg`（会盖掉 linux 分区上的 Debian）+ `fastboot flash boot boot-rocknix-v168.img`；
 - 用户态不从头编：ROCKNIX 的构建系统要编几千个包，官方 H700 镜像和本机同为 4×A53，只换与设备有关的部分；
 - 在线更新、`installtointernal`、`fs-resize` 在 V168 版里被停用（会覆盖掉 V168 的模块 / 配置，或重写手机分区表）；
+- 界面默认简体中文（EmulationStation 的 zh_CN 翻译 + RetroArch 中文菜单，字体用镜像自带的 Noto Sans CJK SC），内置主题 Art Book Next；
+- Port 游戏：ROCKNIX 自带 PortMaster 和 box64 / box86 转译层，端口游戏本身要在 PortMaster 界面里联网下载；内核为此把 `FUSE_FS` 改成内置；
 - 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**产物还没有上过真机。**
 
 ## 文档约定
