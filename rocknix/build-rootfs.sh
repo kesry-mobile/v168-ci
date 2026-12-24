@@ -132,10 +132,10 @@ $SUDO depmod -b "$OVERLAY_BASE" "$KVER"
 log "装 WMT 固件：$(find "$FIRMWARE_DIR" -type f | wc -l) 个文件 -> /etc/firmware"
 $SUDO mkdir -p "$SYS/etc/firmware"
 # cp -r（不带 -p）：文件归 root，权限位照抄；cp -a 会把 CI 用户的 uid 带进 squashfs
-$SUDO cp -r "$FIRMWARE_DIR"/. "$SYS/etc/firmware/"
+$SUDO cp -r "$FIRMWARE_DIR"/* "$SYS/etc/firmware/"
 
 log "叠 overlay：$OVERLAY_DIR"
-$SUDO cp -r "$OVERLAY_DIR"/. "$SYS/"
+$SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
 $SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
 $SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
 # quirk 目录里的脚本必须可执行（ROCKNIX 的约定）；目录名 = 设备树 model，这里核对一遍
