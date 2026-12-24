@@ -28,26 +28,38 @@ rootfs/          用户态集成包：initramfs 的 init（rescue 用）+ debian
                  apt 装 packages.list、装模块/WMT 固件(/etc/firmware)/wmtctl/overlay、打 ext4 +
                  Android sparse 镜像）
 workflows/       可执行的操作流程（刷机、构建、回滚）
-.github/         CI 工作流：**只有 build.yml 一个** —— 内核 + zimage64 shim + initramfs（prod/rescue）
-                 + boot.img（tools/bootimg.py）+ 打包脚本校验，产物 artifact `v168-build`
-                 （不再出 LK 产物；原厂 LK 不改，`lk/patch_stock_lk.py` 留在仓库里备用）
+.github/         CI 工作流：`build.yml`（7.0.10 内核：内核 + zimage64 shim + initramfs + boot.img + Debian 13 rootfs，
+                 artifact `v168-build` / `v168-modules` / `v168-rootfs`）、`build-7.3.9.yml`（7.3.9 内核，
+                 同一套步骤，artifact 名字带 `-7.3.9`）、`edk2.yml`（UEFI）。不再出 LK 产物；原厂 LK 不改，
+                 `lk/patch_stock_lk.py` 留在仓库里备用
 ```
 
-> CI 入口只有 `.github/workflows/build.yml`（2026-12-19 把原来的 kernel.yml / shim.yml / lk.yml /
-> lk-patch.yml / bootimg-check.yml 合并进来）。dispatch 输入：`kernel_branch`（默认 `v168-7.0.10`）、
-> `defconfig`（默认 `v168_defconfig`）、`initramfs`（`prod` 默认 / `rescue`）、`use_proxy`、`upload_release`。
+> 内核出包有两条线，各一个工作流文件：`build.yml`（内核分支默认 `v168-7.0.10`，2026-12-19 由 kernel.yml /
+> shim.yml / lk.yml / lk-patch.yml / bootimg-check.yml 合并而来）和 `build-7.3.9.yml`（内核分支默认 `v168-7.3.9`，
+> 2026-12-24 新增）。dispatch 输入相同：`kernel_branch`、`defconfig`（默认 `v168_defconfig`）、
+> `initramfs`（`prod` 默认 / `rescue`）、`use_proxy`、`upload_release`。
+> 两条线的 **ccache 单独一份**（`build-7.3.9.yml` 用固定标签 `v168-7.3.9`，两边都不回退到对方的缓存）。
+> 两个工作流的步骤内容是重复的，改出包逻辑时两边一起改。
 
 `docs/`、`tools/`、`artifacts/`、`initfs/`、`.github/` 已建立（各带一份说明文件），`workflows/` 在对应内容落地时创建。
 
 ### CI 产物（2026-12-20 起）
 
-`build.yml` 两个 job（`rootfs` 依赖 `build`）：
+`build.yml`（7.0.10）两个 job（`rootfs` 依赖 `build`）：
 
 | job | artifact | 内容 |
 | --- | --- | --- |
 | `build` | `v168-build` | `rescue-boot-v168.img`（带 initramfs、不挂分区）、`boot-linux-v168.img`（无 initramfs，`root=PARTLABEL=linux`）、`Image`、`v168.dtb`/`v168-linux.dtb`、`kernel*.shim`、`initramfs.cpio.gz`、`build-info.txt`、`SHA256SUMS` |
 | `build` | `v168-modules` | `out/modtree/lib/modules/**/*.ko*` + `modules.*`（247 个 `.ko.zst`，给 rootfs job 复用，不自己编内核） |
 | `rootfs` | `v168-rootfs` | `v168-debian13-rootfs.simg`（Android sparse，**线刷用**）、`v168-debian13-rootfs.img.gz`、`rootfs-info.txt`、`SHA256SUMS` |
+
+`build-7.3.9.yml`（7.3.9，2026-12-24 起）同样两个 job，artifact 名字都带 `-7.3.9`，两张镜像的文件名也带：
+
+| job | artifact | 内容 |
+| --- | --- | --- |
+| `build` | `v168-build-7.3.9` | `rescue-boot-v168-7.3.9.img`、`boot-linux-v168-7.3.9.img`、`Image`、`v168.dtb` / `v168-linux.dtb`、`kernel*.shim`、`initramfs.cpio.gz`（模块在 `/lib/modules/7.3.9/`）、`build-info.txt`、`SHA256SUMS` |
+| `build` | `v168-modules-7.3.9` | 7.3.9 的完整模块树（给 rootfs job 复用） |
+| `rootfs` | `v168-rootfs-7.3.9` | Debian 13 rootfs（模块 7.3.9）：`v168-debian13-rootfs.simg`、`.img.gz`、`rootfs-info.txt`、`SHA256SUMS` |
 
 - rootfs 基础 chroot 用 `actions/cache` 缓存，key = `hashFiles('rootfs/debian13/packages.list')`；
 - 原厂 LK 的 fastboot sparse 只认 RAW+DONT_CARE → **必须刷 `.simg`**（raw 镜像会被 fastboot 重编码出 FILL → `Unknown chunk type`）；
@@ -60,6 +72,8 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - `docs/` 下按 `N-主题.md` 命名，编号连续、定下后不改名；`0-progress.md` 固定为进度总览，每次有实质进展都要更新它。
 - 每个专题文档写清：结论、证据（本机镜像 / 源码 / 社区链接 / 实测）、风险与待验证项。
 - 当前文档：[0-progress.md](docs/0-progress.md)（进度索引）、[1-lk-boot-64bit.md](docs/1-lk-boot-64bit.md)（LK 引导 64 位内核探查与实机结论）、[2-bootimg-analysis.md](docs/2-bootimg-analysis.md)（原机 boot.img 拆包分析）、[3-64bit-chain.md](docs/3-64bit-chain.md)（64 位启动链）、[4-watchdog.md](docs/4-watchdog.md)（看门狗）、[5-wmt-port.md](docs/5-wmt-port.md)（WMT/WiFi/BT/GPS 移植与 Go 用户态）、[6-modem-port.md](docs/6-modem-port.md)（modem 移植，暂停）、[7-不改LK启动Linux移植指南.md](docs/7-不改LK启动Linux移植指南.md)（第三方 zimage64 shim 方案）、[8-rootfs-7.0.10.md](docs/8-rootfs-7.0.10.md)（7.0.10 rootfs 集成包）、[9-edk2-mt6735-community-research.md](docs/9-edk2-mt6735-community-research.md)（EDK2：MT6735 / MT6737 社区移植调研与路线）。
+- 2026-12-23 起追加：[10-edk2-port.md](docs/10-edk2-port.md)（EDK2 移植设计）、[11-uefi-install.md](docs/11-uefi-install.md)（安装 UEFI 并引导 Debian 13）。
+- 2026-12-24 追加：[12-kernel-7.3.9-rebuild.md](docs/12-kernel-7.3.9-rebuild.md)（内核换代：按 v168-7.0.10 相对上游的差异重建 v168-7.3.9——差异基准、重建步骤、7.0.10 → 7.3.9 的冲突与接口适配清单、`build-7.3.9.yml`）。
 
 ## 工具约定
 

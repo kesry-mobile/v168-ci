@@ -1,9 +1,9 @@
 # 12 · 内核换代：按 v168-7.0.10 的差异重建 v168-7.3.9
 
 - 日期：2026-12-24
-- 分支：kernel `v168-7.3.9`（重建；旧分支头 `404cd0715` 备份在 `backup/v168-7.3.9-20261224`）
+- 分支：kernel `v168-7.3.9` = `ac2445e88`（重建；旧分支头 `404cd0715` 备份在 `backup/v168-7.3.9-20261224`）
 - 配套：v168-ci `.github/workflows/build-7.3.9.yml`（artifact 名字带 `-7.3.9`）
-- 状态：**CI 编译通过、出包成功；还没有上过真机**（见第 6 节）
+- 状态：**CI 编译通过、出包成功**（run `51496322192`）；**还没有上过真机**（见第 6 节）
 
 ## 1. 结论
 
@@ -52,6 +52,8 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
 5. **校验整树：** 真实差异里的 342 个新增文件在新分支里全部存在；逐个比对 blob，除有意采用上游版本的文件外
    应与 `v168-7.0.10` 完全一致。
 6. **CI 编译**（`build-7.3.9.yml`，`make -k` 把错误一次报全），按报错做接口适配（第 4 节），直到出包。
+   这次三轮：第 1 轮 run `51490858980` 报 1 个错（`strncpy`），第 2 轮 run `51493295669` 报 3 类错
+   （`of_gpio.h`、`drm_panel_init`、cfg80211 签名），第 3 轮 run `51496322192` 全绿。
 7. **替换远端分支：** 旧分支头先推一个 `backup/…` 分支，再 `git push --force` 新分支到 `v168-<版本>`。
 
 ## 4. 7.0.10 → 7.3.9 的冲突与接口适配清单
@@ -80,15 +82,19 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
   镜像文件名 `rescue-boot-v168-7.3.9.img`、`boot-linux-v168-7.3.9.img`。
 - 内核用 `make -k` 编译：换版本后的第一轮把编译错误一次报全。
 - initramfs 里的模块目录是 `/lib/modules/7.3.9/`（`initfs/build-prod.sh --kver`；`init` 按 `/lib/modules/*/` 找模块，不再写死版本号）。
-- Debian 13 rootfs 默认不出，dispatch 时 `build_rootfs=true` 才出。
+- Debian 13 rootfs 一起出：`rootfs` job 依赖 `build`，artifact `v168-rootfs-7.3.9`（模块是 7.3.9 的，基础 chroot 缓存与 7.0.10 线共用——那份缓存与内核无关）。
 
 两个工作流的步骤内容是重复的，改出包逻辑时两边一起改；7.3.9 实机跑通、7.0.10 退役后合成一份。
 
 ## 6. 现状与下一步
 
-- CI：`build-7.3.9` 首次全绿见 `docs/0-progress.md` 第 97 条。
+- CI（run `51496322192`，内核 `ac2445e88`，`v168_defconfig`）：`Image` 19,216,392 B（7.0.10 是 18,212,872 B）、
+   `v168.dtb` 28,803 B、模块 295 个（7.0.10 是 297）、initramfs 13 个 `.ko` 在 `/lib/modules/7.3.9/`；
+   `rescue-boot-v168-7.3.9.img` 14,196,736 B（sha256 `c24d8b86e3ee…`，boot 分区上限 16 MiB）、
+   `boot-linux-v168-7.3.9.img` 8,081,408 B（sha256 `1c360c901c7b…`）；boot 头部校验与原机黄金回环都通过。
+   ccache 是 7.3.9 单独的新缓存（`cache-hit=false`，首轮冷编译约 17 分钟）。
 - **未上真机。** 验证顺序：`fastboot boot rescue-boot-v168-7.3.9.img`（带 initramfs，不挂分区）看能否进
   initramfs 的串口 shell；再 `fastboot boot boot-linux-v168-7.3.9.img` 引导 eMMC 上现有的 Debian 13
-  （里面的模块是 7.0.10 的，Wi-Fi / 蓝牙要等 7.3.9 的 rootfs：dispatch 时 `build_rootfs=true`）。
+  （里面的模块是 7.0.10 的，Wi-Fi / 蓝牙等需要模块的功能要刷 `v168-rootfs-7.3.9` 里的 rootfs 才能用）。
 - 换内核后第一次启动要和 7.3.9 之前的开机日志逐项比对（CPU 数、内存、eMMC、面板 / fbcon、USB 串口与网络），
   有差异按第 4 节的接口清单先查。
