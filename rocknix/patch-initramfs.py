@@ -1,90 +1,101 @@
 #!/usr/bin/env python3
-"""改 ROCKNIX 官方 initramfs 的 init，给 V168 加两种东西（正常镜像用 markers，调试版 boot.img 用 debug）。
+"""改 ROCKNIX 官方 initramfs 的 init，给 V168 加进度行和 USB 串口，并跳过两个会动屏幕的步骤。
 
-markers（正常镜像每次都用）：init 每做完一个启动步骤（挂载 flash / 挂载 SYSTEM / 挂载 storage / …）就在屏幕上
-打一行「v168-initramfs: <步骤> 完成」。界面正常启动后这些行会被盖掉；如果卡在 initramfs 里，屏幕上最后一行就是
-卡住的位置。
+第一次实机启动时，屏幕在 initramfs 挂上 linux 分区之后变黑，之后再没有任何输出，又没有可用的调试通道，
+所以正常镜像的 initramfs 做这些改动：
 
-debug（调试版 boot.img，配合同名调试版 boot.img 的 cmdline：console=ttyGS0、systemd.debug_shell=ttyGS0）：
-  1. 放进本机内核的 usb-conn-gpio.ko 并在 init 开头加载 —— 没有它 OTG 口不会切到设备模式，USB 串口起不来；
-  2. 在 init 里起一个 CDC ACM 的 USB 串口，主机连上后把内核日志和 init 的跟踪日志（set -x）发过去，并给一个 shell；
-  3. 在 switch_root 之前把挂载表和内核日志末尾写进跟踪日志，并关掉上面两个后台进程，把串口让给 systemd 的调试 shell。
-  调试版下屏幕不再显示 init 自己的输出（都进了跟踪日志），内核日志照旧。
+* 进度行：init 每做完一个启动步骤（挂载 flash / 挂载 SYSTEM / 挂载 storage / …）就往 /dev/kmsg 打一行
+  「v168-initramfs: <步骤> 完成」；每次 mount 调用、bind、卸载、重新挂载也各打一行（含返回值）。
+  界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕上最后一行就是卡住的位置。
+* 跳过 set_consolefont（换控制台字体）和 load_splash（清屏并画 ROCKNIX 图标）两步，让内核和 systemd 的输出
+  一直留在屏幕上。
+* USB 串口：放进本机内核的 usb-conn-gpio.ko 并在 init 开头加载，起一个 CDC ACM 的 USB 串口；主机连上后
+  每 10 秒收到一次挂载表和内核日志末尾，并有一个 shell。init 自己的输出仍然打到屏幕。
 
-用法：python3 rocknix/patch-initramfs.py markers <initramfs.cpio.gz> <out.cpio.gz>
-      python3 rocknix/patch-initramfs.py debug   <initramfs.cpio.gz> <out.cpio.gz> <lib/modules 目录>
+调试版 boot.img 用同一份改过的 initramfs，只是 cmdline 多了 console=ttyGS0（内核和 systemd 的输出也进 USB 串口）
+和 systemd.debug_shell=ttyGS0（进入真正的系统后 USB 串口上有一个 root shell）。
+
+用法：python3 rocknix/patch-initramfs.py <initramfs.cpio.gz> <out.cpio.gz> <lib/modules 目录>
 """
+
 import gzip
 import os
 import stat
 import sys
 
 MARK_AFTER_STEP = '''  ${BOOT_STEP}
-  echo "v168-initramfs: ${BOOT_STEP} 完成" >/dev/console
+  echo "v168-initramfs: ${BOOT_STEP} 完成" >/dev/kmsg
   [ -n "${DEBUG}" ] && break_after ${BOOT_STEP}
 '''
 
-MARK_BEFORE_SWITCH = '''echo "v168-initramfs: 所有步骤完成，切换到 systemd" >/dev/console
+MARK_BEFORE_SWITCH = '''echo "v168-initramfs: 所有步骤完成，切换到 systemd" >/dev/kmsg
 exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
 '''
 
-DEBUG_BLOCK = r'''
-# ===== V168 调试通道（只有调试版 boot.img 才有这段）=====
-# USB 串口（CDC ACM）：主机连上后能看到内核日志和 init 的跟踪日志，并得到一个 shell。
+# 每一步里再细分：mount 调用、bind、umount、remount 都各打一行
+MARK_MOUNT_COMMON = '''    mount ${MOUNT_OPTIONS} $1 $2 >&${SILENT_OUT} 2>&1
+    RC=$?
+    echo "v168-initramfs: mount -o $3 $1 -> $2（返回 $RC）" >/dev/kmsg
+    [ "$RC" -eq "0" ] && ERR_ENV=0 && break
+'''
+MARK_MOUNT_FOLDER = '''  mount_common "$target" "/dev/bind_tmp" "rw,noatime"
+  echo "v168-initramfs: $target 已挂到 /dev/bind_tmp，开始 bind ${OSNAME}_$(basename $2)" >/dev/kmsg
+  mount_common "/dev/bind_tmp/${OSNAME}_$(basename $2)" "$2" "bind"
+  echo "v168-initramfs: $2 bind 完成" >/dev/kmsg
+  umount /dev/bind_tmp &>/dev/null
+  echo "v168-initramfs: /dev/bind_tmp 已卸载" >/dev/kmsg
+  [ "$2" = "/flash" ] && mount -o remount,ro /flash
+  [ "$2" = "/flash" ] && echo "v168-initramfs: /flash 已重新挂成只读" >/dev/kmsg
+'''
+MARK_MOUNT_SYSROOT = '''    mount_part "/flash/${IMAGE_SYSTEM}" "/sysroot" "ro,loop"
+  fi
+  echo "v168-initramfs: SYSTEM 已挂到 /sysroot；$(ls /sysroot | tr "\\n" " ")" >/dev/kmsg
+'''
+# USB 串口（正常镜像里也放一个；主机不连也不影响启动）
+MARK_USB = '''
+# ===== V168：USB 串口（CDC ACM），主机连上后每 10 秒收到一次状态，并有一个 shell =====
 mount -t configfs none /sys/kernel/config 2>/dev/null
 [ -f /usb-conn-gpio.ko ] && insmod /usb-conn-gpio.ko 2>/dev/null
-G=/sys/kernel/config/usb_gadget/v168dbg
+G=/sys/kernel/config/usb_gadget/v168ser
 if [ -d /sys/kernel/config/usb_gadget ] && [ ! -d "$G" ]; then
   mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/acm.gs0"
   echo 0x1d6b > "$G/idVendor"
   echo 0x0104 > "$G/idProduct"
-  echo "v168-rocknix-debug" > "$G/strings/0x409/serialnumber"
+  echo "v168-rocknix" > "$G/strings/0x409/serialnumber"
   echo "v168" > "$G/strings/0x409/manufacturer"
-  echo "V168 debug console" > "$G/strings/0x409/product"
+  echo "V168 console" > "$G/strings/0x409/product"
   ln -sfn "$G/functions/acm.gs0" "$G/configs/c.1/acm.gs0"
-  i=0
-  while [ $i -lt 30 ]; do
-    UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
-    [ -n "$UDC" ] && break
-    i=$((i + 1))
-    sleep 1
-  done
-  [ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
+  (
+    # UDC 和角色切换可能晚到：后台反复尝试绑定
+    i=0
+    while [ $i -lt 60 ]; do
+      UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+      [ -n "$UDC" ] && echo "$UDC" > "$G/UDC" 2>/dev/null && break
+      i=$((i + 1))
+      sleep 2
+    done
+  ) &
+  (
+    while true; do
+      [ -e /dev/ttyGS0 ] || { sleep 2; continue; }
+      echo "v168-initramfs: USB 串口可用" >/dev/kmsg
+      break
+    done
+    exec 4<>/dev/ttyGS0
+    while true; do
+      { echo "===== $(cut -d. -f1 /proc/uptime) s ====="; cat /proc/mounts; echo "--- dmesg tail ---"; dmesg | tail -n 12; } >&4 2>/dev/null
+      sleep 10
+    done
+  ) &
+  (
+    while true; do
+      [ -e /dev/ttyGS0 ] || { sleep 2; continue; }
+      exec 3<>/dev/ttyGS0
+      while true; do sh -i <&3 >&3 2>&3; sleep 1; done
+    done
+  ) &
 fi
-set -x
-exec 2>/dev/v168-trace.log
-(
-  # 日志转发：打开 ttyGS0 会一直等到主机连上；连上后先把内核日志发过去，再持续转发跟踪日志
-  set +x
-  exec 3</dev/v168-trace.log
-  exec 4<>/dev/ttyGS0
-  { echo "===== V168 debug: kernel log ====="; dmesg; echo "===== V168 debug: init trace ====="; } >&4
-  # fd 3 的读写位置在多次 cat 之间保留：每次 cat 只会读到上一次之后新写进日志的内容
-  while true; do
-    cat <&3 >&4 2>/dev/null
-    sleep 1
-  done
-) &
-V168_DBG_PIDS="$!"
-(
-  # 交互 shell
-  set +x
-  exec 5<>/dev/ttyGS0
-  while true; do
-    sh -i <&5 >&5 2>&5
-    sleep 1
-  done
-) &
-V168_DBG_PIDS="$V168_DBG_PIDS $!"
 '''
-
-DEBUG_BEFORE_SWITCH = r'''
-# ===== V168 调试通道：切到真正的系统之前 =====
-{ echo "===== V168 debug: before switch_root ====="; cat /proc/mounts; echo "----- dmesg (tail) -----"; dmesg | tail -n 150; } >>/dev/v168-trace.log 2>&1
-sleep 2
-kill $V168_DBG_PIDS 2>/dev/null
-'''
-
 
 def read_newc(data):
     """解析 newc 归档，返回 [(name, mode, rdevmajor, rdevminor, content)]。"""
@@ -132,50 +143,67 @@ def replace_once(text, old, new, what):
 
 
 def main():
-    mode, src, dst = sys.argv[1], sys.argv[2], sys.argv[3]
-    assert mode in ("markers", "debug"), mode
+    src, dst, moddir = sys.argv[1], sys.argv[2], sys.argv[3]
     entries = read_newc(gzip.decompress(open(src, "rb").read()))
-    assert "init" in [e[0] for e in entries] and "usr/bin/busybox" in [e[0] for e in entries], "不像 ROCKNIX 的 initramfs"
+    names = [e[0] for e in entries]
+    assert "init" in names and "usr/bin/busybox" in names, "不像 ROCKNIX 的 initramfs"
 
-    extra = []
-    if mode == "debug":
-        moddir = sys.argv[4]
-        ko = None
-        for root, _, files in os.walk(moddir):
-            if "usb-conn-gpio.ko" in files:
-                ko = os.path.join(root, "usb-conn-gpio.ko")
-        assert ko, "%s 里没有 usb-conn-gpio.ko" % moddir
-        extra.append(("usb-conn-gpio.ko", stat.S_IFREG | 0o644, 0, 0, open(ko, "rb").read()))
+    ko = None
+    for root, _, files in os.walk(moddir):
+        if "usb-conn-gpio.ko" in files:
+            ko = os.path.join(root, "usb-conn-gpio.ko")
+    assert ko, "%s 里没有 usb-conn-gpio.ko" % moddir
 
     out = []
     for name, m, rmaj, rmin, content in entries:
         if name == "init":
             text = content.decode()
-            # markers：每一步之后打一行；切换到 systemd 之前再打一行
+            # 每一步之后打一行；切换到 systemd 之前再打一行
             text = replace_once(text,
                                 "  ${BOOT_STEP}\n  [ -n \"${DEBUG}\" ] && break_after ${BOOT_STEP}\n",
                                 MARK_AFTER_STEP, "启动步骤循环")
+            text = replace_once(text,
+                                "exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}\n",
+                                MARK_BEFORE_SWITCH, "switch_root 那一行")
+            # 跳过会动屏幕的两步
+            text = replace_once(text, "    set_consolefont \\\n", "", "步骤列表里的 set_consolefont")
+            text = replace_once(text, "    load_splash \\\n", "", "步骤列表里的 load_splash")
+            # 细分的进度行
             text = replace_once(
                 text,
-                "exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}\n",
-                MARK_BEFORE_SWITCH, "switch_root 那一行")
-            if mode == "debug":
-                anchor = ". /device.init 2>/dev/null\n"
-                text = replace_once(text, anchor, anchor + DEBUG_BLOCK, "`. /device.init`")
-                anchor = "exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}\n"
-                text = replace_once(text, anchor, DEBUG_BEFORE_SWITCH + anchor, "switch_root 那一行")
+                "    mount ${MOUNT_OPTIONS} $1 $2 >&${SILENT_OUT} 2>&1\n"
+                "    [ \"$?\" -eq \"0\" ] && ERR_ENV=0 && break\n",
+                MARK_MOUNT_COMMON, "mount_common 里的 mount 调用")
+            text = replace_once(
+                text,
+                "  mount_common \"$target\" \"/dev/bind_tmp\" \"rw,noatime\"\n"
+                "  mount_common \"/dev/bind_tmp/${OSNAME}_$(basename $2)\" \"$2\" \"bind\"\n"
+                "  umount /dev/bind_tmp &>/dev/null\n"
+                "\n"
+                "  [ \"$2\" = \"/flash\" ] && mount -o remount,ro /flash\n",
+                MARK_MOUNT_FOLDER, "mount_folder 的挂载过程")
+            text = replace_once(
+                text,
+                "    mount_part \"/flash/${IMAGE_SYSTEM}\" \"/sysroot\" \"ro,loop\"\n"
+                "  fi\n"
+                "\n",
+                MARK_MOUNT_SYSROOT, "mount_sysroot 里的挂载")
+            # USB 串口
+            anchor = ". /device.init 2>/dev/null\n"
+            text = replace_once(text, anchor, anchor + MARK_USB, "`. /device.init`")
             content = text.encode()
         out.append((name, m, rmaj, rmin, content))
-    out += extra
+    out.append(("usb-conn-gpio.ko", stat.S_IFREG | 0o644, 0, 0, open(ko, "rb").read()))
 
     with open(dst, "wb") as f:
         f.write(gzip.compress(write_newc(out), compresslevel=9, mtime=0))
     back = read_newc(gzip.decompress(open(dst, "rb").read()))
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} 完成") == 1 and "v168-initramfs: 所有步骤完成" in init
-    if mode == "debug":
-        assert "V168 调试通道" in init and back[-1][0] == "usb-conn-gpio.ko"
-    print("patch-initramfs(%s): %d 个条目 -> %s（%d 字节）" % (mode, len(out), dst, os.path.getsize(dst)))
+    assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
+    assert back[-1][0] == "usb-conn-gpio.ko"
+    print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
+        len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
 
 
 if __name__ == "__main__":

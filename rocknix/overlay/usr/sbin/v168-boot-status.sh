@@ -48,4 +48,5 @@ dmesg >"$LOG/dmesg-$TS.txt" 2>&1
 systemctl stop essway.service sway.service 2>&1
 sleep 3
 report >/dev/console 2>&1
+report | while read -r line; do echo "$line" >/dev/kmsg; done
 echo "诊断信息已保存到 $LOG/boot-status-$TS.txt；USB 网络默认开启：ssh root@169.254.170.2（密码是 rocknix 的默认值 rocknix）" >/dev/console

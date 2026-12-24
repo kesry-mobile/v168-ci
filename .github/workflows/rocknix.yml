@@ -334,7 +334,9 @@ jobs:
           # 用它里面的 rocknix_flash / rocknix_storage 子目录（本机两者都在 linux 分区上）。
           BASE_CMD="$(fdtget out/v168-rocknix.dtb /chosen zimage64,cmdline-override)"
           case "$BASE_CMD" in *root=*|*boot=*|*disk=*) echo "::error::DTS 的 cmdline 里已经有 root=/boot=/disk=：$BASE_CMD"; exit 1 ;; esac
-          ROCKNIX_CMD="boot=FOLDER=LABEL=${PART_LABEL} disk=FOLDER=LABEL=${PART_LABEL} console=tty0 loglevel=7 keep_bootcon printk.time=0 panic=10 consoleblank=0 fbcon=rotate:1 clk_ignore_unused pd_ignore_unused regulator_ignore_unused mtk_wdt.nowayout=1 systemd.gpt_auto=false"
+          # 带上排查用的开关（第一次实机启动黑屏期间）：ignore_loglevel 让内核的调试信息也上屏幕；systemd 的日志进内核
+          # 日志（kmsg），这样 initramfs 之后 systemd 的启动过程和报错也能在屏幕上看到
+          ROCKNIX_CMD="boot=FOLDER=LABEL=${PART_LABEL} disk=FOLDER=LABEL=${PART_LABEL} console=tty0 loglevel=7 ignore_loglevel keep_bootcon printk.time=0 panic=10 consoleblank=0 fbcon=rotate:1 clk_ignore_unused pd_ignore_unused regulator_ignore_unused mtk_wdt.nowayout=1 systemd.gpt_auto=false systemd.log_level=info systemd.log_target=kmsg systemd.show_status=1"
           fdtput -t s out/v168-rocknix.dtb /chosen zimage64,cmdline-override "$ROCKNIX_CMD"
           # initramfs 地址 / 大小写进 DTB（LK 不会把 ramdisk 地址告诉内核）：
           # fdtput -t u 的值按十进制解析，而且必须是两个 cell（高 32 位 0 + 低 32 位地址）——见 build.yml 的注释
@@ -441,8 +443,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out/debug
-          python3 rocknix/patch-initramfs.py debug out/rootfs/initramfs-official.cpio.gz out/debug/initramfs.cpio.gz out/modtree/lib/modules
-
+          cp out/rootfs/initramfs.cpio.gz out/debug/initramfs.cpio.gz
       - name: 打包调试版 boot-rocknix-v168-debug.img（cmdline 多 console=ttyGS0 和 systemd 调试 shell）
         if: github.event_name == 'workflow_dispatch' && inputs.debug_boot
         run: |

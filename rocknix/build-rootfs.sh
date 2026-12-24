@@ -114,10 +114,11 @@ log "ROCKNIX 版本：$RRELEASE"
 
 # ---------------------------------------------------------------- 2. initramfs（内嵌在官方 KERNEL 里）
 python3 "${SCRIPT_DIR}/extract_initramfs.py" "$RKERNEL" "$OUT/initramfs.cpio.gz" | tail -2
-# 官方原样留一份（调试版 boot.img 在它的基础上再加 USB 串口）；正常镜像用的这份加屏幕进度行：
-# init 每做完一步在屏幕上打一行「v168-initramfs: … 完成」，卡在 initramfs 里时屏幕最后一行就是卡住的位置
+# 官方原样留一份备查。正常镜像用的这份由 patch-initramfs.py 改过：init 每做完一步和每次 mount 都往 /dev/kmsg 打一行
+# 「v168-initramfs: …」（卡在 initramfs 里时屏幕最后一行就是卡住的位置）；跳过换控制台字体和清屏画图标两步
+# （第一次实机启动时屏幕就是在这附近变黑的）；在 init 开头起一个 CDC ACM 的 USB 串口。
 cp "$OUT/initramfs.cpio.gz" "$OUT/initramfs-official.cpio.gz"
-python3 "${SCRIPT_DIR}/patch-initramfs.py" markers "$OUT/initramfs-official.cpio.gz" "$OUT/initramfs.cpio.gz"
+python3 "${SCRIPT_DIR}/patch-initramfs.py" "$OUT/initramfs-official.cpio.gz" "$OUT/initramfs.cpio.gz" "$MODULES_DIR"
 
 # ---------------------------------------------------------------- 3. SYSTEM → 目录
 log "unsquashfs（以 root 身份，保留文件属主）"
@@ -433,7 +434,10 @@ has_all_v168_units() {
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1"
 }
-initramfs_has_markers() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} 完成' >/dev/null; }
+initramfs_has_markers() {
+  gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} 完成' >/dev/null && \
+    ! gzip -dc "$OUT/initramfs.cpio.gz" | grep -a '    load_splash \\' >/dev/null
+}
 check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
   grep -q "kernel-overlays/base/lib/modules/$KVER/modules.dep$" "$LIST"
 check_not "squashfs 里没有别的内核版本的模块目录" has_other_kver_modules "$LIST"
