@@ -384,7 +384,7 @@ check_not() {
 }
 has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
-es_cfg_has_default_theme() { $SUDO grep -q "^\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />$" "$ES_CFG"; }
+es_cfg_has_default_theme() { $SUDO grep -q "<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />" "$ES_CFG"; }
 nx_720p_is_first() { $SUDO grep -n 'subset="systemview"' "$THEMES_DIR/$DEFAULT_THEME/config.xml" | head -1 | grep -q 'name="HD 720p"'; }
 overlay_images_present() {
   local img
