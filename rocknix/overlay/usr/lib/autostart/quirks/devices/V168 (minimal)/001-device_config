@@ -33,3 +33,14 @@ if [ -r "${THEME_LIST}" ]; then
       ln -sfn "/usr/share/themes/${theme}" "/storage/.config/emulationstation/themes/${theme}"
   done <"${THEME_LIST}"
 fi
+
+# 图形：Mali-T720 的内核驱动（panfrost）没起来时，界面改用软件渲染 —— 由 CPU 画图，会慢，但能出来。
+# sway 用 wlroots 自带的 pixman 软件渲染器；EmulationStation 走 mesa 的软件渲染（LIBGL_ALWAYS_SOFTWARE）。
+# 这两个服务由 autostart 脚本的最后一步启动，所以这时写进 /run 的附加设置来得及生效。
+if [ ! -e /dev/dri/renderD128 ]; then
+  mkdir -p /run/systemd/system/sway.service.d /run/systemd/system/essway.service.d
+  printf '[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER=pixman\n' > /run/systemd/system/sway.service.d/v168-softgl.conf
+  printf '[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1\n' > /run/systemd/system/essway.service.d/v168-softgl.conf
+  systemctl daemon-reload
+  echo "v168: 没有 /dev/dri/renderD128（panfrost 没起来），界面改用软件渲染" >/dev/kmsg
+fi

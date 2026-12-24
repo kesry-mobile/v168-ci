@@ -1,0 +1,12 @@
+[Unit]
+Description=V168: 界面没有在 5 分钟内启动时，在屏幕上显示诊断信息
+# 不与 multi-user.target 之后的单元排序：界面起不来（甚至开机卡住）时也要能跑
+DefaultDependencies=no
+After=systemd-journald.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-boot-status.sh
+
+[Install]
+WantedBy=multi-user.target

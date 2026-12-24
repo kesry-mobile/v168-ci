@@ -1,0 +1,10 @@
+#!/bin/sh
+# V168 默认打开 ROCKNIX 自带的 USB 网络（NCM + RNDIS）：手机地址 169.254.170.2，电脑一头由手机上的 DHCP 分到
+# 169.254.170.1。这样数据线插电脑后可以 ssh root@169.254.170.2 进系统排查（root 密码是默认的 rocknix）。
+# 只在用户还没有选过 USB 模式时打开；用户在界面里关掉之后不再自动打开（选择保存在 usbgadget.conf 里）。
+. /etc/profile.d/001-functions
+
+CONF=/storage/.cache/usbgadget/usbgadget.conf
+if [ ! -f "$CONF" ]; then
+  /usr/bin/usbgadget network >/dev/null 2>&1 || echo "v168: 打开 USB 网络失败" >/dev/kmsg
+fi

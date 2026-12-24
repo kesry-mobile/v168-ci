@@ -441,7 +441,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out/debug
-          python3 rocknix/make-debug-initramfs.py out/rootfs/initramfs.cpio.gz out/modtree/lib/modules out/debug/initramfs.cpio.gz
+          python3 rocknix/patch-initramfs.py debug out/rootfs/initramfs-official.cpio.gz out/debug/initramfs.cpio.gz out/modtree/lib/modules
 
       - name: 打包调试版 boot-rocknix-v168-debug.img（cmdline 多 console=ttyGS0 和 systemd 调试 shell）
         if: github.event_name == 'workflow_dispatch' && inputs.debug_boot

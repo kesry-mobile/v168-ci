@@ -114,6 +114,10 @@ log "ROCKNIX 版本：$RRELEASE"
 
 # ---------------------------------------------------------------- 2. initramfs（内嵌在官方 KERNEL 里）
 python3 "${SCRIPT_DIR}/extract_initramfs.py" "$RKERNEL" "$OUT/initramfs.cpio.gz" | tail -2
+# 官方原样留一份（调试版 boot.img 在它的基础上再加 USB 串口）；正常镜像用的这份加屏幕进度行：
+# init 每做完一步在屏幕上打一行「v168-initramfs: … 完成」，卡在 initramfs 里时屏幕最后一行就是卡住的位置
+cp "$OUT/initramfs.cpio.gz" "$OUT/initramfs-official.cpio.gz"
+python3 "${SCRIPT_DIR}/patch-initramfs.py" markers "$OUT/initramfs-official.cpio.gz" "$OUT/initramfs.cpio.gz"
 
 # ---------------------------------------------------------------- 3. SYSTEM → 目录
 log "unsquashfs（以 root 身份，保留文件属主）"
@@ -157,7 +161,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -175,6 +179,7 @@ log "默认设置（usr/config/system/configs/system.cfg）："
 set_default system.hostname V168
 set_default updates.enabled 0            # 在线更新会用官方 H700 的 KERNEL/SYSTEM 覆盖掉 V168 的模块和配置
 set_default wifi.enabled 1               # 本机 wlan0 可用，默认打开
+set_default ssh.enabled 1                # USB 网络默认开启，留一个 ssh 进系统的通道（root 密码是 ROCKNIX 的默认值）
 set_default system.suspend.enable 0      # 没有做休眠
 set_default system.shutdown_delay 0      # 空闲自动关机 / 休眠先关掉，避免第一次试机时莫名断电
 set_default system.timezone Asia/Shanghai
@@ -422,8 +427,13 @@ has_x86_compat_stack() {
 has_all_v168_units() {
   grep -q 'multi-user.target.wants/v168-wmt.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-wifi.service' "$1" && \
-  grep -q 'multi-user.target.wants/v168-growfs.service' "$1"
+  grep -q 'multi-user.target.wants/v168-growfs.service' "$1" && \
+  grep -q 'multi-user.target.wants/v168-boot-status.service' "$1"
 }
+has_status_service() {
+  grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1"
+}
+initramfs_has_markers() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a -q 'v168-initramfs: ${BOOT_STEP} 完成'; }
 check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
   grep -q "kernel-overlays/base/lib/modules/$KVER/modules.dep$" "$LIST"
 check_not "squashfs 里没有别的内核版本的模块目录" has_other_kver_modules "$LIST"
@@ -431,8 +441,10 @@ check "squashfs 里有 V168 设备 quirk 目录" grep -q "quirks/devices/$DT_MOD
 check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_SOC.cfg（/etc/firmware 运行时指到这里）" \
   grep -q "kernel-overlays/base/lib/firmware/WMT_SOC.cfg$" "$LIST"
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
-check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs 的启用链接" has_all_v168_units "$LIST"
+check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs / v168-boot-status 的启用链接" has_all_v168_units "$LIST"
+check "squashfs 里有界面起不来时显示诊断信息的 v168-boot-status.service 与脚本" has_status_service "$LIST"
 check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
+check "正常镜像的 initramfs 带屏幕进度行（v168-initramfs）" initramfs_has_markers
 # 中文界面：EmulationStation 的 zh_CN 翻译、给它生成系统 locale 用的 zh_CN locale 数据、中文字体
 check "squashfs 里有 EmulationStation 的简体中文翻译 usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo" \
   grep -q "usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo$" "$LIST"
@@ -488,7 +500,8 @@ PY
   echo "kernel_release=$KVER"
   echo "modules=$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l)"
   echo "dt_model=$DT_MODEL"
-[ -n "$OVERLAY_TARBALL" ] && echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
+[ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
+echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
 if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（系统画面资源默认 720p）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"
   echo "kernel_cmdline=boot=FOLDER=LABEL=$PART_LABEL disk=FOLDER=LABEL=$PART_LABEL ..."
