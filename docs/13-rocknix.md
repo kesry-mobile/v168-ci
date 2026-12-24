@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**两次实机启动都在 initramfs 挂上 linux 分区后黑屏，原因未定位**；当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -329,7 +329,34 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 ## 9. 已知限制与待验证
 
-2026-12-24 第一次实机启动（刷的是 run `51562089350` 的产物）：内核启动到 ROCKNIX 的 initramfs，
+### 9.1 前两次实机启动黑屏：官方 initramfs 的 `OSNAME` 没有定义（已修）
+
+2026-12-24 前两次实机启动（run `51562089350`、`51586186275` 的产物）：内核启动到 ROCKNIX 的 initramfs，按卷标找到并挂上了
+linux 分区（`/dev/mmcblk1p24` / `/dev/mmcblk0p24`，盘号随 TF 卡有无变化，卷标 `rocknix`），之后黑屏、插电脑没有反应。
+
+第三次启动（run `51609236254`，initramfs 带进度行）的照片给出了原因：
+
+```
+v168-initramfs: mount -o rw,noatime LABEL=rocknix -> /dev/bind_tmp（返回 0）
+v168-initramfs: LABEL=rocknix 已挂到 /dev/bind_tmp，开始 bind _flash
+v168-initramfs: mount -o bind /dev/bind_tmp/_flash -> /flash（返回 255）   ← 重复 15 次
+Unable to find /dev/bind_tmp/_flash, powering off and on should correct it.
+Power off in 3s... 2
+```
+
+`boot=FOLDER=…` / `disk=FOLDER=…` 模式下，官方 init 的 `mount_folder()` 要把分区里的 `${OSNAME}_flash`、`${OSNAME}_storage`
+两个目录 bind 到 `/flash`、`/storage`，但 `init` 和 `functions` 里从头到尾没有给 `OSNAME` 赋值，于是它去找不存在的
+`/dev/bind_tmp/_flash`，失败 15 次后调用 `poweroff` —— 所谓黑屏就是这轮关机（关机在这台机器上停在黑屏，不重启）。
+
+修复（`rocknix/patch-initramfs.py`，kernel 不变）：在 init 开头定义 `OSNAME=rocknix`（镜像里的目录就是 `rocknix_flash`、
+`rocknix_storage`）；mount 失败时的报错改为写进内核日志（官方 init 把它丢掉了）。
+
+这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
+这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
+
+### 9.2 其它待验证项
+
+（历史记录）2026-12-24 第一次实机启动（刷的是 run `51562089350` 的产物）：内核启动到 ROCKNIX 的 initramfs，
 按卷标找到并挂上了 linux 分区（`/dev/mmcblk1p24`，卷标 `rocknix`，文件系统干净），之后屏幕变黑，插电脑没有反应。
 之后停在哪一步还不清楚（ROCKNIX 默认不配置 USB gadget，所以「电脑没反应」不能说明系统没起来）；
 用第 6.1 节的调试版 boot.img 取启动日志再定位。
