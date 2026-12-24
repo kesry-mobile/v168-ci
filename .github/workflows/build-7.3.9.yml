@@ -7,7 +7,7 @@
 #   * 所有 artifact 名字带 -7.3.9：v168-build-7.3.9 / v168-modules-7.3.9 / v168-rootfs-7.3.9；
 #     两张 boot.img 也带：rescue-boot-v168-7.3.9.img / boot-linux-v168-7.3.9.img
 #     （和 7.0.10 的同名镜像不会混）；
-#   * 内核用 make -k 编译：换内核版本后首轮编译错误一次报全，不用改一个错跑一轮；
+#   * 启动方式、内核编译目标、打包与校验与 build.yml 完全相同（启动和 7.0.10 保持一致）。
 #   * initramfs 里的模块目录是 /lib/modules/7.3.9/（initfs/build-prod.sh --kver；init 按
 #     /lib/modules/*/ 找模块，不认版本号）；
 #   * Debian 13 rootfs 一起出（rootfs job 依赖 build，模块是 7.3.9 的）：artifact v168-rootfs-7.3.9。
@@ -177,11 +177,11 @@ jobs:
           {
             echo "== ccache 恢复结果（cache-hit=${{ steps.ccache.outputs.cache-hit }}）=="
             make O="$KBUILD" "${MAKE_ARGS[@]}" "${{ steps.kernel.outputs.defconfig }}"
-            make -k O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" Image dtbs
             stat -c "%n %s bytes" "$KBUILD/arch/arm64/boot/Image"
             # 模块：initramfs 要用两个（面板 → 屏幕能显示 fbcon 文字；usb-conn-gpio → OTG 角色切到
             # device，USB 串口控制台才能绑上）
-            make -k O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
+            make O="$KBUILD" "${MAKE_ARGS[@]}" -j"$(nproc)" modules
             ccache --show-stats
           } 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
           # 模块：全部 117 个 .ko 有 292 MiB（带 debug 信息），塞不进 boot.img；

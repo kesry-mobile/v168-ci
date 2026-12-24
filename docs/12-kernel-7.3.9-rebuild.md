@@ -71,6 +71,7 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
 | WMT `wmt_gpio.h` | `linux/of_gpio.h` 与 `of_get_named_gpio()` 删除 | 用 `fwnode_gpiod_get_index()` + `desc_to_gpio()` 补同语义的 static inline |
 | WLAN gen2 `gl_cfg80211.*`、`gl_p2p_cfg80211.c`、`gl_p2p_ioctl.h`、`gl_p2p_kal.c` | `cfg80211_ops` 的 add_key / get_key / del_key / set_default_mgmt_key / get_station / change_station / add_station / del_station 第一个参数改成 `struct wireless_dev *`；`remain_on_channel` / `mgmt_tx` 的 cookie 从 `u64 *` 改成按值，`remain_on_channel` 多了 `const u8 *rx_addr`；`cfg80211_new_sta()` / `cfg80211_del_sta()` 第一个参数改成 `wireless_dev` | 签名跟着改（这些函数体不用 ndev）；驱动不再自己生成 cookie，直接用核心下发的值上报事件；`new_sta` / `del_sta` 传 `dev->ieee80211_ptr` |
 | `panel-samsung-s6d78a0`（社区集，参考板面板） | `drm_panel_init()` 删除 | 改用 `devm_drm_panel_alloc()` |
+| 内核线程读 `/etc/firmware`（实机才发现） | `chroot_fs_refs()` 跳过 `PF_KTHREAD`，kthreadd 系内核线程的 `fs->root` 停在换根前的旧 rootfs，`filp_open("/etc/firmware/...")` 在 `mtk_wmtd` 里返回 `-ENOENT`（用户态 `wmtctl` 却读得到），WMT 上电失败 | `wmt_dev.c`（读配置/patch/文件存在性）、`gl_kal.c`（固件与 `kalFileOpen`）、`platform.c`（NVRAM 读写）用上游提供的 `scoped_with_init_fs()` 包 `filp_open`（kernel `20c644526`，只改 `v168-7.3.9`） |
 
 ## 5. 出包工作流 `build-7.3.9.yml`
 
