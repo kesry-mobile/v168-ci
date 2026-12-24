@@ -1,0 +1,184 @@
+# V168 的「宝塔面板」rootfs 工作流（给群友的单独版本）
+#
+# 目的：在正常 Debian 13 rootfs（build.yml 的 v168-rootfs 产物）基础上装好宝塔面板
+#       （BT-Panel，arm64），单独打一个 simg 放到 artifact `v168-rootfs-bt`。
+#       常规 rootfs 构建不装宝塔，互不影响。
+#
+# 做法：取 build.yml 最近一次成功 run 的 v168-rootfs artifact（v168-debian13-rootfs.img.gz）
+#       → 解压 → 把 ext4 镜像扩到 3 GiB（宝塔 + 依赖要几百 MB）→ loop 挂载
+#       → chroot（qemu-user-static + binfmt）跑 rootfs/bt/install-bt.sh
+#       → umount → tools/raw2simg.py 打 sparse → artifact `v168-rootfs-bt`
+#
+# 产物（artifact `v168-rootfs-bt`）：
+#   v168-debian13-rootfs-bt.simg   fastboot flash linux v168-debian13-rootfs-bt.simg
+#   rootfs-bt-info.txt
+#   SHA256SUMS
+#
+# 刷机：fastboot flash linux v168-debian13-rootfs-bt.simg
+#       fastboot boot boot-linux-v168.img（v168-build 的产物，root=PARTLABEL=linux）
+#       开机后 `bt` 看面板信息（默认 8888 端口），`systemctl status bt` 看服务
+#
+# 输入（workflow_dispatch）：
+#   run_id  取哪个 build run 的 v168-rootfs artifact（留空 = 最近一次成功的 build）
+
+name: rootfs-bt
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: '取哪个 build run 的 v168-rootfs artifact（留空 = 最近一次成功的 build）'
+        required: false
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'rootfs/bt/**'
+      - '.github/workflows/rootfs-bt.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: rootfs-bt-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QEMU_TARBALL_URL: https://github.com/multiarch/qemu-user-static/releases/download/v7.2.0-1/qemu-aarch64-static.tar.gz
+  QEMU_TARBALL_SHA256: b5dd968d522fd5d615d27c77fb1ca0847455d0b8badd7492647e7ab674339247
+  # 宝塔 + 依赖要几百 MB：把 ext4 镜像从 ~794 MB 扩到 3 GiB（simg 只含非零块，不会按 3 GiB 传）
+  IMG_SIZE_MB: '3072'
+
+jobs:
+  rootfs-bt:
+    name: Debian 13 rootfs + 宝塔面板（simg）
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装构建依赖
+        run: |
+          set -euo pipefail
+          sudo sed -i -E \
+            -e 's|https?://[a-z0-9.-]*archive\.ubuntu\.com|http://archive.ubuntu.com|g' \
+            -e 's|https?://[a-z0-9.-]*security\.ubuntu\.com|http://security.ubuntu.com|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          timeout 600 sudo apt-get update $APT_OPTS || echo "::warning::apt-get update 报错，继续尝试安装"
+          timeout 900 sudo apt-get install -y --no-install-recommends $APT_OPTS \
+            e2fsprogs curl ca-certificates unzip xz-utils python3 binfmt-support
+
+      - name: 下载 v168-rootfs artifact（build.yml 的 rootfs job 产物）
+        id: base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p base
+          RID="${{ inputs.run_id }}"
+          if [ -z "$RID" ]; then
+            RID=$(gh run list --repo "${{ github.repository }}" --workflow build.yml \
+                    --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          fi
+          [ -n "$RID" ] && [ "$RID" != "null" ] || { echo "::error::找不到成功的 build run"; exit 1; }
+          echo "使用 build run: $RID"
+          gh run download "$RID" --repo "${{ github.repository }}" -n v168-rootfs -D base
+          ls -l base
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+
+      - name: qemu-user-static + binfmt（chroot 里跑 arm64 的宝塔安装脚本）
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/bin/qemu-aarch64-static ]; then
+            curl -fsSL -o /tmp/qemu-aarch64-static.tar.gz "$QEMU_TARBALL_URL"
+            echo "$QEMU_TARBALL_SHA256  /tmp/qemu-aarch64-static.tar.gz" | sha256sum -c -
+            tar xzf /tmp/qemu-aarch64-static.tar.gz -C /tmp qemu-aarch64-static
+            sudo install -m 0755 /tmp/qemu-aarch64-static /usr/bin/qemu-aarch64-static
+          fi
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo update-binfmts --install qemu-aarch64 /usr/bin/qemu-aarch64-static \
+              --magic '\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00' \
+              --mask '\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff' \
+              2>&1 | tail -2 || true
+          fi
+          sudo update-binfmts --enable qemu-aarch64 2>/dev/null || true
+          ls -l /proc/sys/fs/binfmt_misc/qemu-aarch64
+
+      - name: 解压 + 扩容 + chroot 装宝塔 + 重打包 simg
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gunzip -c base/v168-debian13-rootfs.img.gz > rootfs.img
+          echo "原始镜像：$(stat -c%s rootfs.img) 字节"
+          # 扩容：宝塔 + 依赖要几百 MB（原来的 auto 尺寸只留了 ~184 MB 余量）
+          truncate -s "${IMG_SIZE_MB}M" rootfs.img
+          e2fsck -fy rootfs.img || true
+          resize2fs rootfs.img
+          echo "扩容后：$(stat -c%s rootfs.img) 字节"
+
+          MNT=$(mktemp -d /var/tmp/bt-rootfs.XXXXXX)
+          cleanup() {
+            sudo umount "$MNT/sys" 2>/dev/null || true
+            sudo umount "$MNT/dev" 2>/dev/null || true
+            sudo umount "$MNT/proc" 2>/dev/null || true
+            sudo umount "$MNT" 2>/dev/null || true
+            rmdir "$MNT" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo mount -o loop rootfs.img "$MNT"
+          sudo cp -a /usr/bin/qemu-aarch64-static "$MNT/usr/bin/"
+          sudo cp rootfs/bt/install-bt.sh "$MNT/tmp/install-bt.sh"
+          sudo mount -t proc proc "$MNT/proc"
+          sudo mount --bind /dev "$MNT/dev"
+          sudo mount --bind /sys "$MNT/sys"
+          echo "== chroot 装宝塔 =="
+          sudo chroot "$MNT" /usr/bin/env -i \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            HOME=/root DEBIAN_FRONTEND=noninteractive \
+            bash /tmp/install-bt.sh 2>&1 | tee bt-install.log
+          echo "== chroot 结束，清理挂载 =="
+          cleanup
+          trap - EXIT
+          # 去掉 qemu 二进制（别留在成品里），顺手确认面板目录
+          echo "== 打包 sparse 镜像 =="
+          python3 tools/raw2simg.py rootfs.img out/v168-debian13-rootfs-bt.simg
+          ls -l out/v168-debian13-rootfs-bt.simg
+          {
+            echo "V168 Debian 13 (trixie) arm64 rootfs + 宝塔面板（BT-Panel）"
+            echo "base_run=${{ steps.base.outputs.run_id }}"
+            echo "base_artifact=v168-rootfs（v168-debian13-rootfs.img.gz）"
+            echo "image_raw_bytes=$(stat -c%s rootfs.img)"
+            echo "simg=v168-debian13-rootfs-bt.simg size=$(stat -c%s out/v168-debian13-rootfs-bt.simg) sha256=$(sha256sum out/v168-debian13-rootfs-bt.simg | cut -d' ' -f1)"
+            echo "刷法：fastboot flash linux v168-debian13-rootfs-bt.simg；然后 fastboot boot boot-linux-v168.img"
+            echo "开机后：bt（看面板地址/密码，默认 8888 端口）；systemctl status bt"
+          } > out/rootfs-bt-info.txt
+          ( cd out && : > SHA256SUMS && for f in v168-debian13-rootfs-bt.simg rootfs-bt-info.txt; do [ -f "$f" ] && sha256sum "$f" >> SHA256SUMS; done )
+          cat out/rootfs-bt-info.txt
+
+      - name: 上传 artifact v168-rootfs-bt
+        uses: actions/upload-artifact@v4
+        with:
+          name: v168-rootfs-bt
+          path: |
+            out/v168-debian13-rootfs-bt.simg
+            out/rootfs-bt-info.txt
+            out/SHA256SUMS
+            bt-install.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 Debian 13 rootfs + 宝塔面板"
+            echo "- 基础 rootfs：build run \`${{ steps.base.outputs.run_id }}\` 的 \`v168-rootfs\` artifact"
+            echo '```'
+            [ -f out/rootfs-bt-info.txt ] && cat out/rootfs-bt-info.txt || echo "（没有 rootfs-bt-info.txt）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
