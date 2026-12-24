@@ -433,7 +433,7 @@ has_all_v168_units() {
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1"
 }
-initramfs_has_markers() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a -q 'v168-initramfs: ${BOOT_STEP} 完成'; }
+initramfs_has_markers() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} 完成' >/dev/null; }
 check "squashfs 里有本内核的模块目录 usr/lib/kernel-overlays/base/lib/modules/$KVER/modules.dep" \
   grep -q "kernel-overlays/base/lib/modules/$KVER/modules.dep$" "$LIST"
 check_not "squashfs 里没有别的内核版本的模块目录" has_other_kver_modules "$LIST"
