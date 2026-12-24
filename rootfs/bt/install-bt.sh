@@ -27,10 +27,15 @@ fi
 if [ -s install_panel.sh ]; then
   head -3 install_panel.sh
   log "执行安装脚本（自动回答 y；chroot 里没有 systemd，systemctl start 失败属正常）"
-  # 宝塔脚本里 System_Check 用 `ps -ef | grep nginx/php-fpm/mysqld` 判断「已有 Web/mysql 环境」——
-  # chroot 里 /proc 挂的是 runner 宿主机的 → 会匹配到宿主机进程 → 要求输入 yes 强制安装（read 的是整行 "yes"）。
-  # 所以喂 `yes yes`（不是 `yes`）；不想要这个检查也可以 INSTALL_FORCE=1 但脚本会重置它。
-  yes yes | bash install_panel.sh ed8484bec 2>&1 | tail -160
+  # 宝塔脚本有两个交互提问（都要喂对，不然要么死循环要么取消）：
+  #   1) `while [ "$go" != 'y' ] && [ "$go" != 'n' ]; do read ... (y/n)` → 必须给字面量 `y`（给 `yes` 会死循环）
+  #   2) System_Check 用 `ps -ef | grep nginx/php-fpm/mysqld` 判断「已有 Web/mysql 环境」—— chroot 里 /proc
+  #      挂的是 runner 宿主机的 → 假阳性 → Install_Check 要求 `read -p "输入yes强制安装: "` 给字面量 `yes`
+  # 所以喂 `y` + `yes` 两行。顺带 export INSTALL_FORCE=true 让 Install_Check 直接跳过（双保险）。
+  export INSTALL_FORCE=true
+  printf 'y\nyes\n' | bash install_panel.sh ed8484bec 2>&1 | tail -200
+  rc=${PIPESTATUS[1]:-0}
+  log "安装脚本退出码：$rc"
   log "安装脚本退出码：${PIPESTATUS[1]:-?}"
 else
   log "错误：install_panel.sh 为空"
@@ -43,9 +48,23 @@ if [ -d /www/server/panel ]; then
   # chroot 里 systemd 没跑：把服务 enable 上（离线可用），开机由 systemd 拉起
   systemctl enable bt 2>/dev/null || true
   ls -l /etc/systemd/system/*bt* /etc/systemd/system/multi-user.target.wants/bt.service 2>/dev/null || true
+  # 万一 bt.service 没 enable 上（chroot 里 systemctl enable 偶尔失败），手工补软链
+  if [ -f /etc/systemd/system/bt.service ] || [ -f /usr/lib/systemd/system/bt.service ]; then
+    UNIT=$( [ -f /etc/systemd/system/bt.service ] && echo /etc/systemd/system/bt.service || echo /usr/lib/systemd/system/bt.service )
+    ln -sfn "$UNIT" /etc/systemd/system/multi-user.target.wants/bt.service 2>/dev/null || true
+    log "bt.service 已在：$UNIT"
+  else
+    log "警告：找不到 bt.service（面板装了但没有 systemd 单元）"
+  fi
+  if [ -x /usr/bin/bt ] || [ -x /etc/init.d/bt ]; then
+    log "bt 命令：$(ls -l /usr/bin/bt /etc/init.d/bt 2>/dev/null | tr '\n' ' ')"
+  else
+    log "警告：找不到 bt 命令"
+  fi
 else
-  log "警告：/www/server/panel 不存在 —— 宝塔安装失败"
+  log "错误：/www/server/panel 不存在 —— 宝塔安装失败"
   ls -l /www 2>/dev/null || true
+  exit 1
 fi
 
 # 4) 清理安装过程残留（apt 缓存等），免得镜像变大

@@ -672,6 +672,8 @@ jobs:
             HOME=/root DEBIAN_FRONTEND=noninteractive \
             bash /tmp/install-bt.sh 2>&1 | tee bt-install.log
           echo "== chroot 结束，清理挂载 =="
+          # 把 chroot 用的 qemu 二进制从成品里去掉（不然留在 /usr/bin/qemu-aarch64-static）
+          sudo rm -f "$MNT/usr/bin/qemu-aarch64-static" "$MNT/tmp/install-bt.sh"
           cleanup
           trap - EXIT
           python3 tools/raw2simg.py bt/rootfs-bt.img out/v168-debian13-rootfs-bt.simg
