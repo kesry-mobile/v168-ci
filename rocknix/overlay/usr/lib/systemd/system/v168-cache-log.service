@@ -1,0 +1,14 @@
+[Unit]
+Description=V168: 把本次启动的系统日志持续写进 cache 分区（回到 Android 后从 /cache/v168 取）
+# 界面起不来、开机卡住时也要跑，所以不与后面的目标排序
+DefaultDependencies=no
+After=systemd-journald.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-cache-log.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

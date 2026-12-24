@@ -162,7 +162,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -429,10 +429,12 @@ has_all_v168_units() {
   grep -q 'multi-user.target.wants/v168-wmt.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-wifi.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-growfs.service' "$1" && \
-  grep -q 'multi-user.target.wants/v168-boot-status.service' "$1"
+  grep -q 'multi-user.target.wants/v168-boot-status.service' "$1" && \
+  grep -q 'multi-user.target.wants/v168-cache-log.service' "$1"
 }
 has_status_service() {
-  grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1"
+  grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
+  grep -q 'systemd/system/v168-cache-log.service$' "$1" && grep -q 'usr/sbin/v168-cache-log.sh$' "$1"
 }
 initramfs_has_markers() {
   gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} 完成' >/dev/null && \
@@ -446,9 +448,11 @@ check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_
   grep -q "kernel-overlays/base/lib/firmware/WMT_SOC.cfg$" "$LIST"
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
 check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs / v168-boot-status 的启用链接" has_all_v168_units "$LIST"
-check "squashfs 里有界面起不来时显示诊断信息的 v168-boot-status.service 与脚本" has_status_service "$LIST"
+check "squashfs 里有界面起不来时显示诊断信息的 v168-boot-status.service、写 cache 分区日志的 v168-cache-log.service 及脚本" has_status_service "$LIST"
 check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
-check "正常镜像的 initramfs 带屏幕进度行（v168-initramfs）" initramfs_has_markers
+check "正常镜像的 initramfs 带屏幕进度行（v168-initramfs），且不再清屏画图标" initramfs_has_markers
+initramfs_has_cache_log() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'PARTNAME=cache' >/dev/null; }
+check "正常镜像的 initramfs 会把日志写进 cache 分区" initramfs_has_cache_log
 # 中文界面：EmulationStation 的 zh_CN 翻译、给它生成系统 locale 用的 zh_CN locale 数据、中文字体
 check "squashfs 里有 EmulationStation 的简体中文翻译 usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo" \
   grep -q "usr/config/locale/zh_CN/LC_MESSAGES/emulationstation2.mo$" "$LIST"
@@ -504,7 +508,7 @@ PY
   echo "kernel_release=$KVER"
   echo "modules=$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l)"
   echo "dt_model=$DT_MODEL"
-[ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
+[ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + 日志写 cache 分区（/cache/v168/boot.log）+ initramfs USB 串口 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
 echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
 if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（系统画面资源默认 720p）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"

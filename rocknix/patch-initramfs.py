@@ -9,6 +9,8 @@
   界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕上最后一行就是卡住的位置。
 * 跳过 set_consolefont（换控制台字体）和 load_splash（清屏并画 ROCKNIX 图标）两步，让内核和 systemd 的输出
   一直留在屏幕上。
+* 日志进 cache 分区：后台任务按 GPT 分区名找到 cache 分区，每 5 秒把挂载表和内核日志写进去 ——
+  能按 ext4 挂上就写成文件 v168/boot.log（回到 Android 后从 /cache/v168/boot.log 取），挂不上就直接写分区开头。
 * USB 串口：起一个 CDC ACM 的 USB 串口；主机连上后每 10 秒收到一次挂载表和内核日志末尾，并有一个 shell。
   init 自己的输出仍然打到屏幕。OTG 口切到设备模式靠内核里的 USB connector 驱动（USB_CONN_GPIO 现在是内置的；
   如果它被编成模块，这里会把模块放进去并在 init 开头加载）。
@@ -97,6 +99,57 @@ if [ -d /sys/kernel/config/usb_gadget ] && [ ! -d "$G" ]; then
   ) &
 fi
 '''
+
+MARK_CACHE = '''
+# ===== V168：把启动日志写进 cache 分区，回到 Android 后从 /cache/v168/boot.log 取 =====
+# cache 分区按 GPT 分区名查找（盘号可能是 mmcblk0 也可能是 mmcblk1）。能按 ext4 挂上就写文件；
+# 挂不上就把文本直接写到分区开头的原始数据里（在 Android 里用 dd 读出来看）。
+(
+  CACHE_DEV=
+  i=0
+  while [ $i -lt 30 ]; do
+    for u in /sys/block/mmcblk*/mmcblk*p*/uevent; do
+      [ -f "$u" ] || continue
+      if grep -q '^PARTNAME=cache$' "$u" 2>/dev/null; then
+        CACHE_DEV=/dev/$(basename "$(dirname "$u")")
+        break
+      fi
+    done
+    [ -n "$CACHE_DEV" ] && break
+    i=$((i + 1))
+    sleep 1
+  done
+  echo "v168-initramfs: cache 分区 = ${CACHE_DEV:-没找到}" >/dev/kmsg
+  [ -n "$CACHE_DEV" ] || exit 0
+  mkdir -p /v168cache
+  if mount -t ext4 -o rw,noatime "$CACHE_DEV" /v168cache 2>/dev/null; then
+    echo "v168-initramfs: cache 分区已按 ext4 挂上，日志写在里面的 v168/boot.log" >/dev/kmsg
+    RAW=0
+  else
+    echo "v168-initramfs: cache 分区挂不上 ext4，日志直接写进分区开头的原始数据" >/dev/kmsg
+    RAW=1
+  fi
+  while true; do
+    {
+      echo "===== V168 启动日志（开机后 $(cut -d. -f1 /proc/uptime) 秒）====="
+      echo "--- 挂载表 ---"
+      cat /proc/mounts
+      echo "--- 内核日志 ---"
+      dmesg
+    } >/v168log.new 2>&1
+    mv /v168log.new /v168log
+    if [ "$RAW" = 0 ]; then
+      mkdir -p /v168cache/v168
+      cp /v168log /v168cache/v168/boot.log 2>/dev/null
+    else
+      dd if=/v168log of="$CACHE_DEV" bs=4096 conv=notrunc,fsync 2>/dev/null
+    fi
+    sync
+    sleep 5
+  done
+) &
+'''
+
 
 def read_newc(data):
     """解析 newc 归档，返回 [(name, mode, rdevmajor, rdevminor, content)]。"""
@@ -191,7 +244,7 @@ def main():
                 MARK_MOUNT_SYSROOT, "mount_sysroot 里的挂载")
             # USB 串口
             anchor = ". /device.init 2>/dev/null\n"
-            text = replace_once(text, anchor, anchor + MARK_USB, "`. /device.init`")
+            text = replace_once(text, anchor, anchor + MARK_USB + MARK_CACHE, "`. /device.init`")
             content = text.encode()
         out.append((name, m, rmaj, rmin, content))
     if ko:
@@ -203,6 +256,7 @@ def main():
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} 完成") == 1 and "v168-initramfs: 所有步骤完成" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
+    assert "PARTNAME=cache" in init
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
