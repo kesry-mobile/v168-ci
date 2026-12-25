@@ -40,6 +40,10 @@ on:
         description: '经 gh-proxy 克隆 edk2 仓库与上游源码'
         type: boolean
         default: true
+      kernel_branch:
+        description: 'ESP 里的内核和设备树取自哪个内核分支（应当是设备上正在用的那个）'
+        required: false
+        default: 'v168-7.3.9'
   push:
     branches: [main]
     paths:
@@ -49,6 +53,7 @@ env:
   EDK2_REPO: kesry-mobile/edk2
   EDK2_BRANCH: ${{ inputs.edk2_branch || 'main' }}
   TARGET: ${{ inputs.target || 'DEBUG' }}
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
   PROXY: 'https://gh-proxy.com/https://github.com/'
 
 concurrency:
@@ -150,19 +155,11 @@ jobs:
         run: |
           set -euo pipefail
           # 原厂 LK 按 ARM zImage 格式找设备树（见 edk2/tools/bootimg.py 里的说明）。
-          # 设备树来自最近一次成功的内核构建（v168-build 产物），与 ESP 镜像里的同一份。
-          RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build.yml/runs?status=success&per_page=1" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["workflow_runs"][0]["id"])')
-          echo "kernel build run: $RUN_ID"
-          ART_URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" \
-            | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if x["name"]=="v168-build"]; print(a[0]["url"] + "/zip")')
-          mkdir -p kbin && cd kbin
-          curl -sS -L -H "Authorization: Bearer $GH_TOKEN" -o build.zip "$ART_URL"
-          python3 -c 'import zipfile; zipfile.ZipFile("build.zip").extractall(".")'
-          ls -la out/v168.dtb
-          test -f out/v168.dtb
+          # 设备树来自指定内核分支最近一次成功的构建（v168-build 产物），与 ESP 镜像里的同一份。
+          python3 tools/fetch-kernel-build.py --repo "${{ github.repository }}" \
+            --kernel-repo kesry-mobile/kernel --branch "$KERNEL_BRANCH" --dest kbin
+          ls -la kbin/out/v168.dtb
+          test -f kbin/out/v168.dtb
 
       - name: 打包并自检
         run: |
@@ -248,21 +245,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # 用最近的 build 工作流产物（内核 Image + v168.dtb）
-          RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build.yml/runs?status=success&per_page=1" \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["workflow_runs"][0]["id"])')
-          echo "build run: $RUN_ID"
-          echo "run=$RUN_ID" >> "$GITHUB_OUTPUT"
-          mkdir -p esp-in && cd esp-in
-          ART_URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" \
-            | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if x["name"]=="v168-build"]; print(a[0]["url"] + "/zip")')
-          curl -sS -L -H "Authorization: Bearer $GH_TOKEN" -o build.zip "$ART_URL"
-          python3 -c 'import zipfile; zipfile.ZipFile("build.zip").extractall(".")'
-          # v168-build 里面可能还有一层目录；找到 Image 和 v168.dtb 所在处
-          ls -la out/Image out/v168.dtb
-          test -f out/Image && test -f out/v168.dtb
+          # 内核 Image + v168.dtb，来自指定内核分支最近一次成功的构建
+          LINE=$(python3 tools/fetch-kernel-build.py --repo "${{ github.repository }}" \
+            --kernel-repo kesry-mobile/kernel --branch "$KERNEL_BRANCH" --dest esp-in)
+          echo "$LINE"
+          echo "run=$(echo "$LINE" | sed -n 's/^kernel build run: \([0-9]*\).*/\1/p')" >> "$GITHUB_OUTPUT"
+          ls -la esp-in/out/Image esp-in/out/v168.dtb
 
       - name: 克隆 edk2 仓库（取打包脚本和 GRUB 配置）
         run: |
