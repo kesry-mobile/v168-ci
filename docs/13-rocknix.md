@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51786136672` 的产物（9.1 的两处修复 + 9.2 的 GPU 版与调试日志），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51799125908` 的产物（9.1 的两处修复 + 9.2 的 GPU 版、EGL 探测与垫片），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,16 +294,16 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `ae2c88f7…5d0e` |
-| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `a2f03ba0…6cc8` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `058246f3…c11a` |
+| `v168-rocknix-rootfs.simg` | 1,955,636,992 B（对应 ext4 镜像 2,271,215,616 B） | `92ef3171…1449` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51786136672`（v168-ci `9cb8000`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51799125908`（v168-ci `f10bc93`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
-用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）。
+用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
 
 内核：`v168-rocknix-7.0.10@363552692`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
 `Image` 18,884,616 B（Debian 线 18,212,872 B），模块 308 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
@@ -365,7 +365,7 @@ Power off in 3s... 2
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
-### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（改用软件渲染的方案已撤回，正在定位 GPU 这条路）
+### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（GPU 版实测：sway 已在用 GPU，问题只在 EmulationStation 这一层）
 
 2026-12-25 修复 9.1 之后实机：内核、initramfs、systemd 都正常启动（屏幕上能看到各阶段的服务日志），之后黑屏但有背光；
 按音量键会显示音量提示 —— 说明合成器 sway 在运行。回到 Android 从 `/cache/v168/boot.log` 取到系统日志：
@@ -385,10 +385,35 @@ DRM devices: card0 card1 renderD128    panfrost: 13040000.gpu (bound)
 中间做过一版让 EmulationStation 用 mesa 的软件渲染（`LIBGL_ALWAYS_SOFTWARE=1`，v168-ci `63888b0`），只是为了先让界面出来；
 用户要求界面必须用 GPU 绘图，这一做法已经撤回（v168-ci `9cb8000`）。
 
-现在的做法：界面用 GPU（内核 panfrost + mesa；mesa 的 panfrost 至今仍有专门针对 T720 的处理），并打开 mesa / EGL 的调试输出
-（`EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose`，写进系统日志），cache 分区里的 `boot.log` 会带上 sway 日志里关于渲染器的行和
-EmulationStation 每次失败时 mesa 选驱动、选 EGL 配置的记录 —— 用它们来判断 GPU 这条路断在哪一环：内核的 panfrost 是否能正常执行任务、
-sway 能否创建 GLES 上下文、EmulationStation 能否从合成器拿到硬件 EGL 配置。
+#### GPU 版实测（2026-12-25，run `51786136672`）
+
+界面固定用 GPU 的版本在真机上的 cache 日志：
+
+```
+sway: EGL driver name: panfrost
+sway: Creating GLES2 renderer … Using OpenGL ES 2.0 Mesa 26.2.4 … GL renderer: Mali-T720 MC2 (Panfrost)
+sway: connector DSI-1: Requesting modeset
+panfrost 13040000.gpu: mali-t720 id 0x720 … clock rate = 449999634
+start_es.sh: ERROR Error creating SDL window!  Couldn't find matching EGL config (…)   ← 每次启动都如此
+```
+
+内核的 panfrost 和 mesa 都在工作，合成器 sway 用的是 GPU。问题只在 EmulationStation 这一层：它向 EGL 要的配置找不到。
+按 ROCKNIX 版 EmulationStation 的源码（`Renderer_GLES30.cpp` 的 `setupWindow`），它要的是：GLES 3.2 的上下文（建不成时退到
+3.1、3.0）、红绿蓝各 8 位、**模板缓冲 8 位**、窗口表面、不要求深度缓冲；SDL 把这些转成 `eglChooseConfig` 的条件
+（`EGL_RED/GREEN/BLUE_SIZE 8 + EGL_STENCIL_SIZE 8 + EGL_RENDERABLE_TYPE EGL_OPENGL_ES3_BIT_KHR + EGL_SURFACE_TYPE EGL_WINDOW_BIT`）。
+是哪一项条件在这台机器上没有匹配的配置，上机之前判断不了。
+
+#### 现在的做法（v168-ci `0a5ed6b`、`f10bc93`，run `51799125908`）
+
+* `v168-eglprobe`（CI 交叉编译，源码 `rocknix/eglshim/v168-eglshim.c`）：`v168-egl-fix.service` 在 sway 起来后运行它。它连上 sway，
+  列出 EGL 提供的全部配置，分别统计原条件和几种放宽条件（去掉模板缓冲、只要求 GLES2、……）各能找到多少个配置，
+  再建一个 GLES 上下文并打印 `GL_RENDERER`。结果写进 `/run/v168-eglprobe.txt`，也进 cache 分区的 `boot.log`。
+* `libv168-eglshim.so.1`：一个转发用的 EGL 库。SDL 支持用环境变量 `SDL_VIDEO_EGL_DRIVER` 指定加载哪个 EGL 库，垫片把 SDL 会取的
+  21 个 EGL 函数原样转给真正的 `libEGL.so.1`；只有 `eglChooseConfig` 在原条件一个配置都找不到时，逐项放宽再找，并把是哪一项不满足
+  写进内核日志。如果探测结果是「原条件找不到、放宽后能找到」，`v168-egl-fix` 就给 `essway.service` 加上这个设置。图形仍然由 GPU 画。
+* 保留 `EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose`（EmulationStation 的 mesa / EGL 调试输出进系统日志）。
+
+如果探测显示连放宽后的条件也找不到配置，或者 GLES 上下文建不起来，再根据探测结果处理。
 
 同一次日志里的其它情况：
 
