@@ -48,6 +48,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/edk2.yml'
+      - 'tools/fetch-kernel-build.py'   # 两个 job 都靠它取内核产物
 
 env:
   EDK2_REPO: kesry-mobile/edk2
