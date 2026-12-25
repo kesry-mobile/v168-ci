@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像是 run `51617771738` 的产物，**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像是 run `51765958941` 的产物，**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,13 +294,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `35f8a3cc…a4d8` |
-| `v168-rocknix-rootfs.simg` | 1,955,620,608 B（对应 ext4 镜像 2,271,215,616 B） | `45b96978…d7c6` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `a64ab6f1…4b92` |
+| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `a854e3ec…a585` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51617771738`（v168-ci `9c042f9`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51765958941`（v168-ci `739f111`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）。
@@ -350,6 +350,13 @@ Power off in 3s... 2
 
 修复（`rocknix/patch-initramfs.py`，kernel 不变）：在 init 开头定义 `OSNAME=rocknix`（镜像里的目录就是 `rocknix_flash`、
 `rocknix_storage`）；mount 失败时的报错改为写进内核日志（官方 init 把它丢掉了）。
+
+复查时发现同一处还有第二个问题（也一并修了）：`mount_folder()` 在 bind 完 `/flash` 之后执行
+`mount -o remount,ro /flash`。`remount` 不带 `bind` 时改的是整个文件系统的只读标志 —— 官方这样写是假设 `boot=` 和 `disk=`
+指向两个不同的分区；本机 `/flash` 和 `/storage` 在同一个分区上，之后 `/storage` 再以读写方式挂载同一个分区会得到
+`EBUSY` 或只读（重试 15 次后同样会关机）。现在改成 `mount -o remount,bind,ro /flash`，只把 `/flash` 这一个挂载点设成只读；
+挂完 `/storage` 后会往内核日志打一行 `/storage is writable` 或 `/storage is NOT writable`。
+官方 init 里别的 `remount,ro /flash`（更新流程里的几处）没有动，更新功能在 V168 版里是停用的。
 
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
