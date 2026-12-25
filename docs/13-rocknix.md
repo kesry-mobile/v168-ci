@@ -358,6 +358,10 @@ Power off in 3s... 2
 挂完 `/storage` 后会往内核日志打一行 `/storage is writable` 或 `/storage is NOT writable`。
 官方 init 里别的 `remount,ro /flash`（更新流程里的几处）没有动，更新功能在 V168 版里是停用的。
 
+复查之后做了一次整体检查（`rocknix/check-variables.py`，每次构建都会跑）：官方 initramfs 里 `OSNAME` 是唯一一个真的
+「用了但没赋值」的变量（其余几个来自它 source 的 `os-release`）；用户态启动路径上被列出的变量都是运行时从设置、`os-release`、
+`profile.d` 或 source 进来的配置里来的，或者用之前先判断了是否为空，没有发现会影响本机启动的缺失。
+
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
