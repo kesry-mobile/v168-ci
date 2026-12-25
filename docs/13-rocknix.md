@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51782580449` 的产物（9.1 的两处修复 + 9.2 的软件渲染等），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51786136672` 的产物（9.1 的两处修复 + 9.2 的 GPU 版与调试日志），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,13 +294,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `845c92e9…ac12` |
-| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `2bd417b0…5f9b` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `ae2c88f7…5d0e` |
+| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `a2f03ba0…6cc8` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51782580449`（v168-ci `e88b44f`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51786136672`（v168-ci `9cb8000`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）。
@@ -365,7 +365,7 @@ Power off in 3s... 2
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
-### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（已改为软件渲染，待实机）
+### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（改用软件渲染的方案已撤回，正在定位 GPU 这条路）
 
 2026-12-25 修复 9.1 之后实机：内核、initramfs、systemd 都正常启动（屏幕上能看到各阶段的服务日志），之后黑屏但有背光；
 按音量键会显示音量提示 —— 说明合成器 sway 在运行。回到 Android 从 `/cache/v168/boot.log` 取到系统日志：
@@ -382,9 +382,13 @@ DRM devices: card0 card1 renderD128    panfrost: 13040000.gpu (bound)
 （sway 日志在这次启动里没有取到，很可能它也没能用上 GPU、退回了软件合成）。这台机器的 Mali-T720 在这版内核 + mesa 26.2 下
 能不能用硬件渲染还没有结论。
 
-现在的做法：EmulationStation 固定用 mesa 的软件渲染（`LIBGL_ALWAYS_SOFTWARE=1`，由设备 quirk `001-device_config` 在每次开机时
-写进 `/run/systemd/system/essway.service.d/`）。界面由 CPU 画图会慢一些。游戏启动脚本 `runemu.sh` 开头会清掉这个变量，
-游戏仍然先试硬件渲染。界面出来之后再决定 GPU 这条线怎么处理。
+中间做过一版让 EmulationStation 用 mesa 的软件渲染（`LIBGL_ALWAYS_SOFTWARE=1`，v168-ci `63888b0`），只是为了先让界面出来；
+用户要求界面必须用 GPU 绘图，这一做法已经撤回（v168-ci `9cb8000`）。
+
+现在的做法：界面用 GPU（内核 panfrost + mesa；mesa 的 panfrost 至今仍有专门针对 T720 的处理），并打开 mesa / EGL 的调试输出
+（`EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose`，写进系统日志），cache 分区里的 `boot.log` 会带上 sway 日志里关于渲染器的行和
+EmulationStation 每次失败时 mesa 选驱动、选 EGL 配置的记录 —— 用它们来判断 GPU 这条路断在哪一环：内核的 panfrost 是否能正常执行任务、
+sway 能否创建 GLES 上下文、EmulationStation 能否从合成器拿到硬件 EGL 配置。
 
 同一次日志里的其它情况：
 
