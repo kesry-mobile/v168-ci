@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），修复后的镜像是 run `51765958941` 的产物，**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51782580449` 的产物（9.1 的两处修复 + 9.2 的软件渲染等），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,16 +294,16 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `a64ab6f1…4b92` |
-| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `a854e3ec…a585` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `845c92e9…ac12` |
+| `v168-rocknix-rootfs.simg` | 1,955,624,704 B（对应 ext4 镜像 2,271,215,616 B） | `2bd417b0…5f9b` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51765958941`（v168-ci `739f111`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51782580449`（v168-ci `e88b44f`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
-用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）。
+用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）。
 
 内核：`v168-rocknix-7.0.10@363552692`，`v168_defconfig`，`check_kernel_config` 全部满足（43 / 38 / 2 项）；
 `Image` 18,884,616 B（Debian 线 18,212,872 B），模块 308 个（Debian 线 297 个）。重新打出来的 `SYSTEM` 1,936,248,832 B
@@ -312,7 +312,7 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 出包后做过的核对（只证明包的内容对，不证明能在机器上跑）：
 
-- CI 里 `build-rootfs.sh` 的 27 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
+- CI 里 `build-rootfs.sh` 的 33 项自检全部通过：squashfs 里有 `7.0.10+` 的模块目录且没有别的内核版本、有
   `devices/V168 (minimal)` quirk 目录、有 WMT 固件、`/etc/firmware` 软链还在、三个服务有启用链接、没有
   `.please_resize_me`；简体中文翻译、`zh_CN` locale 数据、中文字体、主题及其中文字体设置、PortMaster 安装包和
   启动脚本、box64 / box86 都在；`retroarch.cfg` 已是简体中文；触摸手柄覆盖层和它引用的 21 张图片都在，默认设置指向它，
@@ -365,7 +365,39 @@ Power off in 3s... 2
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
-### 9.2 其它待验证项
+### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（已改为软件渲染，待实机）
+
+2026-12-25 修复 9.1 之后实机：内核、initramfs、systemd 都正常启动（屏幕上能看到各阶段的服务日志），之后黑屏但有背光；
+按音量键会显示音量提示 —— 说明合成器 sway 在运行。回到 Android 从 `/cache/v168/boot.log` 取到系统日志：
+
+```
+sway: active    essway: activating (restart counter is at 151)    rocknix-autostart: active
+start_es.sh: ERROR Error creating SDL window!
+             Couldn't find matching EGL config (call to eglChooseConfig failed, reporting an error of EGL_SUCCESS)
+             Renderer failed to initialize!   Window failed to initialize!
+DRM devices: card0 card1 renderD128    panfrost: 13040000.gpu (bound)
+```
+
+也就是 EmulationStation 每次启动都创建不了 GLES 窗口。内核的 panfrost 驱动已经绑定，但到合成器这一层拿不到硬件的 EGL 配置
+（sway 日志在这次启动里没有取到，很可能它也没能用上 GPU、退回了软件合成）。这台机器的 Mali-T720 在这版内核 + mesa 26.2 下
+能不能用硬件渲染还没有结论。
+
+现在的做法：EmulationStation 固定用 mesa 的软件渲染（`LIBGL_ALWAYS_SOFTWARE=1`，由设备 quirk `001-device_config` 在每次开机时
+写进 `/run/systemd/system/essway.service.d/`）。界面由 CPU 画图会慢一些。游戏启动脚本 `runemu.sh` 开头会清掉这个变量，
+游戏仍然先试硬件渲染。界面出来之后再决定 GPU 这条线怎么处理。
+
+同一次日志里的其它情况：
+
+* `v168-growfs.service` 失败（扩容没做成，`/storage` 只有镜像那么大）。同一个分区还被只读地挂成 `/flash`，`resize2fs` 可能因此拒绝；
+  现在扩容期间临时把 `/flash` 这个挂载点改成读写，并把它的输出记进 cache 日志。
+* 电脑上没有任何 USB 设备。启动早期的 USB 串口 gadget 占着 UDC，系统里的 USB 网络可能因此绑不上；现在 initramfs 在
+  交给 systemd 之前把它拆掉，并在 common 脚本之后再把 USB 模式设成 network（`/usr/config/autostart/v168-usb-network`）。
+* `iwd.service` 失败：无线由 NetworkManager 管，不影响。
+* `rocknix-report-stats.service` 失败：联网上报统计，不影响。
+* 内核日志里 `ncp1854 … chip lost its configuration (CTRL2=0x6), re-initialising / charging disabled / charging enabled`
+  每两秒出现一次：充电芯片驱动在反复重新初始化。原因还没有查（Debian 线上没有见过这个现象的记录），要确认它不影响充电。
+
+### 9.3 其它待验证项
 
 （历史记录）2026-12-24 第一次实机启动（刷的是 run `51562089350` 的产物）：内核启动到 ROCKNIX 的 initramfs，
 按卷标找到并挂上了 linux 分区（`/dev/mmcblk1p24`，卷标 `rocknix`，文件系统干净），之后屏幕变黑，插电脑没有反应。
