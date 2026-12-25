@@ -41,9 +41,9 @@ on:
         type: boolean
         default: true
       kernel_branch:
-        description: 'ESP 里的内核和设备树取自哪个内核分支（应当是设备上正在用的那个）'
+        description: 'ESP 里的内核和设备树取自哪个内核分支（当前固定 7.0.10，后续看情况再迁移）'
         required: false
-        default: 'v168-7.3.9'
+        default: 'v168-7.0.10'
   push:
     branches: [main]
     paths:
@@ -54,7 +54,7 @@ env:
   EDK2_REPO: kesry-mobile/edk2
   EDK2_BRANCH: ${{ inputs.edk2_branch || 'main' }}
   TARGET: ${{ inputs.target || 'DEBUG' }}
-  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.3.9' }}
+  KERNEL_BRANCH: ${{ inputs.kernel_branch || 'v168-7.0.10' }}
   PROXY: 'https://gh-proxy.com/https://github.com/'
 
 concurrency:
