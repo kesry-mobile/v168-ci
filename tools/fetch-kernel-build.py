@@ -17,6 +17,7 @@ import io
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -34,12 +35,29 @@ def api(url: str, token: str) -> dict | list:
 
 
 def download(url: str, token: str) -> bytes:
+    """下载产物。产物地址会 302 到 Azure 的签名存储，那里不能再带 GitHub 的 token（会 401），
+    所以先不带认证请求、只取跳转目标，再不带认证地下载。"""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
     req = urllib.request.Request(url, headers={
         "Authorization": "Bearer " + token,
         "Accept": "application/vnd.github+json",
         "User-Agent": "v168-ci",
     })
-    with urllib.request.urlopen(req, timeout=900) as resp:
+    try:
+        with opener.open(req, timeout=120) as resp:
+            location = resp.headers.get("Location")
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        location = e.headers.get("Location")
+    if not location:
+        raise RuntimeError("产物地址没有跳转到下载位置")
+    plain = urllib.request.Request(location, headers={"User-Agent": "v168-ci"})
+    with urllib.request.urlopen(plain, timeout=900) as resp:
         return resp.read()
 
 
