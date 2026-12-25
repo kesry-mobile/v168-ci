@@ -144,12 +144,35 @@ jobs:
           set -euo pipefail
           make -C edk2/shim
 
+      - name: 取设备树（打包时 LK 要求镜像里带一个）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 原厂 LK 按 ARM zImage 格式找设备树（见 edk2/tools/bootimg.py 里的说明）。
+          # 设备树来自最近一次成功的内核构建（v168-build 产物），与 ESP 镜像里的同一份。
+          RUN_ID=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build.yml/runs?status=success&per_page=1" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["workflow_runs"][0]["id"])')
+          echo "kernel build run: $RUN_ID"
+          ART_URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" \
+            | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if x["name"]=="v168-build"]; print(a[0]["url"] + "/zip")')
+          mkdir -p kbin && cd kbin
+          curl -sS -L -H "Authorization: Bearer $GH_TOKEN" -o build.zip "$ART_URL"
+          python3 -c 'import zipfile; zipfile.ZipFile("build.zip").extractall(".")'
+          ls -la out/v168.dtb
+          test -f out/v168.dtb
+
       - name: 打包并自检
         run: |
           set -euo pipefail
           FD="edk2/work/Mu-Silicium/Build/v168Pkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-          python3 edk2/tools/bootimg.py pack --shim edk2/shim/V168BootShim.bin --fd "$FD" --out out/boot-uefi-v168.img
+          python3 edk2/tools/bootimg.py pack --shim edk2/shim/V168BootShim.bin --fd "$FD" \
+            --dtb kbin/out/v168.dtb --out out/boot-uefi-v168.img
           python3 edk2/tools/bootimg.py check --image out/boot-uefi-v168.img --outdir out
+          # 自检里包括「按 LK 的算法能找到设备树」；这里再打印出来，日志里一眼能看到
+          grep -E '"dtb_offset"|"dtb_size"' out/boot-info.json
           cp "$FD" out/SILICIUM_UEFI.fd
           cp edk2/shim/V168BootShim.bin out/V168BootShim.bin
           cp "$GITHUB_WORKSPACE/edk2-build.log" out/edk2-build.log
