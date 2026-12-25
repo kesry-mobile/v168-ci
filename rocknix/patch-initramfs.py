@@ -8,6 +8,10 @@
   ${OSNAME}_storage 两个目录 bind 到 /flash、/storage，但 init 里没有给 OSNAME 赋值，于是去找不存在的
   /dev/bind_tmp/_flash，重试 15 次后关机 —— 这就是前两次实机启动「挂上分区后黑屏」的原因（进度行打出来了）。
 * mount 失败时的报错写进内核日志（官方 init 把它丢掉了，屏幕上看不到原因）。
+* 把 /flash 挂成只读的那一句从 `mount -o remount,ro /flash` 改成 `mount -o remount,bind,ro /flash`：
+  官方写法（remount 不带 bind）改的是整个文件系统的只读标志，它假设 boot 和 disk 是两个分区；本机的 /flash 和
+  /storage 在同一个分区上，照官方写法之后 /storage 再以读写方式挂载同一个分区会失败（或只读）。
+  改成带 bind 之后只把 /flash 这一个挂载点设成只读。挂完 /storage 后会往内核日志打一行它是否可写。
 * 进度行：init 每做完一个启动步骤（挂载 flash / 挂载 SYSTEM / 挂载 storage / …）就往 /dev/kmsg 打一行
   「v168-initramfs: <步骤> 完成」；每次 mount 调用、bind、卸载、重新挂载也各打一行（含返回值）。
   界面正常启动后这些行会被盖掉；卡在 initramfs 里时，屏幕上最后一行就是卡住的位置。
@@ -51,8 +55,16 @@ MARK_MOUNT_FOLDER = '''  mount_common "$target" "/dev/bind_tmp" "rw,noatime"
   echo "v168-initramfs: bind to $2 done" >/dev/kmsg
   umount /dev/bind_tmp &>/dev/null
   echo "v168-initramfs: /dev/bind_tmp unmounted" >/dev/kmsg
-  [ "$2" = "/flash" ] && mount -o remount,ro /flash
-  [ "$2" = "/flash" ] && echo "v168-initramfs: /flash remounted read-only" >/dev/kmsg
+  [ "$2" = "/flash" ] && mount -o remount,bind,ro /flash
+  [ "$2" = "/flash" ] && echo "v168-initramfs: /flash remounted read-only (bind mount only)" >/dev/kmsg
+  if [ "$2" = "/storage" ]; then
+    if ( : >/storage/.v168-rwtest ) 2>/dev/null; then
+      rm -f /storage/.v168-rwtest
+      echo "v168-initramfs: /storage is writable" >/dev/kmsg
+    else
+      echo "v168-initramfs: /storage is NOT writable" >/dev/kmsg
+    fi
+  fi
 '''
 MARK_MOUNT_SYSROOT = '''    mount_part "/flash/${IMAGE_SYSTEM}" "/sysroot" "ro,loop"
   fi
