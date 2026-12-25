@@ -48,6 +48,11 @@ while true; do
     echo "panfrost: $(ls /sys/bus/platform/drivers/panfrost/ 2>&1 | tr '\n' ' ')"
     dmesg | grep -i -E 'panfrost|mali|gpu' | tail -n 8
     echo "sway renderer: $(grep -i -E 'renderer|egl|gles|pixman|failed|error' /var/log/sway.log 2>/dev/null | tail -n 12 | cut -c1-160 | tr '\n' '|')"
+    echo "--- EGL probe (v168-eglprobe) ---"
+    cat /run/v168-eglprobe.txt 2>&1 | head -n 120
+    echo "--- EGL shim / fix messages (journal + kernel log) ---"
+    journalctl -b --no-pager 2>&1 | grep -i 'v168-egl' | tail -n 30 | cut -c1-220
+    dmesg | grep -i 'v168-egl' | tail -n 30
     echo "--- EGL / mesa debug from EmulationStation (journal) ---"
     journalctl -b --no-pager _COMM=emulationstation 2>&1 | grep -i -E 'egl|mesa|dri|driver|gbm|panfrost|kmsro|swrast|error|fail' | tail -n 40 | cut -c1-200
     echo "--- USB ---"

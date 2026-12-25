@@ -304,12 +304,23 @@ jobs:
             -o dl/common-overlays.tar.gz \
             "https://github.com/libretro/common-overlays/archive/ea3f2bf187ae814fdd90431cf796dfe1438cf98c.tar.gz"
 
+      - name: 编译 EGL 垫片和探测程序（V168，aarch64 交叉编译）
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu >/dev/null
+          mkdir -p out/egl
+          aarch64-linux-gnu-gcc -O2 -Wall -shared -fPIC -DSHIM -o out/egl/libv168-eglshim.so.1 rocknix/eglshim/v168-eglshim.c -ldl
+          aarch64-linux-gnu-gcc -O2 -Wall -DPROBE -o out/egl/v168-eglprobe rocknix/eglshim/v168-eglshim.c -ldl
+          file out/egl/v168-eglprobe out/egl/libv168-eglshim.so.1
+          aarch64-linux-gnu-nm -D --defined-only out/egl/libv168-eglshim.so.1 | grep -c ' T egl' 
       - name: 组 ROCKNIX rootfs（抽 initramfs、改 SYSTEM、打 squashfs、装 ext4、转 sparse）
         run: |
           set -euo pipefail
           cat kin/kernel-info.txt
           mkdir -p out/modtree/lib/modules out/rootfs
           tar -C out/modtree/lib/modules -xzf kin/modules.tgz
+          EGL_DIR="$PWD/out/egl" \
           bash rocknix/build-rootfs.sh \
             --tar "dl/${ROCKNIX_FILE}" \
             --modules out/modtree/lib/modules \

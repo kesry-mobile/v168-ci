@@ -162,7 +162,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -307,6 +307,12 @@ PYOV
   [ -f "$OVERLAY_DIR/v168-touch.cfg" ] && [ -f "$OVERLAY_DIR/img/action_button_A.png" ] || die "触摸手柄覆盖层没有装好"
   log "装触摸手柄覆盖层 -> usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg"
 fi
+
+# EGL 垫片和探测程序（CI 用 aarch64 交叉编译，源码在 rocknix/eglshim/）：EmulationStation 找不到 EGL 配置时用
+[ -n "${EGL_DIR:-}" ] || die "缺少 EGL_DIR（EGL 垫片和探测程序所在目录）"
+$SUDO install -m 0755 "$EGL_DIR/v168-eglprobe" "$SYS/usr/sbin/v168-eglprobe"
+$SUDO install -m 0644 "$EGL_DIR/libv168-eglshim.so.1" "$SYS/usr/lib/libv168-eglshim.so.1"
+$SUDO chown 0:0 "$SYS/usr/sbin/v168-eglprobe" "$SYS/usr/lib/libv168-eglshim.so.1"
 
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
@@ -462,7 +468,10 @@ has_all_v168_units() {
   grep -q 'multi-user.target.wants/v168-wifi.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-growfs.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-boot-status.service' "$1" && \
-  grep -q 'multi-user.target.wants/v168-cache-log.service' "$1"
+  grep -q 'multi-user.target.wants/v168-cache-log.service' "$1" && \
+  grep -q 'multi-user.target.wants/v168-egl-fix.service' "$1" && \
+  grep -q 'usr/lib/libv168-eglshim.so.1$' "$1" && grep -q 'usr/sbin/v168-eglprobe$' "$1" && \
+  grep -q 'usr/sbin/v168-egl-fix.sh$' "$1"
 }
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
@@ -480,7 +489,7 @@ check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_
   grep -q "kernel-overlays/base/lib/firmware/WMT_SOC.cfg$" "$LIST"
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
 check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs / v168-boot-status 的启用链接" has_all_v168_units "$LIST"
-check "squashfs 里有界面起不来时显示诊断信息的 v168-boot-status.service、写 cache 分区日志的 v168-cache-log.service 及脚本" has_status_service "$LIST"
+check "squashfs 里有 v168-boot-status / v168-cache-log / v168-egl-fix 服务与脚本，以及 EGL 垫片库和探测程序" has_status_service "$LIST"
 check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
 check "正常镜像的 initramfs 带屏幕进度行（v168-initramfs），且不再清屏画图标" initramfs_has_markers
 initramfs_has_cache_log() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'PARTNAME=cache' >/dev/null; }

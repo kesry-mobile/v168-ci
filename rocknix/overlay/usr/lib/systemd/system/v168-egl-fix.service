@@ -1,0 +1,13 @@
+[Unit]
+Description=V168: 查清 EmulationStation 找不到 EGL 配置的原因，必要时让它通过垫片库加载 EGL
+After=sway.service
+# 界面起不来时也要跑
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/v168-egl-fix.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
