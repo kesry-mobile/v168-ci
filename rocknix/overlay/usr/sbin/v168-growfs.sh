@@ -16,8 +16,8 @@ if awk '$2 == "/flash" && $4 ~ /(^|,)ro(,|$)/ { found = 1 } END { exit !found }'
 	mount -o remount,rw,bind /flash 2>/dev/null && FLASH_RW=1
 fi
 echo "v168-growfs: resize2fs ${DEV}"
-/usr/sbin/resize2fs "${DEV}"
-rc=$?
+rc=0
+/usr/sbin/resize2fs "${DEV}" || rc=$?
 [ "${FLASH_RW}" = 1 ] && mount -o remount,ro,bind /flash
 [ "${rc}" = 0 ] || { echo "v168-growfs: resize2fs failed (rc=${rc})" >&2; exit "${rc}"; }
 touch /storage/.v168-grown
