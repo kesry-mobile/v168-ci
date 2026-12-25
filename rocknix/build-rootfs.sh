@@ -308,6 +308,15 @@ PYOV
   log "装触摸手柄覆盖层 -> usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg"
 fi
 
+# 游戏（runemu.sh 以及它启动的模拟器）不继承给界面的软件渲染设置：界面用 CPU 画图是为了先能出来，
+# 游戏仍然先试硬件渲染
+RUNEMU="$SYS/usr/bin/runemu.sh"
+$SUDO grep -q '^#!' "$RUNEMU" || die "runemu.sh 不是脚本（上游变了？）"
+$SUDO sed -i '1a\
+# V168: 界面用的软件渲染设置不带给游戏\
+unset LIBGL_ALWAYS_SOFTWARE' "$RUNEMU"
+$SUDO sed -n '1,4p' "$RUNEMU"
+
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
   f="$SYS/usr/bin/$cmd"

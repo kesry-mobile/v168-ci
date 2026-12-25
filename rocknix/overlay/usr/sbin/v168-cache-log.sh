@@ -24,6 +24,15 @@ if ! grep -qs " $MNT " /proc/mounts; then
 fi
 echo "v168: 系统日志写到 cache 分区的 v168/ 目录" >/dev/kmsg
 
+# 早期快照只写一次：内核日志的缓冲区不大，启动几十秒后开头的部分（GPU、DRM、USB 的探测信息）就会被刷掉
+mkdir -p "$MNT/v168"
+{
+  echo "===== V168 early snapshot (uptime $(cut -d. -f1 /proc/uptime) s) ====="
+  dmesg | grep -i -E 'panfrost|mali|gpu|drm|dsi|panel|musb|otg|udc|role|usb-conn|extcon' | head -n 80
+  echo "--- mounts ---"
+  cat /proc/mounts
+} >"$MNT/v168/early.log" 2>&1
+
 while true; do
   mkdir -p "$MNT/v168"
   {
@@ -38,6 +47,19 @@ while true; do
     echo "DRM devices: $(ls /dev/dri 2>&1 | tr '\n' ' ')"
     echo "panfrost: $(ls /sys/bus/platform/drivers/panfrost/ 2>&1 | tr '\n' ' ')"
     dmesg | grep -i -E 'panfrost|mali|gpu' | tail -n 8
+    echo "sway renderer: $(grep -i -E 'renderer|egl|gles|pixman|failed' /var/log/sway.log 2>/dev/null | tail -n 6 | tr '\n' '|')"
+    echo "--- USB ---"
+    echo "udc: $(ls /sys/class/udc 2>&1 | tr '\n' ' ') state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ')"
+    echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ') mode: $(/usr/bin/usbgadget 2>&1)"
+    dmesg | grep -i -E 'musb|otg|udc|role|usb-conn|gadget' | tail -n 8
+    echo "--- sway log tail ---"
+    tail -n 25 /var/log/sway.log 2>&1 | cut -c1-200
+    echo "--- EmulationStation logs ---"
+    echo "files: $(ls /var/log/ 2>&1 | tr '\n' ' ')"
+    tail -n 40 /var/log/start_es.log 2>&1 | cut -c1-200
+    tail -n 40 /var/log/es_log.txt 2>&1 | cut -c1-200
+    echo "--- v168 services ---"
+    journalctl -b --no-pager -u v168-growfs.service 2>&1 | tail -n 20 | cut -c1-200
     echo "--- journal (last 400 lines) ---"
     journalctl -b --no-pager -n 400 2>&1 | cut -c1-200
     echo "--- dmesg tail ---"

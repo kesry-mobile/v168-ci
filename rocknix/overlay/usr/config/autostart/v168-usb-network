@@ -1,0 +1,11 @@
+#!/bin/sh
+# 在所有 common 脚本之后再确认一次 USB 网络：ROCKNIX 的 081-usbgadget 会按它保存的模式恢复，默认是 disabled，
+# 而且 2026-12-25 实机上电脑没有看到任何 USB 设备。这里把模式设成 network（手机 169.254.170.2，电脑自动拿 169.254.170.1），
+# 这样可以 ssh root@169.254.170.2 进系统。这个文件第一次开机由 userconfig-setup 拷到 /storage/.config/autostart/。
+CUR=$(/usr/bin/usbgadget 2>/dev/null)
+[ "$CUR" = "network" ] && exit 0
+if /usr/bin/usbgadget network >/dev/null 2>&1; then
+  echo "v168: USB network enabled (mode was: ${CUR:-unknown})" >/dev/kmsg
+else
+  echo "v168: usbgadget network failed (mode was: ${CUR:-unknown}; udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+fi

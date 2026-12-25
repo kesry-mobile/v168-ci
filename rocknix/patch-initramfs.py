@@ -40,6 +40,13 @@ MARK_AFTER_STEP = '''  ${BOOT_STEP}
 '''
 
 MARK_BEFORE_SWITCH = '''echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
+# USB 串口只是启动早期的通道；一个 UDC 只能绑一个 gadget，交给 systemd 之前把它拆掉，
+# 否则系统里的 usbgadget（USB 网络）绑不上
+if [ -d /sys/kernel/config/usb_gadget/v168ser ]; then
+  echo "" >/sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null
+  rm -rf /sys/kernel/config/usb_gadget/v168ser 2>/dev/null
+  echo "v168-initramfs: USB serial gadget removed, UDC free for the system" >/dev/kmsg
+fi
 exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
 '''
 
@@ -280,7 +287,7 @@ def main():
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} done") == 1 and "v168-initramfs: all steps done" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
-    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init
+    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init and "USB serial gadget removed" in init
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
