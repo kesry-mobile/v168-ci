@@ -104,7 +104,7 @@ EGLBoolean eglWaitNative(EGLint engine);
 
 static void *real_lib;
 
-static void logf(const char *fmt, ...)
+static void v168_log(const char *fmt, ...)
 {
     static int kmsg = -2;
     va_list ap;
@@ -135,7 +135,7 @@ static void *real_fn(const char *name)
     if (!real_lib) {
         real_lib = dlopen(REAL_LIB, RTLD_NOW | RTLD_LOCAL);
         if (!real_lib)
-            logf("dlopen %s failed: %s", REAL_LIB, dlerror());
+            v168_log("dlopen %s failed: %s", REAL_LIB, dlerror());
     }
     return real_lib ? dlsym(real_lib, name) : NULL;
 }
@@ -227,7 +227,7 @@ static int choose_with_fallback(choose_config_fn choose, EGLDisplay dpy, const E
         EGLBoolean ok;
         n = build_attribs(attrib_list, &relaxations[k], a, (int)(sizeof(a) / sizeof(a[0])));
         if (n < 0) {
-            logf("attribute list too long, giving up");
+            v168_log("attribute list too long, giving up");
             return 0;
         }
         ok = choose(dpy, a, configs, config_size, &got);
@@ -240,7 +240,7 @@ static int choose_with_fallback(choose_config_fn choose, EGLDisplay dpy, const E
         }
     }
     describe_attribs(attrib_list, desc, sizeof(desc));
-    logf("eglChooseConfig: no EGL config for [%s] even after relaxing the request", desc);
+    v168_log("eglChooseConfig: no EGL config for [%s] even after relaxing the request", desc);
     return 0;
 }
 
@@ -276,10 +276,10 @@ EGLBoolean eglChooseConfig(EGLDisplay dpy, const EGLint *attrib_list, EGLConfig 
         if (!reported) {
             reported = 1;
             describe_attribs(attrib_list, desc, sizeof(desc));
-            logf("eglChooseConfig: no EGL config matches [%s]; trying relaxed requests", desc);
+            v168_log("eglChooseConfig: no EGL config matches [%s]; trying relaxed requests", desc);
         }
         if (choose_with_fallback(f, dpy, attrib_list, configs, config_size, &found, &chosen, &found)) {
-            logf("eglChooseConfig: using a config found with '%s' (%d configs)", chosen, found);
+            v168_log("eglChooseConfig: using a config found with '%s' (%d configs)", chosen, found);
             if (num_config)
                 *num_config = found;
             return EGL_TRUE;
@@ -410,7 +410,7 @@ EGLBoolean eglWaitNative(EGLint engine)
 #ifdef PROBE
 
 typedef void *wl_display_ptr;
-typedef EGLint (*get_configs_fn)(EGLDisplay, EGLConfig *, EGLint, EGLint *);
+typedef EGLBoolean (*get_configs_fn)(EGLDisplay, EGLConfig *, EGLint, EGLint *);
 typedef void *(*get_string_fn)(EGLint);
 
 static void print_exts(const char *tag, const char *s)
@@ -558,7 +558,7 @@ int main(int argc, char **argv)
                           EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE};
         EGLint any_config[] = {EGL_NONE};
         EGLint k;
-        int n_exact;
+        int n_exact __attribute__((unused));
         char desc[512];
         printf("--- requests ---\n");
         count_configs(choose, dpy, any_config, "no requirements (all configs)", "ALL: ");
