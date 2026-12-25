@@ -356,6 +356,38 @@ $SUDO grep -q '^HW_DEVICE="H700"$' "$OSREL" || die "os-release 里的 HW_DEVICE 
 $SUDO grep -q '^HW_CPU="Allwinner H700"$' "$OSREL" || die "os-release 里的 HW_CPU 和预期不同"
 $SUDO sed -i 's|^HW_CPU=.*|HW_CPU="MediaTek MT6737T (V168, ROCKNIX port)"|' "$OSREL"
 
+# ---------------------------------------------------------------- 6z. 脚本检查
+# 变量检查（粗略）：启动路径上的脚本里有没有「用了但没赋值」的变量 —— 官方 initramfs 的 OSNAME 就是这样一个疏漏。
+# /etc/profile.d 和 quirk 脚本在运行时会生成赋值，静态分析看不到，所以这里只打印、不判失败，由人判断。
+log "变量检查（只打印）：启动路径上的 shell 脚本"
+python3 "${SCRIPT_DIR}/check-variables.py" dir "$SYS/etc/profile.d" \
+  "$SYS/usr/lib/autostart/common" "$SYS/usr/lib/autostart/quirks/autostart" \
+  "$QUIRK_DIR/$DT_MODEL" "$SYS/usr/lib/autostart/quirks/platforms/H700" \
+  "$SYS/usr/bin/autostart" "$SYS/usr/bin/es_settings" "$SYS/usr/bin/start_es.sh" \
+  "$SYS/usr/bin/runemu.sh" "$SYS/usr/bin/setsettings.sh" "$SYS/usr/bin/usbgadget" \
+  "$SYS/usr/lib/sway/sway-config" "$SYS/usr/bin/sway.sh" "$SYS/usr/sbin/kernel-overlays-setup" \
+  "$SYS/usr/sbin" 2>&1 | grep -v '^$' || true
+# 我们自己写的脚本：正式检查（shellcheck 的 warning 以上）。改坏了就失败，别等刷到机器上才发现。
+if command -v shellcheck >/dev/null 2>&1; then
+  find "$OVERLAY_DIR" "$STUBS_DIR" -type f \( -name '*.sh' -o -path '*/quirks/devices/*' -o -path '*/autostart/*' -o -name 'service' \) ! -name '*.service' -print0 |
+    xargs -0 shellcheck -s sh -S warning -e SC1091 -e SC2034 || die "shellcheck 在我们自己的脚本里报了 warning"
+  shellcheck -s sh -S warning -e SC1091 -e SC2034 -e SC2154 "$SYS/usr/sbin/kernel-overlays-setup" 2>&1 | head -20 || true
+  log "shellcheck：我们自己的脚本没有 warning"
+fi
+# 打过补丁的 initramfs：变量检查 + shellcheck（官方脚本的问题只打印）
+python3 "${SCRIPT_DIR}/check-variables.py" cpio "$OUT/initramfs.cpio.gz" || true
+if command -v shellcheck >/dev/null 2>&1; then
+  python3 - "$OUT/initramfs.cpio.gz" "$WORK/init.sh" "${SCRIPT_DIR}/patch-initramfs.py" <<'PYINIT'
+import gzip, importlib.util, sys
+spec = importlib.util.spec_from_file_location("patch", sys.argv[3]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+for name, mode, rmaj, rmin, content in mod.read_newc(gzip.decompress(open(sys.argv[1], "rb").read())):
+    if name == "init":
+        open(sys.argv[2], "wb").write(content)
+PYINIT
+  shellcheck -s sh -S error "$WORK/init.sh" 2>&1 | head -20 || true
+  echo "  initramfs 的 init：shellcheck -S error 检查完成（有问题会打印在上面）"
+fi
+
 # ---------------------------------------------------------------- 7. 重新打 squashfs
 # 参数和 ROCKNIX 自己的 scripts/image 一致：zstd、级别 19、1 MiB 块
 log "mksquashfs（zstd -$LEVEL，$(nproc) 线程）"
