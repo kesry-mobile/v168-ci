@@ -34,13 +34,13 @@ if [ -r "${THEME_LIST}" ]; then
   done <"${THEME_LIST}"
 fi
 
-# 图形：EmulationStation 用 mesa 的软件渲染（LIBGL_ALWAYS_SOFTWARE，由 CPU 画图）。
-# 2026-12-25 实机日志：sway 起来了，但 EmulationStation 每次 「Couldn't find matching EGL config」后退出 ——
-# 内核的 panfrost 驱动已经绑定（有 /dev/dri/renderD128），但从合成器到 EmulationStation 这条路拿不到硬件的 EGL 配置
-# （sway 那边多半也没能用上 GPU，自己退回了软件合成）。界面对 CPU 渲染的要求不高，先让它能出来；
-# 游戏（runemu.sh 及它启动的模拟器）会清掉这个变量，仍然先试硬件渲染。
-# 这两个服务由 autostart 脚本的最后一步启动，所以这时写进 /run 的附加设置来得及生效。
-mkdir -p /run/systemd/system/essway.service.d
-printf '[Service]\nEnvironment=LIBGL_ALWAYS_SOFTWARE=1\n' > /run/systemd/system/essway.service.d/v168-softgl.conf
+# 图形：用 GPU（Mali-T720，内核驱动 panfrost + mesa）画界面，不用软件渲染。
+# 2026-12-25 实机日志：sway 起来了，但 EmulationStation 每次都报「Couldn't find matching EGL config」后退出。
+# 这说明到合成器这一层没有可用的硬件 EGL 配置（sway 多半也退回了软件合成）。原因还要靠日志定位，
+# 所以这里只打开 mesa / EGL 的调试输出（进系统日志），让 EmulationStation 每次失败时把它选驱动、选配置的过程记下来。
+mkdir -p /run/systemd/system/essway.service.d /run/systemd/system/sway.service.d
+printf '[Service]\nEnvironment=EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose\n' > /run/systemd/system/essway.service.d/v168-gl-debug.conf
+printf '[Service]\nEnvironment=WLR_NO_HARDWARE_CURSORS=1\n' > /run/systemd/system/sway.service.d/v168-sway.conf
 systemctl daemon-reload
-echo "v168: EmulationStation uses software rendering (LIBGL_ALWAYS_SOFTWARE=1)" >/dev/kmsg
+echo "v168: GPU rendering (panfrost + mesa); mesa debug logging on for EmulationStation" >/dev/kmsg
+echo "v168: gpu driver bound: $(ls /sys/bus/platform/drivers/panfrost/ 2>/dev/null | tr '\n' ' ') ; dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')" >/dev/kmsg

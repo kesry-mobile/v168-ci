@@ -47,7 +47,9 @@ while true; do
     echo "DRM devices: $(ls /dev/dri 2>&1 | tr '\n' ' ')"
     echo "panfrost: $(ls /sys/bus/platform/drivers/panfrost/ 2>&1 | tr '\n' ' ')"
     dmesg | grep -i -E 'panfrost|mali|gpu' | tail -n 8
-    echo "sway renderer: $(grep -i -E 'renderer|egl|gles|pixman|failed' /var/log/sway.log 2>/dev/null | tail -n 6 | tr '\n' '|')"
+    echo "sway renderer: $(grep -i -E 'renderer|egl|gles|pixman|failed|error' /var/log/sway.log 2>/dev/null | tail -n 12 | cut -c1-160 | tr '\n' '|')"
+    echo "--- EGL / mesa debug from EmulationStation (journal) ---"
+    journalctl -b --no-pager _COMM=emulationstation 2>&1 | grep -i -E 'egl|mesa|dri|driver|gbm|panfrost|kmsro|swrast|error|fail' | tail -n 40 | cut -c1-200
     echo "--- USB ---"
     echo "udc: $(ls /sys/class/udc 2>&1 | tr '\n' ' ') state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ')"
     echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ') mode: $(/usr/bin/usbgadget 2>&1)"
