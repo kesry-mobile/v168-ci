@@ -1,10 +1,11 @@
 #!/bin/sh
-# 建立 USB RNDIS 网络（Windows 10/11 原生驱动支持）：
-# 关键前提：musb 控制器要处在 device 角色（/sys/class/usb_role/*/role = device）。
-# 之前实机日志显示，RNDIS gadget 虽然绑在 UDC 上，但 UDC 状态一直是 not attached —— 因为开机时控制器被切到了
-# host 角色（host work 跑了几轮后也没建成 host），之后没有切回 device。
-# 这里在绑 UDC 之前先把角色经 none 切到 device，再绑定 RNDIS gadget，并起一个后台看护：角色一旦被切走就切回来、
-# UDC 被解绑就重新绑上。RNDIS 本身带完整的微软 OS 描述符（os_desc 软链 + RNDIS/5162001），idProduct 0x0106。
+# V168 复合 USB 设备：先网络、后串口（用户的经验：需要先伪装成网络，后伪装串口）。
+# 之前只有 RNDIS（或串口排在前面）时，Windows 把设备当成串口处理、网络认不出来。
+# 这里在同一个 gadget 的 configs/c.1 里：
+#   1) 先链接 RNDIS（接口 0/1，idProduct 0x0107 全新避开旧缓存，带完整微软 OS 描述符）；
+#   2) 再链接 CDC ACM 串口（接口排在网络后面，Windows 用原生 usbser 驱动，连上即 root shell）。
+# 前提：musb 控制器角色是 device（/sys/class/usb_role/*/role）。起后台看护防止角色被切走或 UDC 掉绑。
+# 手机网络地址 169.254.170.2，电脑 DHCP 分到 169.254.170.1。
 
 SYSG=/sys/kernel/config/usb_gadget
 G=$SYSG/cdc
@@ -40,7 +41,7 @@ for p in /proc/[0-9]*; do
 done
 killall udhcpd 2>/dev/null
 
-# 3) 把 USB 控制器角色经 none 强制切到 device（即便当前已是 device 也做一次干净的状态复位）
+# 3) 角色经 none 切到 device
 for rp in /sys/class/usb_role/*/role; do
 	[ -f "$rp" ] || continue
 	echo none > "$rp" 2>/dev/null
@@ -67,18 +68,18 @@ for g in "$SYSG"/*; do
 	rmdir "$g" 2>/dev/null
 done
 
-# 5) 从零建 RNDIS gadget（含微软 OS 描述符软链）
-mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/rndis.usb0" 2>/dev/null
+# 5) 建复合 gadget：先 RNDIS 网络，后 ACM 串口
+mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/rndis.usb0" "$G/functions/acm.gs0" 2>/dev/null
 echo "0x0200" > "$G/bcdUSB"
 echo "0x1d6b" > "$G/idVendor"
-echo "0x0106" > "$G/idProduct"
+echo "0x0107" > "$G/idProduct"
 echo "0xEF" > "$G/bDeviceClass"
 echo "0x04" > "$G/bDeviceSubClass"
 echo "0x01" > "$G/bDeviceProtocol"
 echo "ROCKNIX" > "$G/strings/0x409/manufacturer"
-echo "V168 RNDIS" > "$G/strings/0x409/product"
-echo "v168rndis001" > "$G/strings/0x409/serialnumber"
-echo "RNDIS" > "$G/configs/c.1/strings/0x409/configuration"
+echo "V168 Network + Serial" > "$G/strings/0x409/product"
+echo "v168usb0001" > "$G/strings/0x409/serialnumber"
+echo "RNDIS+ACM" > "$G/configs/c.1/strings/0x409/configuration"
 echo "0xC0" > "$G/configs/c.1/bmAttributes"
 echo "0xFA" > "$G/configs/c.1/MaxPower"
 
@@ -86,14 +87,17 @@ echo "RNDIS" > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id"
 echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id"
 echo "02:1d:6b:00:00:02" > "$G/functions/rndis.usb0/dev_addr"
 echo "02:1d:6b:00:00:01" > "$G/functions/rndis.usb0/host_addr"
-ln -s "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0"
 
 echo "0xcd" > "$G/os_desc/b_vendor_code"
 echo "MSFT100" > "$G/os_desc/qw_sign"
 ln -s "$G/configs/c.1" "$G/os_desc/c.1"
 echo "1" > "$G/os_desc/use"
 
-# 6) 绑 UDC 前再确认一次角色是 device
+# 顺序关键：先网络，后串口（符号链接创建的先后顺序决定配置描述符里接口的顺序）
+ln -s "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0"
+ln -s "$G/functions/acm.gs0" "$G/configs/c.1/acm.gs0"
+
+# 6) 绑 UDC 前确认角色是 device
 set_role_device
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
 i=0
@@ -108,11 +112,13 @@ while [ "$i" -lt 15 ]; do
 done
 
 if [ "$BOUND" != 1 ]; then
-	echo "v168: RNDIS failed to bind UDC ('$UDC')" >/dev/kmsg
+	echo "v168: RNDIS+ACM failed to bind UDC ('$UDC')" >/dev/kmsg
 	exit 0
 fi
 
-# 7) 配 IP 和 DHCP
+systemctl start v168-serial-getty.service 2>/dev/null || true
+
+# 7) 配网卡 IP 和 DHCP
 NEWIF=""
 i=0
 while [ "$i" -lt 10 ]; do
@@ -143,9 +149,9 @@ EOF2
 	/usr/sbin/udhcpd -S /run/v168-udhcpd.conf 2>/dev/null
 fi
 
-echo "v168: RNDIS bound (role=$(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' '), iface=${NEWIF:-?}, UDC=$(cat "$G/UDC"), udc_state=$(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+echo "v168: USB composite up (order: rndis then acm, role=$(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' '), iface=${NEWIF:-?}, UDC=$(cat "$G/UDC"), state=$(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
 
-# 8) 后台看护：角色被切走就切回 device，UDC 被解绑就重绑；同时刷新 cache 日志里的 USB 段状态
+# 8) 后台看护：角色被切走就切回 device，UDC 被解绑就重绑
 (
 	while true; do
 		sleep 5
