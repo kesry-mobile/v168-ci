@@ -46,6 +46,13 @@ for c in "${CORES[@]}"; do
   "${CURL[@]}" -o "$OUT/cores/$c.info" "$BASE/rootfs/dArkOS/home/ark/.config/retroarch/cores/$c.info" 2>/dev/null || rm -f "$OUT/cores/$c.info"
 done
 
+# PortMaster 官方 Mono 运行库（.NET/Mono 端口需要；放进 rootfs 内置，免用户手动下载）
+echo "[pm-runtime] 下载 PortMaster 官方 Mono 运行库（mono-6.12.0.122-aarch64.squashfs，约 250 MB）"
+mkdir -p "$OUT/runtimes"
+MONO_URL="https://github.com/PortsMaster/PortMaster-Runtime/releases/download/runtimes/mono-6.12.0.122-aarch64.squashfs"
+"${CURL[@]}" -o "$OUT/runtimes/mono-6.12.0.122-aarch64.squashfs" "$MONO_URL"
+"${CURL[@]}" -o "$OUT/runtimes/mono-6.12.0.122-aarch64.squashfs.md5" "$MONO_URL.md5"
+
 # 校验所有核心二进制都是 64 位 aarch64 ELF，避免把 32 位库混进去
 python3 - "$OUT" <<'PY'
 import glob, os, sys
@@ -55,6 +62,20 @@ for b in bins:
     h = open(b, "rb").read(20)
     assert h[:4] == b"\x7fELF" and h[4] == 2 and h[18] | (h[19] << 8) == 183, "不是 64 位 aarch64 ELF: %s" % b
 print("[arkos] 已核对 %d 个二进制均为 64 位 aarch64 ELF" % len(bins))
+# 核对 Mono squashfs 的 md5 和 squashfs 魔数
+import hashlib
+mroot = os.path.join(out, "runtimes", "mono-6.12.0.122-aarch64.squashfs")
+mh = hashlib.md5()
+with open(mroot, "rb") as fh:
+    while True:
+        chunk = fh.read(4 * 1024 * 1024)
+        if not chunk:
+            break
+        mh.update(chunk)
+expected = open(mroot + ".md5").read().split()[0].strip().lower()
+assert mh.hexdigest() == expected, "Mono 运行库 MD5 不符: %s != %s" % (mh.hexdigest(), expected)
+assert open(mroot, "rb").read(4) == b"hsqs", "Mono 运行库不是 squashfs"
+print("[pm-runtime] Mono 运行库 MD5 与 squashfs 魔数校验通过")
 PY
 
 du -sh "$OUT"

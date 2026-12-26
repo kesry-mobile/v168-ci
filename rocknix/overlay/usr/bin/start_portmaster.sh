@@ -124,6 +124,16 @@ if os.path.isfile(hwf):
     open(hwf, "w", encoding="utf-8").write(h)
 PYPM
 
+# V168：系统内置的 Mono 运行库自动铺到 PortMaster libs/（原子拷贝，libs 里已有就不重复拷）
+SYS_MONO=/usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs
+DST_LIBS=/storage/roms/ports/PortMaster/libs
+if [ -f "$SYS_MONO" ]; then
+  mkdir -p "$DST_LIBS"
+  if [ ! -f "$DST_LIBS/mono-6.12.0.122-aarch64.squashfs" ]; then
+    cp "$SYS_MONO" "$DST_LIBS/.mono.tmp" && mv "$DST_LIBS/.mono.tmp" "$DST_LIBS/mono-6.12.0.122-aarch64.squashfs" && chmod 755 "$DST_LIBS/mono-6.12.0.122-aarch64.squashfs"
+  fi
+fi
+
 #Start PortMaster（V168：加 --no-check，跳过启动时的版本更新检查和 PortMaster-Info 元数据/图片联网下载，开箱直接进界面）
 cd /storage/roms/ports/PortMaster
 chmod -R a+rwX runtimes libs utils 2>/dev/null

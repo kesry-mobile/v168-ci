@@ -349,6 +349,12 @@ for f in "$EMUS_DIR"/cores/*.info; do
 done
 $SUDO chown 0:0 "$SYS/usr/lib/libretro"/*.so
 
+# PortMaster 官方 Mono 运行库放进 squashfs，首次启动 PortMaster 时自动铺到 libs/
+[ -f "$EMUS_DIR/runtimes/mono-6.12.0.122-aarch64.squashfs" ] || die "缺少 Mono 运行库 squashfs"
+$SUDO mkdir -p "$SYS/usr/share/portmaster-runtimes"
+$SUDO install -m 0644 "$EMUS_DIR/runtimes/mono-6.12.0.122-aarch64.squashfs" "$SYS/usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs"
+$SUDO chown 0:0 "$SYS/usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs"
+
 # 把新模拟器和 RetroArch 核心挂进 es_systems.cfg（runemu.sh 对非 retroarch 的 CORE 调 /usr/bin/start_${CORE%-*}.sh）
 $SUDO python3 - "$SYS/usr/config/emulationstation/es_systems.cfg" <<'PYEMUS'
 import sys, xml.etree.ElementTree as ET
@@ -614,6 +620,7 @@ check "squashfs 里有中文字体 NotoSansCJKsc-Regular.otf" grep -q "noto-cjk/
 check "squashfs 里有 usr/config/retroarch/retroarch.cfg" grep -q "usr/config/retroarch/retroarch.cfg$" "$LIST"
 check "retroarch.cfg 已改成简体中文" ra_cfg_is_chinese
 # 主题：Art Book Next 已内置，而且语言是 zh 时换成中文字体（主题的 fonts.xml 里有 lang="zh" 一段）
+check "squashfs 里内置了 PortMaster Mono 运行库（usr/share/portmaster-runtimes）" grep -q "usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs$" "$LIST"
 check "squashfs 里有 ArkOS Flycast / DraStic 与启动脚本及纯 RNDIS 服务" sh -c 'grep -q "usr/lib/v168-emulators/flycast/flycast$" "$1" && grep -q "usr/lib/v168-emulators/drastic/drastic$" "$1" && grep -q "usr/bin/start_v168_flycast.sh$" "$1" && grep -q "usr/bin/start_v168_drastic.sh$" "$1" && grep -q "systemd/system/v168-rndis.service$" "$1" && grep -q "systemd/system/v168-audio-defaults.service$" "$1" && grep -q "usr/share/alsa/ucm2/conf.d/mt6735-mt6328/mt6735-mt6328.conf$" "$1"' _ "$LIST"
 check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-theme-art-book-next/theme.xml$" "$LIST"
 $SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
