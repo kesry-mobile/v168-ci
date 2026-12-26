@@ -1,12 +1,20 @@
 #!/bin/sh
-# V168 蓝牙拉起（思路与 Debian 线 v168-bt-up.sh 一致）：
-# 本机蓝牙是 MTK STP BT（mtk_stp_bt_soc.ko 注册核内 hci0，并在 HCIDEVUP 时才给芯片上电）。
-# 必须在 v168-wmt 起来、WMT 固件补丁握手之后加载/上电，不能在 sysinit 抢跑。
+# V168 蓝牙拉起：本机蓝牙由 mtk_stp_bt_soc.ko 注册核内 hci0。
+# 关键顺序：必须等 WMT 完成 do_common_drv_init（此时 STP 的转发回调才注册好），再首次加载 mtk_stp_bt_soc，
+# 否则回调注册失败、收包指针 stp_if_rx 为空，芯片虽然回了数据也递不到 BlueZ，HCIDEVUP 报 ETIMEDOUT（2026-12-26 实机日志）。
 exec >>/var/log/v168-bt.log 2>&1
 echo "=== v168-bt-up $(date -u 2>/dev/null) ==="
 
-# v168-wmt.service 是 Type=simple，launcher 进程刚起来就是 active；给固件下载留一点时间
-sleep 5
+i=0
+while ! dmesg 2>/dev/null | grep -q 'do_common_drv_init:finish common driver init'; do
+	i=$((i + 1))
+	if [ "$i" -ge 45 ]; then
+		echo "v168-bt: WMT do_common_drv_init not seen in dmesg after 45s, continuing anyway"
+		break
+	fi
+	sleep 1
+done
+echo "v168-bt: WMT init ready check done after ${i}s"
 
 for m in ecc ecdh_generic bluetooth mtk_stp_bt_soc; do
 	if ! grep -q "^$m " /proc/modules; then
@@ -19,25 +27,24 @@ for m in ecc ecdh_generic bluetooth mtk_stp_bt_soc; do
 done
 
 i=0
-while [ ! -d /sys/class/bluetooth/hci0 ] && [ "$i" -lt 30 ]; do
+while [ ! -d /sys/class/bluetooth/hci0 ] && [ "$i" -lt 15 ]; do
 	i=$((i + 1))
 	sleep 1
 done
 if [ ! -d /sys/class/bluetooth/hci0 ]; then
-	echo "v168-bt: no hci0 after 30s" >/dev/kmsg
+	echo "v168-bt: no hci0" >/dev/kmsg
 	exit 0
 fi
-echo "v168-bt: hci0 present after ${i}s"
 
 i=0
 UP=0
-while [ "$i" -lt 10 ]; do
-	if /usr/sbin/v168-btup 0 up 2>&1; then
+while [ "$i" -lt 6 ]; do
+	if timeout 20 /usr/sbin/v168-btup 0 up 2>&1; then
 		UP=1
 		break
 	fi
 	i=$((i + 1))
-	sleep 3
+	sleep 2
 done
 
 if [ "$UP" = 1 ]; then
@@ -46,7 +53,7 @@ else
 	echo "v168-bt: hci0 up failed after retries" >/dev/kmsg
 fi
 
-systemctl start bluetooth.service 2>/dev/null || systemctl start bluetoothd.service 2>/dev/null || true
+timeout 10 systemctl start bluetooth.service 2>/dev/null || true
 sleep 2
-bluetoothctl show 2>&1 | head -n 20 || true
+timeout 5 bluetoothctl show 2>&1 | head -n 20 || true
 exit 0

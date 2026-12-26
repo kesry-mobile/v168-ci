@@ -1,6 +1,6 @@
 [Unit]
 Description=V168: 在 USB ACM 串口（ttyGS0）上提供 root 终端
-After=rocknix-autostart.service
+After=v168-usb-setup.service
 
 [Service]
 Type=simple

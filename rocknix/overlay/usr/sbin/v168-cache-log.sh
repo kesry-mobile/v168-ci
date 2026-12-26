@@ -40,7 +40,7 @@ while true; do
     echo "--- failed units ---"
     systemctl --failed --no-legend --no-pager 2>&1
     echo "--- key services ---"
-    for u in sway essway rocknix-autostart NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
+    for u in sway essway rocknix-autostart v168-usb-setup NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
       printf '%s: %s\n' "$u" "$(systemctl is-active "$u.service" 2>&1)"
     done
     echo "--- graphics ---"
@@ -72,6 +72,8 @@ while true; do
     echo "files: $(ls /var/log/ 2>&1 | tr '\n' ' ')"
     tail -n 40 /var/log/start_es.log 2>&1 | cut -c1-200
     tail -n 40 /var/log/es_log.txt 2>&1 | cut -c1-200
+    echo "--- v168-usb-setup journal ---"
+    journalctl -b --no-pager -u v168-usb-setup.service -u v168-serial-getty.service 2>&1 | tail -n 30 | cut -c1-200
     echo "--- v168 services ---"
     journalctl -b --no-pager -u v168-growfs.service 2>&1 | tail -n 20 | cut -c1-200
     echo "--- journal (last 400 lines) ---"

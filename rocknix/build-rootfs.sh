@@ -162,7 +162,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-serial-getty; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-serial-getty v168-usb-setup; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -477,7 +477,8 @@ has_all_v168_units() {
   grep -q 'usr/config/autostart/v168-rotation$' "$1" && \
   grep -q 'usr/config/autostart/v168-usb-network$' "$1" && \
   grep -q 'systemd/system/v168-bt.service$' "$1" && grep -q 'usr/sbin/v168-bt-up.sh$' "$1" && \
-  grep -q 'usr/sbin/v168-btup$' "$1"
+  grep -q 'usr/sbin/v168-btup$' "$1" && \
+  grep -q 'systemd/system/v168-usb-setup.service$' "$1" && grep -q 'usr/sbin/v168-usb-setup.sh$' "$1"
 }
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
