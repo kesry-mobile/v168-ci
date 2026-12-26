@@ -185,7 +185,7 @@
 	
 	</view>
 
-<feature supported="carousel">
+
   
   <view name="system">
 
@@ -195,7 +195,7 @@
 
   </view>
 
-</feature>
+
  
 
 	
@@ -346,7 +346,7 @@
 	
 	</view>
 	
-<feature supported="carousel">
+
   
   <view name="system">
 
@@ -372,7 +372,7 @@
 
   </view>
 
- </feature>
+ 
   <view name="video">
 		
 	  <image name="md_marquee">

@@ -55,5 +55,23 @@ fi
 
 timeout 10 systemctl start bluetooth.service 2>/dev/null || true
 sleep 2
+timeout 5 bluetoothctl power on 2>/dev/null || true
+
+# 自动重连已配对的手柄/设备（这样手柄连不上时不用打开界面菜单去连）
+if [ "$UP" = 1 ]; then
+	for round in 1 2 3 4; do
+		all_ok=1
+		for mac in $(timeout 5 bluetoothctl devices Paired 2>/dev/null | awk '{print $2}'); do
+			if timeout 5 bluetoothctl info "$mac" 2>/dev/null | grep -q 'Connected: yes'; then
+				continue
+			fi
+			all_ok=0
+			echo "v168-bt: auto-connect $mac (round $round)"
+			timeout 12 bluetoothctl connect "$mac" 2>&1 || true
+		done
+		[ "$all_ok" = 1 ] && break
+		sleep 3
+	done
+fi
 timeout 5 bluetoothctl show 2>&1 | head -n 20 || true
 exit 0

@@ -1,0 +1,11 @@
+[Unit]
+Description=V168: 尝试用已保存的 Wi-Fi 配置自动联网（方便免菜单 SSH 调试）
+After=NetworkManager.service iwd.service v168-wifi.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/v168-wifi-recover.sh
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target

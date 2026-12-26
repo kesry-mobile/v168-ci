@@ -26,7 +26,7 @@ STUBS_DIR="${SCRIPT_DIR}/stubs"
 DTB=""
 KERNEL_IMAGE=""
 THEMES_SRC=""      # fetch-themes.sh 的输出目录；不给就不装社区主题
-DEFAULT_THEME="Switch"        # 默认主题：仿 Switch 主界面的 Switch 主题（另附 Switch-Dark 深色版）
+DEFAULT_THEME="es-theme-art-book-next" # 默认主题退回实机验证过可正常开菜单的 Art Book Next（Switch 主题保留可选）
 OVERLAY_TARBALL=""  # libretro/common-overlays 的源码包（取触摸手柄覆盖层用）；不给就不装
 OVERLAY_COMMIT=ea3f2bf187ae814fdd90431cf796dfe1438cf98c   # 与 ROCKNIX 的 retroarch-overlays 包同一个提交
 OVERLAY_SHA256=4025f26129d3278aa650acffab6a7823c79299d0de0dd9e2599440fb47e649dd
@@ -162,7 +162,15 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults; do
+for ssh_unit in sshd.service openssh.service; do
+  if [ -f "$SYS/usr/lib/systemd/system/$ssh_unit" ]; then
+    $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
+    $SUDO ln -sfn "../$ssh_unit" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$ssh_unit"
+    echo "  启用 SSH 服务：$ssh_unit"
+    break
+  fi
+done
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults v168-wifi-recover; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
