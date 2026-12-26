@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**游戏主界面已在真机上用 GPU 显示、横屏已正确**（见 9.2）；当前镜像来自 run `51935867088`（artifact `v168-rocknix`），包含横屏确认后的 USB「先网络后串口」、蓝牙拉起与 Wi-Fi 修复，**待上真机验证**
+- 状态：**游戏主界面已在真机上用 GPU 显示、横屏已正确**（见 9.2）；当前镜像来自 run `51941257130`（artifact `v168-rocknix`，内核 `0997cb5d8`），含 Wi-Fi/蓝牙/先网络后串口，并修掉了 rmdir 串口目录死锁导致开机卡死的问题，**待上真机验证**
 
 ## 1. 结论
 
@@ -299,13 +299,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,936,320 B（boot 分区上限 16,777,216） | `d4fabac5…1b94f` |
-| `v168-rocknix-rootfs.simg` | 1,955,694,336 B（对应 ext4 镜像 2,271,215,616 B） | `6cc762ae…33992e` |
+| `boot-rocknix-v168.img` | 10,936,320 B（boot 分区上限 16,777,216） | `23ea6d0a…4d3f` |
+| `v168-rocknix-rootfs.simg` | 1,955,694,336 B（对应 ext4 镜像 2,271,215,616 B） | `fc0e83ab…0a2e5` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51935867088`（v168-ci `3e05170`，内核 `0997cb5d8`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51941257130`（v168-ci `3b26b32`，内核 `0997cb5d8`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -541,6 +541,10 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
    决定配置描述符中的接口顺序）。参数：`idVendor=0x1d6b`、`idProduct=0x0107`（全新 ID 避开 Windows 旧驱动缓存）、`bDeviceClass=0xEF/0x04/0x01`、
    微软 OS 描述符完整（`os_desc/c.1` 软链 + `RNDIS`/`5162001` 兼容 ID）。后面那个 ACM 串口由 `v168-serial-getty.service` 提供一个 root 终端（打开电脑上的 COM 口即可输入命令）。
    角色仍强制为 `device`（经 `none` → `device`），保留每 5 秒检查角色与 UDC 绑定的看护。手机网络 IP 仍为 `169.254.170.2`（DHCP 给电脑分 `169.254.170.1`）。
+   **血的教训：绝不在用户态脚本里 `rmdir` configfs 的串口函数目录**（`rmdir` 走 `gserial_free_port` → `wait_event(port->close_wait, gs_closed(port))`，
+   不可中断 `D` 状态等待；只要还有一个进程开着 `/dev/ttyGS0`，目录删除就永远睡眠并握着 configfs 锁，把后续 `ls` 和 `rocknix-autostart.service` 全部卡死）。
+   清理只需“解绑 UDC + 删除 `os_desc/` 和 `configs/` 里的符号链接”，旧目录留在原地完全无害。串口终端服务 `v168-serial-getty.service` 必须
+   `After=rocknix-autostart.service`（不能在 autostart 的 USB 脚本运行之前去开串口）。
 
 ### 9.4 其它待验证项
 
