@@ -127,7 +127,7 @@
         </stackpanel>
 
         <!-- Linha do rodapé e controle (canto inferior esquerdo) -->
-        <image name="s2-footer-line" extra="static">
+        <image name="s2-footer-line">
             <pos>0.04 0.885</pos>
             <size>0.92 0.002</size>
             <path>${themePath}/_inc/ui/pixel.png</path>

@@ -64,7 +64,7 @@
             </itemTemplate>
         </gamecarousel>
 
-        <image name="s2-frame" extra="static">
+        <image name="s2-frame">
             <origin>0.5 0.5</origin>
             <pos>${rowFrameX} ${rowFrameY}</pos>
             <size>${rowFrameW} ${rowFrameH}</size>
@@ -100,7 +100,7 @@
             <logoSize>${heroTileW} ${heroTileH}</logoSize>
             <logoPos>${rowX} 0</logoPos>
         </gamecarousel>
-        <image name="s2-frame" extra="static">
+        <image name="s2-frame">
             <pos>${heroFrameX} ${heroFrameY}</pos>
             <size>${heroFrameW} ${heroFrameH}</size>
         </image>

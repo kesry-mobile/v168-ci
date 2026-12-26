@@ -77,7 +77,7 @@
         </carousel>
 
         <!-- Moldura do bloco selecionado (pulsa, como no Switch) -->
-        <image name="s2-frame" extra="static">
+        <image name="s2-frame">
             <origin>0.5 0.5</origin>
             <pos>${rowFrameX} ${rowFrameY}</pos>
             <size>${rowFrameW} ${rowFrameH}</size>
