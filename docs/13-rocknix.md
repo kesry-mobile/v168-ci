@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**游戏主界面已在真机上用 GPU 显示出来**（GLES 3.1，`Mali-T720 MC2 (Panfrost)`，见第 9.2 节）；横屏和 USB 网络已写好修复，镜像来自 run `51928507544`（artifact `v168-rocknix`），**待上真机验证横屏与 USB**
+- 状态：**游戏主界面已在真机上用 GPU 显示、横屏已正确**（见 9.2）；当前镜像来自 run `51935867088`（artifact `v168-rocknix`），包含横屏确认后的 USB「先网络后串口」、蓝牙拉起与 Wi-Fi 修复，**待上真机验证**
 
 ## 1. 结论
 
@@ -299,13 +299,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `c2b9c5fd…339a1` |
-| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `75b67519…e4946` |
+| `boot-rocknix-v168.img` | 10,936,320 B（boot 分区上限 16,777,216） | `d4fabac5…1b94f` |
+| `v168-rocknix-rootfs.simg` | 1,955,694,336 B（对应 ext4 镜像 2,271,215,616 B） | `6cc762ae…33992e` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51928507544`（v168-ci `2701721`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51935867088`（v168-ci `3e05170`，内核 `0997cb5d8`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -522,7 +522,27 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 * 内核日志里 `ncp1854 … chip lost its configuration (CTRL2=0x6), re-initialising / charging disabled / charging enabled`
   每两秒出现一次：充电芯片驱动在反复重新初始化。原因还没有查（Debian 线上没有见过这个现象的记录），要确认它不影响充电。
 
-### 9.3 其它待验证项
+### 9.3 Wi-Fi、蓝牙与 USB「先网络后串口」（2026-12-26 晚，run `51935867088`）
+
+横屏和 GPU 界面确认可用之后，用户报告了三个剩余问题，逐一对应如下：
+
+1. **点 Wi-Fi 菜单像“崩溃”**：日志显示不是主界面程序崩溃，而是 ROCKNIX 的 NetworkManager 走 `iwd` 后端，`iwd` 启动时检查内核加密算法发现缺 14 项
+   （`CRYPTO_USER_API_HASH`、`CRYPTO_USER_API_SKCIPHER`、`KEY_DH_OPERATIONS`、`CRYPTO_ECB`、`CRYPTO_MD5`、`CRYPTO_CBC`、`CRYPTO_SHA256`、
+   `CRYPTO_AES`、`CRYPTO_DES`、`CRYPTO_CMAC`、`CRYPTO_HMAC`、`CRYPTO_SHA512`、`CRYPTO_SHA1`）直接退出，D-Bus 激活 `iwd` 等 25 秒超时，
+   界面看着就像卡死了。已在 **ROCKNIX 专用内核分支 `v168-rocknix-7.0.10`**（内核提交 `0997cb5d8`，用户允许改这个专用分支，共用分支不动）的 defconfig
+   里把这 14 项全部设为 `=y`。
+2. **蓝牙连不上设备**：V168 的蓝牙不是 USB 适配器（`BT_HCIBTUSB` 用不上），而是 MTK CONNSYS 里由 `mtk_stp_bt_soc.ko` 注册的**核内 HCI 设备（`hci0`）**；
+   它在 `HCIDEVUP`（`hdev->open()`）时才通过 WMT 给射频上电，并且必须在 WMT 固件补丁握手完成之后进行（Debian 线靠 `v168-bt-up.sh` + `btup`）。
+   新增 `v168-bt.service`（`After=v168-wmt.service`，oneshot）+ `v168-bt-up.sh` + CI 交叉编译的 `v168-btup`：加载 `ecc ecdh_generic bluetooth mtk_stp_bt_soc`、
+   等 `hci0`、重试 `HCIDEVUP`、拉起 BlueZ；状态和日志写进 cache 分区的 `boot.log`。
+3. **USB 必须“先网络、后串口”**：用户补充的平台经验 —— 需要 USB 串口和网络同时用时，必须先伪装成网络、后伪装串口。之前只有 RNDIS（或串口排在最前）时，
+   Windows 会把整组设备当成串口（`usbser`），看不到网络适配器。
+   `v168-usb-network` 现在从零建一个**复合 gadget**：在同一个 `configs/c.1` 里先 `ln -s` `rndis.usb0`（接口 0/1）、后 `ln -s` `acm.gs0`（符号链接创建顺序
+   决定配置描述符中的接口顺序）。参数：`idVendor=0x1d6b`、`idProduct=0x0107`（全新 ID 避开 Windows 旧驱动缓存）、`bDeviceClass=0xEF/0x04/0x01`、
+   微软 OS 描述符完整（`os_desc/c.1` 软链 + `RNDIS`/`5162001` 兼容 ID）。后面那个 ACM 串口由 `v168-serial-getty.service` 提供一个 root 终端（打开电脑上的 COM 口即可输入命令）。
+   角色仍强制为 `device`（经 `none` → `device`），保留每 5 秒检查角色与 UDC 绑定的看护。手机网络 IP 仍为 `169.254.170.2`（DHCP 给电脑分 `169.254.170.1`）。
+
+### 9.4 其它待验证项
 
 （历史记录）2026-12-24 第一次实机启动（刷的是 run `51562089350` 的产物）：内核启动到 ROCKNIX 的 initramfs，
 按卷标找到并挂上了 linux 分区（`/dev/mmcblk1p24`，卷标 `rocknix`，文件系统干净），之后屏幕变黑，插电脑没有反应。
