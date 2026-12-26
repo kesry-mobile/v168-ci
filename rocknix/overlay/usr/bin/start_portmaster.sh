@@ -108,10 +108,24 @@ except Exception:
 if not d.get("language"):
     d["language"] = "zh_CN"
     json.dump(d, open(cfgp, "w", encoding="utf-8"), indent=4)
+# 右上角“设备”默认因分辨率兜底显示成 x55（Powkiddy X55），固定为 v168
+hwf = os.path.join(pylibs, "harbourmaster", "hardware.py")
+if os.path.isfile(hwf):
+    h = open(hwf, encoding="utf-8").read()
+    a1 = "    info = new_device_info()\n"
+    if "    info = new_device_info()\n    info['device'] = 'v168'\n" not in h and a1 in h:
+        h = h.replace(a1, "    info = new_device_info()\n    info['device'] = 'v168'\n")
+    a2 = "    pattern_to_device = (\n"
+    if "('v168*'" not in h and a2 in h:
+        h = h.replace(a2, a2 + "        ('v168*',         'v168'),\n")
+    a3 = '    "x55":          {"resolution": (1280, 720), "analogsticks": 2, "cpu": "rk3566", "capabilities": ["power"], "ram": 2048},'
+    if '"v168":' not in h and a3 in h:
+        h = h.replace(a3, a3 + '\n    "v168":         {"resolution": (1280, 720), "analogsticks": 2, "cpu": "unknown", "capabilities": ["opengl", "power", "armhf", "aarch64"], "ram": 2048},')
+    open(hwf, "w", encoding="utf-8").write(h)
 PYPM
 
 #Start PortMaster（V168：加 --no-check，跳过启动时的版本更新检查和 PortMaster-Info 元数据/图片联网下载，开箱直接进界面）
 cd /storage/roms/ports/PortMaster
 chmod -R a+rwX runtimes libs utils 2>/dev/null
-export PORTMASTER_CMDS="${PORTMASTER_CMDS:+$PORTMASTER_CMDS }--no-check"
+export PORTMASTER_CMDS="--no-check"
 ./PortMaster.sh 2>/dev/null
