@@ -162,7 +162,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -313,6 +313,8 @@ fi
 $SUDO install -m 0755 "$EGL_DIR/v168-eglprobe" "$SYS/usr/sbin/v168-eglprobe"
 $SUDO install -m 0644 "$EGL_DIR/libv168-eglshim.so.1" "$SYS/usr/lib/libv168-eglshim.so.1"
 $SUDO chown 0:0 "$SYS/usr/sbin/v168-eglprobe" "$SYS/usr/lib/libv168-eglshim.so.1"
+$SUDO install -m 0755 "$EGL_DIR/v168-btup" "$SYS/usr/sbin/v168-btup"
+$SUDO chown 0:0 "$SYS/usr/sbin/v168-btup"
 
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
@@ -473,7 +475,9 @@ has_all_v168_units() {
   grep -q 'usr/lib/libv168-eglshim.so.1$' "$1" && grep -q 'usr/sbin/v168-eglprobe$' "$1" && \
   grep -q 'usr/sbin/v168-egl-fix.sh$' "$1" && \
   grep -q 'usr/config/autostart/v168-rotation$' "$1" && \
-  grep -q 'usr/config/autostart/v168-usb-network$' "$1"
+  grep -q 'usr/config/autostart/v168-usb-network$' "$1" && \
+  grep -q 'systemd/system/v168-bt.service$' "$1" && grep -q 'usr/sbin/v168-bt-up.sh$' "$1" && \
+  grep -q 'usr/sbin/v168-btup$' "$1"
 }
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \

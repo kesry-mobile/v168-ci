@@ -40,7 +40,7 @@ while true; do
     echo "--- failed units ---"
     systemctl --failed --no-legend --no-pager 2>&1
     echo "--- key services ---"
-    for u in sway essway rocknix-autostart NetworkManager v168-wmt v168-wifi; do
+    for u in sway essway rocknix-autostart NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
       printf '%s: %s\n' "$u" "$(systemctl is-active "$u.service" 2>&1)"
     done
     echo "--- graphics ---"
@@ -76,6 +76,12 @@ while true; do
     journalctl -b --no-pager -u v168-growfs.service 2>&1 | tail -n 20 | cut -c1-200
     echo "--- journal (last 400 lines) ---"
     journalctl -b --no-pager -n 400 2>&1 | cut -c1-200
+    echo "--- bluetooth / BT bring-up ---"
+    echo "hci devices: $(ls /sys/class/bluetooth 2>&1 | tr '\n' ' ')"
+    timeout 5 bluetoothctl show 2>&1 | head -n 20
+    tail -n 30 /var/log/v168-bt.log 2>&1 | cut -c1-200
+    echo "--- iwd status ---"
+    systemctl status iwd.service --no-pager 2>&1 | tail -n 12 | cut -c1-200
     echo "--- dmesg tail ---"
     dmesg | tail -n 150
   } >"$MNT/v168/boot.log.new" 2>&1

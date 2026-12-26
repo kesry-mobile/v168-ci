@@ -312,6 +312,7 @@ jobs:
           mkdir -p out/egl
           aarch64-linux-gnu-gcc -O2 -Wall -shared -fPIC -DSHIM -o out/egl/libv168-eglshim.so.1 rocknix/eglshim/v168-eglshim.c -ldl
           aarch64-linux-gnu-gcc -O2 -Wall -DPROBE -o out/egl/v168-eglprobe rocknix/eglshim/v168-eglshim.c -ldl
+          aarch64-linux-gnu-gcc -O2 -Wall -o out/egl/v168-btup rocknix/bt/btup.c
           file out/egl/v168-eglprobe out/egl/libv168-eglshim.so.1
           aarch64-linux-gnu-nm -D --defined-only out/egl/libv168-eglshim.so.1 | grep -c ' T egl' 
       - name: 组 ROCKNIX rootfs（抽 initramfs、改 SYSTEM、打 squashfs、装 ext4、转 sparse）

@@ -1,0 +1,12 @@
+[Unit]
+Description=V168: 在 WMT 固件就绪后拉起 STP 蓝牙（hci0）
+After=v168-wmt.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/v168-bt-up.sh
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
