@@ -598,3 +598,31 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
    下一次启动如果仍进不了界面，用第 6.0 节的通道（屏幕上的进度行、cache 分区里的 `/cache/v168/boot.log`）取日志。
 3. 只用手指操作一遍：点选、返回、拖动列表、屏幕键盘打字；进一个 RetroArch 游戏看虚拟手柄的位置和菜单键。
 4. 确认可用后：在 Debian 线的 `docs/0-progress.md` 记录结果，把设备 quirk 的几个猜测值（旋转方向、温度 zone）改对。
+
+
+## 11. 2026-12-27 Switch 原生底栏与合集展开首页、元数据抓取源与充电修复
+
+### 11.1 定制 EmulationStation 二进制与内置方式
+
+- 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
+- 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `671c8407826dfcd065c61a2ca6d0c9a797c8bb4d6342968248a283c1e834065a`）；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 功能与交互（均已真机截图验证）：
+  - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
+  - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
+  - 临时主题测试时通过 SSH 将已验证二进制 `mount --bind` 到 `/usr/bin/emulationstation`（原版备份在 `/storage/.cache/emulationstation.stock`）；刷入下列 rootfs 即永久固化。
+
+### 11.2 充电守护与元数据抓取器默认
+
+- `v168-usb-role-guard.service`（`v168-usb-role-guard.sh`）每 3 秒确保 `/sys/class/usb_role/*/role` 为 `device`，防止 micro-B 连接器 `id-gpios` 极性误判把 USB 切到 `host` 切断 NCP1854 的 VIN 导致越充越少；`build-rootfs.sh` 服务列表已加入 `v168-usb-role-guard`。需要临时 OTG 主机模式时可先 `systemctl stop v168-usb-role-guard.service`。
+- 抓取器默认：`Scraper=ScreenScraper`、`ScraperRegion=""`（AUTO 走中文/国行匹配）、`DisabledManualScrapers=TheGamesDB;HfsDB;IGDB;ArcadeDB`、`ScrapeVideos=false`、`ScrapeManual=false`。
+
+### 11.3 CI 产物（run `52006573883`，v168-ci 提交 `92fb39e`，全绿）
+
+- 工作流：`rocknix` run `52006573883` **completed/success**，自检全部 OK。
+- 产物 artifact：`v168-rocknix`（ID `17935572804`，下载地址 `https://github.com/kesry-mobile/v168-ci/actions/runs/52006573883/artifacts/17935572804`，含 `SHA256SUMS` 与打包日志）。
+- 文件精确大小与 sha256（取自 CI 自检后打印的输出）：
+  - `boot-rocknix-v168.img`：10,936,320 B，sha256 `f1e2751735dd99c8442626ca28f26cc34f3351f861ec8727020179d4fb95dc0f`
+  - `v168-rocknix-rootfs.simg`：2,250,614,768 B，sha256 `8275c16aa911d5f57b2b0891be17c8267e580a04075dcdbea9a607ec6ee0ad8d`
+  - `SYSTEM`（squashfs）：2,230,923,264 B，sha256 `0d7ef061ee222f363186dc4d0c2b39227343c33978415f1d19eb32db415d8bf7`
+- 刷写（只更新 rootfs 即含定制 ES 与全部默认配置；boot 内核 `0997cb5d8` 未变可沿用，也可一起刷）：`fastboot flash linux v168-rocknix-rootfs.simg`，如需同刷引导再 `fastboot flash boot boot-rocknix-v168.img`。刷 `linux` 分区不会清除 `/storage` 用户数据与已存设置。
