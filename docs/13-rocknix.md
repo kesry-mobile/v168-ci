@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51799125908` 的产物（9.1 的两处修复 + 9.2 的 GPU 版、EGL 探测与垫片），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51909021629` 的产物（含 9.2 的 GPU 版、修正 socket 路径后的 EGL 探测与垫片，以及 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,13 +294,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `058246f3…c11a` |
-| `v168-rocknix-rootfs.simg` | 1,955,636,992 B（对应 ext4 镜像 2,271,215,616 B） | `92ef3171…1449` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `c026a5ea…cc06b9` |
+| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `4621bb91…d639` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51799125908`（v168-ci `f10bc93`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51909021629`（v168-ci `af0b362`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -414,6 +414,24 @@ start_es.sh: ERROR Error creating SDL window!  Couldn't find matching EGL config
 * 保留 `EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose`（EmulationStation 的 mesa / EGL 调试输出进系统日志）。
 
 如果探测显示连放宽后的条件也找不到配置，或者 GLES 上下文建不起来，再根据探测结果处理。
+
+#### 第一次带探测的实机结果（run `51799125908`）与修正（run `51909021629`）
+
+第一次带探测的版本上机后，探测没有运行：`v168-egl-fix` 在 `/run/user/0`、`/run/user/1000` 找 `wayland-1` socket，而 ROCKNIX 的
+`/etc/profile.d/04-sway.conf` 把 `XDG_RUNTIME_DIR` 设成了 `/var/run/0-runtime-dir`。因此垫片也没有启用，主界面照旧报找不到 EGL 配置。
+修正版里探测脚本自动搜索 `/run/0-runtime-dir` 等位置，同时把 `essway.service` 的视频后端明确设为 `wayland`（`SDL_VIDEODRIVER=wayland`），
+并把 unit 文件、sway 环境变量和 `swaymsg get_outputs` 一并写进 cache 日志。垫片还加了一条保底条件（只要 RGB888 + GLES2）。
+
+#### USB 网络：ROCKNIX 默认是 NCM 而不是 RNDIS（改为 RNDIS）
+
+ROCKNIX 的 `usbgadget network` 在 `cdc` gadget 里建的是 `ncm.usb0`（CDC-NCM），并写微软兼容 ID `WINNCM`；`idVendor:idProduct` 是
+`1d6b:0104`，产品名取自 `QUIRK_DEVICE` 或设备树 `model`（本机是 `V168 (minimal)`）。Windows 在“其他设备”里看到的 `V168 (minimal)` 就是这个
+NCM 接口；NCM 接口不能绑 RNDIS 驱动，所以在 Windows 里手动指定 RNDIS 驱动无效（Windows 10 对 NCM 支持也差）。
+
+现在 `v168-usb-network`（`/usr/config/autostart/` 下的自定义启动脚本）在 `usbgadget` 设好 network 模式之后，把 `cdc` gadget 里的
+`ncm.usb0` 原地换成 `rndis.usb0`（`compatible_id=RNDIS`、`sub_compatible_id=5162001`），`idProduct` 改成新的 `0x0105`
+（避开 Windows 之前手动指定驱动留下的硬件 ID 绑定缓存），重新绑定 UDC（带重试），然后把网卡地址设为 `169.254.170.2/16`
+并启动 `udhcpd` 给电脑分配 `169.254.170.1`。Windows 10/11 会用自带的 Remote NDIS Compatible Device 驱动。
 
 同一次日志里的其它情况：
 
