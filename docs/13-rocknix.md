@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**游戏主界面已在真机上用 GPU 显示、横屏已正确**（见 9.2）；当前镜像来自 run `51941257130`（artifact `v168-rocknix`，内核 `0997cb5d8`），含 Wi-Fi/蓝牙/先网络后串口，并修掉了 rmdir 串口目录死锁导致开机卡死的问题，**待上真机验证**
+- 状态：**游戏主界面已在真机上用 GPU 显示、横屏已正确**（见 9.2）；当前镜像来自 run `51949234027`（artifact `v168-rocknix`，内核 `0997cb5d8`），含 Wi-Fi/蓝牙/先网络后串口，USB 已移到独立服务不再阻塞 autostart，并修好了蓝牙回调注册顺序，**待上真机验证**
 
 ## 1. 结论
 
@@ -299,13 +299,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,936,320 B（boot 分区上限 16,777,216） | `23ea6d0a…4d3f` |
-| `v168-rocknix-rootfs.simg` | 1,955,694,336 B（对应 ext4 镜像 2,271,215,616 B） | `fc0e83ab…0a2e5` |
+| `boot-rocknix-v168.img` | 10,936,320 B（boot 分区上限 16,777,216） | `df3da319…2334` |
+| `v168-rocknix-rootfs.simg` | 1,955,694,336 B（对应 ext4 镜像 2,271,215,616 B） | `58a30bef…6bef` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51941257130`（v168-ci `3b26b32`，内核 `0997cb5d8`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51949234027`（v168-ci `7ed1e24`，内核 `0997cb5d8`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -545,6 +545,13 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
    不可中断 `D` 状态等待；只要还有一个进程开着 `/dev/ttyGS0`，目录删除就永远睡眠并握着 configfs 锁，把后续 `ls` 和 `rocknix-autostart.service` 全部卡死）。
    清理只需“解绑 UDC + 删除 `os_desc/` 和 `configs/` 里的符号链接”，旧目录留在原地完全无害。串口终端服务 `v168-serial-getty.service` 必须
    `After=rocknix-autostart.service`（不能在 autostart 的 USB 脚本运行之前去开串口）。
+   再补两条同类教训（2026-12-26 深夜）：① **不要在某个服务里用 `systemctl start B` 同步启动一个 `After=本服务` 的服务** —— systemd 会三方互等死锁
+   （这次 USB 已经全部建好，就死在这一句）。所有 USB 建网卡改到独立服务 `v168-usb-setup.service`（autostart 只用 `--no-block` 触发或直接随
+   `multi-user.target` 启动），脚本里所有 `systemctl`/`nmcli` 都加 `timeout` 或 `--no-block`。② **蓝牙收包回调为 NULL**：`mtk_stp_bt_soc.ko`
+   必须在 `do_common_drv_init`（里面调 `stp_drv_init` 注册 `mtk_wcn_stp_if_rx_f` 回调）之后再首次加载；提前 `modprobe` 会让它调空 wrapper 回调，
+   收包指针 `stp_if_rx` 永远为 NULL，芯片回了 HCI 数据也被丢掉（日志表现 `mtk_wcn_sys_if_rx is NULL`、`Opcode 0x0c03 failed: -110`）。
+   解决办法：`v168-wmt-up.sh` 不加载它，由 `v168-bt-up.sh` 等到 dmesg 出现 `do_common_drv_init:finish common driver init` 后再加载
+   （不能用 `rmmod` 补救，因为该驱动 `BT_exit` 没有注销 `hci0`）。
 
 ### 9.4 其它待验证项
 
