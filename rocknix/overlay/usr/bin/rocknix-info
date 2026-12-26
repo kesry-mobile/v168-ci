@@ -1,231 +1,99 @@
-#!/bin/bash
+#!/usr/bin/env python3
+# V168 系统信息脚本（供 EmulationStation GuiSystemInformation 调用 rocknix-info --full）
+# 每行格式为 "标签: 值"，ES 会按 ':' 拆分并用 gettext 翻译标签部分。
+# 把 CPU 和显卡放在最前面，打开页面第一屏就能看到。
+import datetime, os, platform, subprocess, time
 
-source /etc/profile
+def read(path, default=""):
+    try:
+        return open(path, encoding="utf-8").read().strip()
+    except Exception:
+        return default
 
-### Apply device quirks
-if [ -e "/sys/firmware/devicetree/base/model" ]
-then
-  export QUIRK_DEVICE="$(tr -d '\0' </sys/firmware/devicetree/base/model 2>/dev/null)"
-else
-  export QUIRK_DEVICE="$(tr -d '\0' </sys/class/dmi/id/sys_vendor 2>/dev/null) $(tr -d '\0' </sys/class/dmi/id/product_name 2>/dev/null)"
-fi
-export QUIRK_DEVICE="$(echo ${QUIRK_DEVICE} | sed -e "s#[/]#-#g")"
+def sh(cmd):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        return ""
 
-info_quirks() {
-  for QUIRK in /usr/lib/autostart/quirks/platforms/"${HW_DEVICE}"/info.d/${1}/* \
-               /usr/lib/autostart/quirks/devices/"${QUIRK_DEVICE}"/info.d/${1}/*
-  do
-    "${QUIRK}" 2>/dev/null
-  done
-}
+# 电池
+batt = ""
+for b in sorted(os.listdir("/sys/class/power_supply")):
+    if b.lower().startswith("bat"):
+        batt = read(f"/sys/class/power_supply/{b}/capacity")
+        break
 
-### Grab battery capacity now as it is used in a couple of different places
-### Cater for batteryplus
-BATTERYPLUS_PERCENT="/tmp/battery.percent"
+if "--short" in os.sys.argv:
+    print(f"Battery: {batt}% - {datetime.datetime.now():%H:%M}" if batt else datetime.datetime.now().strftime("%H:%M"))
+    raise SystemExit(0)
 
-if [[ -f "${BATTERYPLUS_PERCENT}" ]]; then
-  BATT=$(<${BATTERYPLUS_PERCENT})
-else
-  BATT=$(awk 'BEGIN {FS="="} /POWER_SUPPLY_CAPACITY=/ {print $2; exit}' /sys/class/power_supply/[Bb][Aa][Tt]*/uevent 2>/dev/null)
-fi
+lines = []
+lines.append("DEVICE: V168")
 
-### short version (for osd)
-if test "$1" = "--short"
-then
-    DT=$(date +%H:%M)
-    if test -n "${BATT}"
-    then
-	echo "Battery: ${BATT}% - ${DT}"
-    else
-	echo "${DT}"
-    fi
-    exit 0
-fi
-###
+# CPU（放最前，型号明确写出 4 核 Cortex-A53 和 MT6737T）
+lines.append("CPU: MediaTek MT6737T (4x Cortex-A53)")
+temps = []
+for z in sorted(os.listdir("/sys/class/thermal")):
+    if z.startswith("thermal_zone"):
+        t = read(f"/sys/class/thermal/{z}/type")
+        if "cpu" in t.lower() or "soc" in t.lower():
+            tv = read(f"/sys/class/thermal/{z}/temp")
+            if tv.isdigit():
+                temps.append(int(tv) // 1000)
+tcpu = round(sum(temps) / len(temps)) if temps else None
+if tcpu is not None:
+    lines.append(f"CPU TEMPERATURE: {tcpu}°C")
+try:
+    cur_khz = int(read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "0"))
+    max_khz = int(read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "1443000"))
+except Exception:
+    cur_khz, max_khz = 0, 1443000
+if cur_khz:
+    lines.append(f"CPU CURRENT FREQ: {cur_khz // 1000} MHz")
+if max_khz:
+    lines.append(f"CPU MAX FREQ: {max_khz // 1000} MHz")
 
-V_CPUNB=$(grep -E $'^processor\t:' /proc/cpuinfo | wc -l)
-V_CPUMODEL1=$(grep -E $'^model name\t:' /proc/cpuinfo | head -1 | sed -e s+'^model name\t: '++)
-V_SYSTEM=$(uname -rs)
-V_ARCH=$(uname -m)
+# GPU（型号固定 Mali-T720 MC2，频率从 clk_summary 的 bg3d 时钟读）
+lines.append("GPU: ARM Mali-T720 MC2 (Panfrost)")
+gpu_mhz = 450
+cs = sh("awk '$1==\"bg3d\" {print $5}' /sys/kernel/debug/clk/clk_summary 2>/dev/null | head -n 1")
+if cs.isdigit() and int(cs) > 0:
+    gpu_mhz = int(cs) // 1000000
+lines.append(f"GPU FREQUENCY: {gpu_mhz} MHz")
 
-[[ "$V_CPUMODEL1" ]] || V_CPUMODEL1="${HW_CPU}"
+# 内存
+mt, ma = 0, 0
+for l in read("/proc/meminfo").splitlines():
+    if l.startswith("MemTotal:"):
+        mt = int(l.split()[1]) // 1024
+    elif l.startswith("MemAvailable:"):
+        ma = int(l.split()[1]) // 1024
+if mt:
+    lines.append(f"RAM CAPACITY: {mt} MB")
+if ma:
+    lines.append(f"RAM AVAILABLE: {ma} MB")
 
-# network
-ip=$(ip -4 addr show dev eth0 2>/dev/null | grep inet | awk '{print $2}' | cut -d/ -f1)
-if [ -z "$ip" ]; then
-  WIFI_DEV="$({ ls /sys/class/net; echo wlan0; } | grep -m1 ^wlan)"
-  ip=$(ip -4 addr show dev ${WIFI_DEV} 2>/dev/null | grep inet | awk '{print $2}' | cut -d/ -f1)
-fi
-if [ -z "$ip" ]; then
-  ip="Offline"
-fi
+# 电池
+if batt:
+    lines.append(f"BATTERY REMAINING: {batt}%")
+    st_map = {"Charging": "充电中", "Discharging": "放电中", "Not charging": "未充电", "Full": "已充满"}
+    bstat = read("/sys/class/power_supply/battery/status") or read("/sys/class/power_supply/Battery/status")
+    for b in sorted(os.listdir("/sys/class/power_supply")):
+        if b.lower().startswith("bat"):
+            bstat = read(f"/sys/class/power_supply/{b}/status") or bstat
+    if bstat:
+        lines.append("BATTERY STATE: " + st_map.get(bstat, bstat))
 
-host=$(hostname)
+# 网络
+ip = sh("ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1")
+lines.append("IP ADDRESS: " + (ip or "未联网"))
 
-# cpu
-if [ "${HW_ARCH}" = "x86_64" ]; then
-    CPUCUR=$(( $(</sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq) / 1000 ))
-    CPUMAX=$(( $(</sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq) / 1000 ))
+# 存储
+df_out = sh("df -h /storage 2>/dev/null | tail -n 1 | awk '{print $3\"/\"$2\" (\"$5\")\"}'")
+if df_out:
+    lines.append("DISK INTERNAL: " + df_out)
 
-    if [ -f /sys/devices/system/cpu/cpufreq/boost ]; then
-        if [ "$(</sys/devices/system/cpu/cpufreq/boost)" = "1" ]; then
-            CPUBOOST="Enabled"
-        else
-            CPUBOOST="Disabled"
-        fi
-    else
-        CPUBOOST="Not Available"
-    fi
-fi
-
-# gpu
-if [ "${HW_ARCH}" = "x86_64" ]; then
-  GPUCUR=$(( $(<"$DEVICE_GPU_CUR_FREQ") / 1000000 ))
-  GPUMAX=$(awk '/^SCLK:/ {gsub(/Mhz/, "", $3); print $3}' "$DEVICE_GPU_MAX_FREQ")
-else
-  CUR_FREQ=$(awk '$1=="bg3d" {print $5}' /sys/kernel/debug/clk/clk_summary 2>/dev/null | head -1)
-  [ -n "$CUR_FREQ" ] || CUR_FREQ=450000000
-  MAX_FREQ=$CUR_FREQ
-  GPUCUR=$((CUR_FREQ / 1000000))
-  GPUMAX=$((MAX_FREQ / 1000000))
-fi
-
-# ram
-MEMT=$(grep MemTotal /proc/meminfo | sed 's/[^0-9]*//g')
-MEMT=$((${MEMT} / 1000))
-MEMAV=$(grep MemAvailable /proc/meminfo | sed 's/[^0-9]*//g')
-MEMAV=$((${MEMAV} / 1000))
-
-# battery
-case ${HW_ARCH} in
-  aarch64)
-    declare -a CF MF
-
-    CNTR=0
-    for CPUFREQ in /sys/devices/system/cpu/cpufreq/*
-    do
-      if [[ "${CPUFREQ}" =~ boost ]]
-      then
-        continue
-      fi
-      if [ "${CNTR}" -eq 0 ]
-      then
-        CF+=("CURRENT FREQUENCY:")
-        MF+=("MAXIMUM FREQUENCY:")
-      fi
-      RELCPUS=$(cat ${CPUFREQ}/related_cpus 2>/dev/null)
-      if [ "${#RELCPUS}" -gt 1 ]
-      then
-        FIELD="$(cat ${CPUFREQ}/related_cpus 2>/dev/null | awk '{print $1"-"$NF}')"
-      else
-        FIELD="$(cat ${CPUFREQ}/related_cpus 2>/dev/null)"
-      fi
-      if [ -e "${CPUFREQ}/scaling_cur_freq" ]; then
-        CF+=("THREADS ${FIELD}: $(( $(cat ${CPUFREQ}/scaling_cur_freq 2>/dev/null | sort | tail -n 1) / 1000))MHz")
-      fi
-      if [ -e "${CPUFREQ}/scaling_max_freq" ]; then
-        MF+=("THREADS ${FIELD}: $(( $(cat ${CPUFREQ}/scaling_max_freq 2>/dev/null | sort | tail -n 1) / 1000))MHz")
-      fi
-      CNTR=$(( CNTR + 1 ))
-    done
-  ;;
-esac
-
-echo "SYSTEM INFORMATION:"
-echo "DEVICE: V168"
-echo "OPERATING SYSTEM: ${OS_NAME}"
-echo "VERSION: ${OS_VERSION} (${OS_BUILD})"
-echo "BUILD ID: ${BUILD_ID:0:7} (${BUILD_BRANCH})"
-echo "KERNEL: ${V_SYSTEM} ($(uname -m))"
-if [ -n "${DEVICE_SERIAL_NUMBER_PATH}" ]; then
-  SOC_SERIAL=$(cat ${DEVICE_SERIAL_NUMBER_PATH} 2>/dev/null)
-  if [ -n "${SOC_SERIAL}" ]; then
-    echo "SOC SERIAL NUMBER: ${SOC_SERIAL}"
-  fi
-  if [ -n "${DEVICE_PRODUCT_SERIAL}" ]; then
-    echo "PRODUCT SERIAL: ${DEVICE_PRODUCT_SERIAL}"
-  fi
-fi
-echo "NETWORK INFORMATION:"
-echo "HOST NAME: ${host}"
-echo "IP ADDRESS: ${ip}"
-echo "DISK SPACE:"
-echo "/storage/games-internal: $(df -h /storage/games-internal | awk '/dev/ {print $3"/"$2" ("$5")"}')"
-echo "/storage/games-external: $(df -h /storage/games-external | awk '/dev/ {print $3"/"$2" ("$5")"}')"
-
-if test -n "${BATT}"
-then
-    echo "BATTERY INFORMATION:"
-    echo "BATTERY REMAINING: ${BATT}%"
-    BAT_HEALTH=$(cat /sys/class/power_supply/[Bb][Aa][Tt]*/health 2>/dev/null)
-    if [ -n "${BAT_HEALTH}" ]
-    then
-      if [ "$BAT_HEALTH" = "Good" ]; then BAT_HEALTH="良好"; fi
-echo "BATTERY HEALTH: ${BAT_HEALTH}"
-    fi
-    BAT_STATUS=$(cat /sys/class/power_supply/[Bb][Aa][Tt]*/status 2>/dev/null)
-    if [ -n "${BAT_STATUS}" ]
-    then
-      case "$BAT_STATUS" in Good) ;; esac; case "$BAT_STATUS" in Charging) BAT_STATUS="充电中";; Discharging) BAT_STATUS="放电中";; "Not charging") BAT_STATUS="未充电";; Full) BAT_STATUS="已充满";; esac
-echo "BATTERY STATE: ${BAT_STATUS}"
-    fi
-fi
-echo "CPU INFORMATION:"
-V_CPUMODEL1="MediaTek MT6737T (Cortex-A53)"
-echo "CPU: ${V_CPUMODEL1}"
-
-# temperature
-# Unit: millidegree Celsius
-if [ -n "${DEVICE_TEMP_SENSOR}" ]
-then
-  TEMPE=$(awk '{total += $1; count++} END {printf "%d", total/count/1000}' ${DEVICE_TEMP_SENSOR})
-  if [ -n "${TEMPE}" ]
-  then
-    echo "CPU TEMPERATURE: ${TEMPE}°"
-  fi
-fi
-if [ "${DEVICE_HAS_FAN}" = "true" ]
-then
-  FANSPEED=$(cat ${DEVICE_FAN_INPUT} 2>/dev/null)
-  if [ "${FANSPEED}" = "0" ]
-  then
-    FANSPEED="OFF"
-  else
-    case "${DEVICE_FAN_INPUT}" in
-      *fan*_input) FANSPEED="${FANSPEED} RPM" ;;
-      *)           FANSPEED="$(( FANSPEED * 100 / 255 ))%" ;;
-    esac
-  fi
-  echo "CPU FAN: ${FANSPEED}"
-fi
-if [ "${HW_ARCH}" = "x86_64" ]; then
-  echo "CPU CURRENT FREQUENCY: ${CPUCUR} MHz"
-  echo "CPU MAXIMUM FREQUENCY: ${CPUMAX} MHz"
-  echo "CPU BOOST: ${CPUBOOST}"
-fi
-case ${HW_ARCH} in
-  aarch64)
-    CUR_HZ=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0)
-    MAX_HZ=$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 0)
-    echo "CPU CURRENT FREQ: $((CUR_HZ / 1000)) MHz"
-    echo "CPU MAX FREQ: $((MAX_HZ / 1000)) MHz"
-  ;;
-esac
-if [ -n "$GPUCUR" ]; then
-  echo "GPU INFORMATION:"
-# GPU temperature
-# Unit: millidegree Celsius
-  if [ -n "${DEVICE_GPU_TEMP_SENSOR}" ]; then
-    GTEMPE=$(awk '{total += $1; count++} END {printf "%d", total/count/1000}' ${DEVICE_GPU_TEMP_SENSOR})
-    if [ -n "${GTEMPE}" ]; then
-    echo "GPU TEMPERATURE: ${GTEMPE}°"
-  fi
-fi
-  echo "GPU: ARM Mali-T720 MC2 (Panfrost)"
-  echo "GPU FREQUENCY: ${GPUCUR} MHz"
-fi
-echo "RAM INFORMATION:"
-echo "RAM AVAILABLE: ${MEMAV} MB"
-echo "RAM CAPACITY: ${MEMT} MB"
-
-info_quirks
+# 系统/内核
+lines.append("OPERATING SYSTEM: ROCKNIX")
+lines.append("KERNEL: " + platform.release() + " (aarch64)")
+print("\n".join(lines))
