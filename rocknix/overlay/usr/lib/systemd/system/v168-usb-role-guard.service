@@ -1,0 +1,13 @@
+[Unit]
+Description=V168 USB device-role guard (keep charger VIN path connected)
+After=local-fs.target
+Wants=v168-rndis.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-usb-role-guard.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
