@@ -154,6 +154,11 @@ log "叠 overlay：$OVERLAY_DIR"
 $SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
 $SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
 $SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
+# V168 定制 EmulationStation（原生 Switch 首页控制条 + 合集游戏展开），二进制已在真机验收
+PATCHED_ES_SHA256="671c8407826dfcd065c61a2ca6d0c9a797c8bb4d6342968248a283c1e834065a"
+[ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
+$SUDO install -m 0755 "${SCRIPT_DIR}/prebuilt/emulationstation" "$SYS/usr/bin/emulationstation"
+[ "$(sha256sum "$SYS/usr/bin/emulationstation" | cut -d' ' -f1)" = "$PATCHED_ES_SHA256" ] || die "usr/bin/emulationstation sha256 与已验收的定制 ES 不一致"
 # quirk 目录里的脚本必须可执行（ROCKNIX 的约定）；目录名 = 设备树 model，这里核对一遍
 QUIRK_DIR="$SYS/usr/lib/autostart/quirks/devices"
 DT_MODEL=$(fdtget "$DTB" / model)
@@ -624,6 +629,7 @@ check "retroarch.cfg 已改成简体中文" ra_cfg_is_chinese
 # 主题：Art Book Next 已内置，而且语言是 zh 时换成中文字体（主题的 fonts.xml 里有 lang="zh" 一段）
 check "squashfs 里内置了 PortMaster Mono 运行库（usr/share/portmaster-runtimes）" grep -q "usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs$" "$LIST"
 check "squashfs 里有 ArkOS Flycast / DraStic 与启动脚本及纯 RNDIS 服务" sh -c 'grep -q "usr/lib/v168-emulators/flycast/flycast$" "$1" && grep -q "usr/lib/v168-emulators/drastic/drastic$" "$1" && grep -q "usr/bin/start_v168_flycast.sh$" "$1" && grep -q "usr/bin/start_v168_drastic.sh$" "$1" && grep -q "systemd/system/v168-rndis.service$" "$1" && grep -q "systemd/system/v168-audio-defaults.service$" "$1" && grep -q "usr/share/alsa/ucm2/conf.d/mt6735-mt6328/mt6735-mt6328.conf$" "$1"' _ "$LIST"
+check "squashfs 里有 Switch 底栏图标素材、用户头像与 USB 充电守护服务启用链接" sh -c 'grep -q "themes/New-Switch2/_inc/bar/bar6-power.png$" "$1" && grep -q "themes/New-Switch2/_inc/images/ns-user.png$" "$1" && grep -q "multi-user.target.wants/v168-usb-role-guard.service$" "$1"' _ "$LIST"
 check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-theme-art-book-next/theme.xml$" "$LIST"
 $SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
   || die "主题 fonts.xml 里没有 lang=\"zh\" 的字体设置（上游变了？）"
