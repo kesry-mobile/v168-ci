@@ -15,7 +15,8 @@ os.makedirs(es_dir, exist_ok=True)
 s = open(cfg, encoding="utf-8").read() if os.path.isfile(cfg) else '<?xml version="1.0"?>\n<config>\n</config>\n'
 for k in ("ThemeSet", "Language"):
     s = re.sub(r'\s*<string name="' + k + r'"[^>]*/>', "", s)
-s = s.replace("</config>", '\t<string name="ThemeSet" value="New-Switch2" />\n\t<string name="Language" value="zh_CN" />\n</config>')
+s = s = re.sub(r"\s*<string name=\"GamelistViewStyle\"[^>]*/>", "", s)
+s.replace("\t<string name="GamelistViewStyle" value="grid" />\n</config>", '\t<string name="ThemeSet" value="New-Switch2" />\n\t<string name="Language" value="zh_CN" />\n\t<string name="GamelistViewStyle" value="grid" />\n</config>')
 open(cfg, "w", encoding="utf-8").write(s)
 
 inp = os.path.join(es_dir, "es_input.cfg")

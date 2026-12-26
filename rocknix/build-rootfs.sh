@@ -259,7 +259,7 @@ fi
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
 $SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d' "$ES_CFG"
-$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n</config>|" "$ES_CFG"
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n</config>|" "$ES_CFG"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
