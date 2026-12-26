@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51922003546` 的产物（含 `MESA_GLES_VERSION_OVERRIDE=3.1` 与修补库、从零重建带完整 OS 描述符的 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**游戏主界面已在真机上用 GPU 显示出来**（GLES 3.1，`Mali-T720 MC2 (Panfrost)`，见第 9.2 节）；横屏和 USB 网络已写好修复，镜像来自 run `RUNID_PLACEHOLDER`（artifact `v168-rocknix`），**待上真机验证横屏与 USB**
 
 ## 1. 结论
 
@@ -370,7 +370,7 @@ Power off in 3s... 2
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
-### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（原因已查明，已挂修补库，待实机）
+### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（已解决，主界面已在 GPU 上显示）
 
 2026-12-25 修复 9.1 之后实机：内核、initramfs、systemd 都正常启动（屏幕上能看到各阶段的服务日志），之后黑屏但有背光；
 按音量键会显示音量提示 —— 说明合成器 sway 在运行。回到 Android 从 `/cache/v168/boot.log` 取到系统日志：
@@ -455,7 +455,25 @@ Unable to create OPENGL ES 3.0 context: Could not create EGL context (call to eg
 （`001-device_config` 写到 `/run/systemd/system/essway.service.d/`）。它同时作用于：① 驱动上报的 `max_gl_es2_version`（变成 31，配置表因此带上
 `0x40`，`eglChooseConfig` 的原条件也能直接找到配置）；② 建出来的上下文的 `ctx->Version`（`context.c` 建上下文时调 `_mesa_override_gl_version`，
 变成 3.1，`GL_VERSION` 为 `OpenGL ES 3.1 …`）；而 GLSL ES 版本取 `essl_feature_level`（310，即 GLSL ES 3.10）。版本阶梯 3.2 不行会自动退到 3.1，
-正好落在覆盖出的 3.1 上。修补库继续保留作为保底。图形全程仍是 panfrost 在 GPU 上渲染。这一版还没有上过真机。
+正好落在覆盖出的 3.1 上。修补库继续保留作为保底。图形全程仍是 panfrost 在 GPU 上渲染。
+
+**实机验证通过（2026-12-26，run `51922003546` 的产物）**：用户确认界面显示出来了。cache 日志里 `essway: active`，探测结果是
+`EXACT: 8`、`GLES context 3.1 created; GL_RENDERER: Mali-T720 MC2 (Panfrost); GL_VERSION: OpenGL ES 3.1 Mesa 26.2.4`。
+也就是说 GPU 渲染这条路完全打通了。
+
+#### 界面出来之后的两个尾巴：横屏与 USB 角色（v168-ci `2701721`，run `RUNID_PLACEHOLDER`）
+
+* **横屏**：`111-sway-init` 里写死了 `rot=$(cat /sys/class/graphics/fbcon/rotate)`，而本机内核没有 `/sys/class/graphics/fbcon/rotate`
+  这个文件，`rot` 为空、落到 `angle="0"`，往 `/storage/.config/sway/config` 追加了 `output DSI-1 transform 0`。修复放在
+  `/usr/config/autostart/v168-rotation`：核对官方 `autostart` 脚本的执行顺序是「平台 quirk → 设备 quirk → `common`（含 `111-sway-init`）
+  → `/storage/.config/autostart`（含 `/usr/config/autostart` 拷过来的脚本）→ `systemctl start ${UI_SERVICE}`」，所以 `/usr/config/autostart/`
+  的脚本正好在 `111-sway-init` 之后、sway 启动之前执行。它删掉 sway 配置里已有的 `output DSI-1 transform` 行，写入按 `v168.rotate`
+  （默认 1 = 90°）算出的角度，并加 `input type:touch map_to_output DSI-1`。
+* **USB 没有设备**：日志显示 `cdc`（`rndis.usb0`、`idProduct=0x0106`）确实绑在 `musb-hdrc.3.auto` 上，但 UDC `state: not attached`，
+  开机阶段内核跑了好几轮 `V168-OTG host work`（`host mode not latched yet`），之后没有 `device session` 记录 —— 控制器角色停在了 host，
+  USB 链路没进设备模式。内核 `drivers/usb/musb/mediatek.c` 注册了带 `allow_userspace_control` 的 `usb_role_switch`，因此不用改内核：
+  `v168-usb-network` 先解绑 UDC，把 `/sys/class/usb_role/*/role` 写成 `none` 再写 `device`，再绑 RNDIS，并起一个后台看护每 5 秒检查
+  （角色不是 device 就切回 device，UDC 被解绑就重绑）。role 值也会写进 cache 日志。
 
 
 #### 第一次带探测的实机结果（run `51799125908`）与修正（run `51909021629`）
