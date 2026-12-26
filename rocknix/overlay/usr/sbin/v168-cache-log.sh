@@ -50,6 +50,8 @@ while true; do
     echo "sway renderer: $(grep -i -E 'renderer|egl|gles|pixman|failed|error' /var/log/sway.log 2>/dev/null | tail -n 12 | cut -c1-160 | tr '\n' '|')"
     echo "--- EGL probe (v168-eglprobe) ---"
     cat /run/v168-eglprobe.txt 2>&1 | head -n 120
+    echo "--- EGL probe context (unit, sway env, outputs, socket dir) ---"
+    cat /run/v168-eglprobe-context.txt 2>&1 | head -n 160
     echo "--- EGL shim / fix messages (journal + kernel log) ---"
     journalctl -b --no-pager 2>&1 | grep -i 'v168-egl' | tail -n 30 | cut -c1-220
     dmesg | grep -i 'v168-egl' | tail -n 30

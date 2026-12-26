@@ -150,6 +150,7 @@ struct relax {
     int drop_stencil;   /* 去掉 EGL_STENCIL_SIZE */
     int renderable;     /* 非 0：把 EGL_RENDERABLE_TYPE 改成这个值 */
     int drop_surface;   /* 去掉 EGL_SURFACE_TYPE */
+    int minimal;        /* 非 0：忽略其余条件，只用 RGB888 + GLES2 + 窗口表面 */
 };
 
 static const struct relax relaxations[] = {
@@ -158,13 +159,22 @@ static const struct relax relaxations[] = {
     {"drop EGL_STENCIL_SIZE + EGL_OPENGL_ES2_BIT", 1, EGL_OPENGL_ES2_BIT, 0},
     {"drop EGL_STENCIL_SIZE + EGL_SURFACE_TYPE", 1, 0, 1},
     {"drop EGL_STENCIL_SIZE + EGL_OPENGL_ES2_BIT + EGL_SURFACE_TYPE", 1, EGL_OPENGL_ES2_BIT, 1},
+    {"minimal RGB888 + EGL_OPENGL_ES2_BIT", 0, 0, 0, 1},
 };
 #define RELAX_COUNT (int)(sizeof(relaxations) / sizeof(relaxations[0]))
 
 /* 返回写入的项数；放不下时返回 -1 */
 static int build_attribs(const EGLint *src, const struct relax *r, EGLint *dst, int cap)
 {
+    static const EGLint min_attribs[] = {EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+                                         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE};
     int n = 0, i;
+    if (r && r->minimal) {
+        if (cap < (int)(sizeof(min_attribs) / sizeof(min_attribs[0])))
+            return -1;
+        memcpy(dst, min_attribs, sizeof(min_attribs));
+        return (int)(sizeof(min_attribs) / sizeof(min_attribs[0]));
+    }
     for (i = 0; src && src[i] != EGL_NONE; i += 2) {
         EGLint key = src[i], val = src[i + 1];
         if (n + 2 > cap)

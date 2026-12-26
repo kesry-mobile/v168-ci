@@ -1,11 +1,94 @@
 #!/bin/sh
-# 在所有 common 脚本之后再确认一次 USB 网络：ROCKNIX 的 081-usbgadget 会按它保存的模式恢复，默认是 disabled，
-# 而且 2026-12-25 实机上电脑没有看到任何 USB 设备。这里把模式设成 network（手机 169.254.170.2，电脑自动拿 169.254.170.1），
-# 这样可以 ssh root@169.254.170.2 进系统。这个文件第一次开机由 userconfig-setup 拷到 /storage/.config/autostart/。
+# 在所有 common 脚本之后把 USB 网络整理好：
+# 1) ROCKNIX 的 081-usbgadget 默认不恢复 network 模式时，先把它切到 network。
+# 2) ROCKNIX 的 network 模式建的是 CDC-NCM（Windows 10/11 经常认不出，实机上用户强制 RNDIS 驱动也无效 —— NCM 接口本来就不能用 RNDIS 驱动）。
+#    这里把已经建好的 cdc gadget 原地改成 RNDIS（微软接口兼容 ID RNDIS / 5162001），并换一个新的 idProduct，
+#    避免 Windows 里之前手动指定驱动留下的错误绑定缓存。Windows 10/11 会用系统自带的“Remote NDIS Compatible Device”直接驱动。
+#    手机的地址仍是 169.254.170.2，电脑通过 DHCP 拿到 169.254.170.1。
+
+G=/sys/kernel/config/usb_gadget/cdc
+
 CUR=$(/usr/bin/usbgadget 2>/dev/null)
-[ "$CUR" = "network" ] && exit 0
-if /usr/bin/usbgadget network >/dev/null 2>&1; then
-  echo "v168: USB network enabled (mode was: ${CUR:-unknown})" >/dev/kmsg
-else
-  echo "v168: usbgadget network failed (mode was: ${CUR:-unknown}; udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+if [ "$CUR" != "network" ]; then
+  if /usr/bin/usbgadget network >/dev/null 2>&1; then
+    echo "v168: usbgadget switched from ${CUR:-unknown} to network" >/dev/kmsg
+  else
+    echo "v168: usbgadget network failed (udc: $(ls /sys/class/udc 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+    exit 0
+  fi
 fi
+
+[ -d "$G" ] || exit 0
+[ -d "$G/functions/rndis.usb0" ] && exit 0
+[ -d "$G/functions/ncm.usb0" ] || exit 0
+
+UDC=$(cat "$G/UDC" 2>/dev/null)
+OLDIF=$(cat "$G/functions/ncm.usb0/ifname" 2>/dev/null)
+
+# 先停掉旧网卡上的 DHCP 服务并解绑 UDC，再替换接口功能
+killall udhcpd 2>/dev/null
+echo "" > "$G/UDC" 2>/dev/null
+rm -f "$G/configs/c.1/ncm.usb0" "$G/configs/c.1/rndis.usb0" 2>/dev/null
+rmdir "$G/functions/ncm.usb0" 2>/dev/null
+
+if ! mkdir "$G/functions/rndis.usb0" 2>/dev/null; then
+  echo "v168: failed to create rndis function, restoring ncm" >/dev/kmsg
+  mkdir "$G/functions/ncm.usb0" 2>/dev/null
+  ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/ncm.usb0" 2>/dev/null
+  [ -n "$UDC" ] && echo "$UDC" > "$G/UDC" 2>/dev/null
+  exit 0
+fi
+
+echo "RNDIS" > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id" 2>/dev/null
+echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id" 2>/dev/null
+echo "02:1d:6b:00:00:02" > "$G/functions/rndis.usb0/dev_addr" 2>/dev/null
+echo "02:1d:6b:00:00:01" > "$G/functions/rndis.usb0/host_addr" 2>/dev/null
+# 全新的 idProduct，避开 Windows 设备缓存里之前指定错的驱动
+echo "0x0105" > "$G/idProduct" 2>/dev/null
+echo "RNDIS" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null
+ln -s "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0" 2>/dev/null
+
+if [ -n "$UDC" ]; then
+  i=0
+  while [ "$i" -lt 10 ]; do
+    if echo "$UDC" > "$G/UDC" 2>/dev/null; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+fi
+
+NEWIF=""
+i=0
+while [ "$i" -lt 10 ]; do
+  NEWIF=$(cat "$G/functions/rndis.usb0/ifname" 2>/dev/null)
+  [ -n "$NEWIF" ] && [ -e "/sys/class/net/$NEWIF" ] && break
+  NEWIF=""
+  i=$((i + 1))
+  sleep 1
+done
+
+if [ -n "$NEWIF" ]; then
+  nmcli device set "$NEWIF" managed no >/dev/null 2>&1
+  ip addr flush dev "$NEWIF" 2>/dev/null
+  ip address add 169.254.170.2/16 dev "$NEWIF" 2>/dev/null
+  ip link set "$NEWIF" up 2>/dev/null
+  cat > /run/v168-udhcpd.conf <<EOF2
+interface $NEWIF
+start 169.254.170.1
+end 169.254.170.1
+opt subnet 255.255.0.0
+option msstaticroutes 0.0.0.0/32 169.254.170.2
+opt lease 86400
+max_leases 1
+lease_file /dev/null
+pidfile /run/v168-udhcpd.pid
+remaining no
+EOF2
+  /usr/sbin/udhcpd -S /run/v168-udhcpd.conf 2>/dev/null
+  echo "v168: USB network switched to RNDIS (old iface ${OLDIF:-?}, new iface $NEWIF, phone IP 169.254.170.2)" >/dev/kmsg
+else
+  echo "v168: RNDIS gadget created but network interface name not found" >/dev/kmsg
+fi
+exit 0
