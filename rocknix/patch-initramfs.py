@@ -39,15 +39,27 @@ MARK_AFTER_STEP = '''  ${BOOT_STEP}
   [ -n "${DEBUG}" ] && break_after ${BOOT_STEP}
 '''
 
-MARK_BEFORE_SWITCH = '''echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
-# USB 串口只是启动早期的通道；一个 UDC 只能绑一个 gadget，交给 systemd 之前把它拆掉，
-# 否则系统里的 usbgadget（USB 网络）绑不上
+MARK_BEFORE_SWITCH = '''exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
+'''
+
+# 必须插在 mount --move /dev（/sys 也在附近一起搬走）之前：搬完之后 /dev/kmsg 和 /sys/kernel/config 都不在了
+MARK_BEFORE_MOVE = '''# ===== V168：在搬走 /dev、/sys 之前拆掉早期 USB 串口 gadget =====
+echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
 if [ -d /sys/kernel/config/usb_gadget/v168ser ]; then
   echo "" >/sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null
-  rm -rf /sys/kernel/config/usb_gadget/v168ser 2>/dev/null
+  for cfg in /sys/kernel/config/usb_gadget/v168ser/configs/*; do
+    [ -d "$cfg" ] || continue
+    for l in "$cfg"/*; do
+      [ -L "$l" ] && rm -f "$l"
+    done
+  done
+  for d in /sys/kernel/config/usb_gadget/v168ser/configs/*/strings/* /sys/kernel/config/usb_gadget/v168ser/functions/* /sys/kernel/config/usb_gadget/v168ser/configs/* /sys/kernel/config/usb_gadget/v168ser/strings/*; do
+    [ -d "$d" ] && rmdir "$d" 2>/dev/null
+  done
+  rmdir /sys/kernel/config/usb_gadget/v168ser 2>/dev/null
   echo "v168-initramfs: USB serial gadget removed, UDC free for the system" >/dev/kmsg
 fi
-exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
+/usr/bin/busybox mount --move /dev /sysroot/dev
 '''
 
 # 每一步里再细分：mount 调用、bind、umount、remount 都各打一行
@@ -142,7 +154,9 @@ MARK_CACHE = '''
     for u in /sys/block/mmcblk*/mmcblk*p*/uevent; do
       [ -f "$u" ] || continue
       if grep -q '^PARTNAME=cache$' "$u" 2>/dev/null; then
-        CACHE_DEV=/dev/$(basename "$(dirname "$u")")
+        devname=${u%/uevent}
+        devname=${devname##*/}
+        CACHE_DEV=/dev/$devname
         break
       fi
     done
@@ -250,6 +264,9 @@ def main():
             text = replace_once(text,
                                 "exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}\n",
                                 MARK_BEFORE_SWITCH, "switch_root 那一行")
+            text = replace_once(text,
+                                "/usr/bin/busybox mount --move /dev /sysroot/dev\n",
+                                MARK_BEFORE_MOVE, "mount --move /dev 那一行")
             # 跳过会动屏幕的两步
             text = replace_once(text, "    set_consolefont \\\n", "", "步骤列表里的 set_consolefont")
             text = replace_once(text, "    load_splash \\\n", "", "步骤列表里的 load_splash")
@@ -288,6 +305,9 @@ def main():
     assert init.count("v168-initramfs: ${BOOT_STEP} done") == 1 and "v168-initramfs: all steps done" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
     assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init and "USB serial gadget removed" in init
+    i_move = init.index("mount --move /dev /sysroot/dev")
+    i_rm = init.index("USB serial gadget removed")
+    assert i_rm < i_move, "USB serial teardown must run before /dev and /sys are moved"
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))

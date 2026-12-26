@@ -68,7 +68,7 @@ typedef void (*__eglMustCastToProperFunctionPointerType)(void);
 #define EGL_OPENGL_BIT 0x0008
 #define EGL_OPENGL_ES3_BIT_KHR 0x0040
 #define EGL_PLATFORM_WAYLAND_EXT 0x31D8
-#define EGL_CONTEXT_MAJOR_VERSION_KHR 0x30D8
+#define EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098
 #define EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB
 #define GL_VENDOR 0x1F00
 #define GL_RENDERER 0x1F01
@@ -445,12 +445,15 @@ static void print_exts(const char *tag, const char *s)
 }
 
 static int count_configs(choose_config_fn choose, EGLDisplay dpy, const EGLint *attribs, const char *label,
-                         const char *prefix)
+                         const char *tag)
 {
     EGLint n = 0;
     EGLBoolean ok = choose(dpy, attribs, NULL, 0, &n);
-    printf("%s%s: %d%s\n", prefix, label, ok == EGL_TRUE ? n : -1, ok == EGL_TRUE ? "" : " (eglChooseConfig failed)");
-    return ok == EGL_TRUE ? n : -1;
+    int count = ok == EGL_TRUE ? n : -1;
+    printf("%s: %d\n", tag, count);
+    printf("    %s\n", label);
+    fflush(stdout);
+    return count;
 }
 
 int main(int argc, char **argv)
@@ -571,19 +574,15 @@ int main(int argc, char **argv)
         int n_exact __attribute__((unused));
         char desc[512];
         printf("--- requests ---\n");
-        count_configs(choose, dpy, any_config, "no requirements (all configs)", "ALL: ");
-        n_exact = count_configs(choose, dpy, exact, "EmulationStation: RGB888 + stencil 8 + GLES3 + window", "EXACT: ");
+        count_configs(choose, dpy, any_config, "no requirements (EGL defaults)", "ALL_DEFAULT");
+        n_exact = count_configs(choose, dpy, exact, "EmulationStation: RGB888 + stencil 8 + GLES3(0x40) + window", "EXACT");
         for (k = 0; k < RELAX_COUNT; k++) {
             EGLint a[128];
-            char label[128];
+            char tag[32];
             if (build_attribs(exact, &relaxations[k], a, (int)(sizeof(a) / sizeof(a[0]))) < 0)
                 continue;
-            snprintf(label, sizeof(label), "%s", relaxations[k].name);
-            {
-                char prefix[32];
-                snprintf(prefix, sizeof(prefix), "RELAXED %d: ", (int)k + 1);
-                count_configs(choose, dpy, a, label, prefix);
-            }
+            snprintf(tag, sizeof(tag), "RELAXED %d", (int)k + 1);
+            count_configs(choose, dpy, a, relaxations[k].name, tag);
         }
         describe_attribs(exact, desc, sizeof(desc));
         printf("exact attributes: %s\n", desc);
@@ -604,10 +603,10 @@ int main(int argc, char **argv)
             cfg0 = NULL;
         printf("context test config: %s\n", cfg0 ? "first GLES2 window config" : "EGL_NO_CONFIG_KHR (may be unsupported)");
         for (v = 0; v < 4; v++) {
-            EGLint khr_attribs[] = {EGL_CONTEXT_MAJOR_VERSION_KHR, versions[v][0],
+            EGLint khr_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, versions[v][0],
                                     EGL_CONTEXT_MINOR_VERSION_KHR, versions[v][1], EGL_NONE};
             EGLint old_attribs[] = {EGL_CONTEXT_CLIENT_VERSION, versions[v][0], EGL_NONE};
-            const EGLint *ctx_attribs = has_khr ? khr_attribs : old_attribs;
+            const EGLint *ctx_attribs = (has_khr && versions[v][0] >= 3 && versions[v][1] > 0) ? khr_attribs : old_attribs;
             EGLContext ctx = create_ctx(dpy, cfg0, NULL, ctx_attribs);
             if (ctx) {
                 if (make_current(dpy, NULL, NULL, ctx) == EGL_TRUE) {

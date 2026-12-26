@@ -60,6 +60,10 @@ while true; do
     echo "--- USB ---"
     echo "udc: $(ls /sys/class/udc 2>&1 | tr '\n' ' ') state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ')"
     echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ') mode: $(/usr/bin/usbgadget 2>&1)"
+    for gd in /sys/kernel/config/usb_gadget/*; do
+      [ -d "$gd" ] && echo "gadget $(basename "$gd"): UDC='$(cat "$gd/UDC" 2>/dev/null)' funcs='$(ls "$gd/functions" 2>/dev/null | tr '\n' ' ')' idProduct=$(cat "$gd/idProduct" 2>/dev/null)"
+    done
+    echo "udhcpd running: $(pgrep -x udhcpd 2>/dev/null | tr '\n' ' ') ip: $(ip -4 addr show 2>/dev/null | grep -E 'inet 169' | tr '\n' ' ')"
     dmesg | grep -i -E 'musb|otg|udc|role|usb-conn|gadget' | tail -n 8
     echo "--- sway log tail ---"
     tail -n 25 /var/log/sway.log 2>&1 | cut -c1-200
