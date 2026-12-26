@@ -73,6 +73,43 @@ else
   xmlstarlet ed --inplace --subnode "/gameList/folder[last()]" --type elem -n hidden -v "true" /storage/roms/ports/gamelist.xml
 fi
 
+# V168：提前解压 pylibs，把默认写死的 DejaVuSans（无中文字形，按钮显示方框）换成自带的 NotoSansSC；默认语言中文
+python3 - <<'PYPM' 2>/dev/null || true
+import hashlib, json, os, shutil, tarfile, zipfile
+pm = "/storage/roms/ports/PortMaster"
+pylibs = os.path.join(pm, "pylibs")
+zpath = os.path.join(pm, "pylibs.zip")
+if os.path.isfile(zpath):
+    if os.path.isdir(pylibs):
+        shutil.rmtree(pylibs)
+    with zipfile.ZipFile(zpath) as zf:
+        zf.extractall(pm)
+    h = hashlib.md5(open(zpath, "rb").read()).hexdigest()
+    open(os.path.join(pm, "pylibs.zip.md5"), "w").write(h)
+    os.unlink(zpath)
+res = os.path.join(pylibs, "resources")
+ntar = os.path.join(res, "NotoSans.tar.xz")
+if os.path.isfile(ntar) and not os.path.isfile(os.path.join(res, "NotoSansTC-Regular.ttf")):
+    with tarfile.open(ntar, "r:xz") as tf:
+        tf.extractall(res)
+djv = os.path.join(res, "DejaVuSans.ttf")
+nsc = os.path.join(res, "NotoSansSC-Regular.ttf")
+if os.path.isfile(nsc) and os.path.isfile(djv) and os.path.getsize(djv) < 1000000:
+    orig = os.path.join(res, "DejaVuSans.orig.ttf")
+    if not os.path.isfile(orig):
+        shutil.copy2(djv, orig)
+    shutil.copy2(nsc, djv)
+cfgp = os.path.join(pm, "config", "config.json")
+os.makedirs(os.path.dirname(cfgp), exist_ok=True)
+try:
+    d = json.load(open(cfgp, encoding="utf-8"))
+except Exception:
+    d = {}
+if not d.get("language"):
+    d["language"] = "zh_CN"
+    json.dump(d, open(cfgp, "w", encoding="utf-8"), indent=4)
+PYPM
+
 #Start PortMaster（V168：加 --no-check，跳过启动时的版本更新检查和 PortMaster-Info 元数据/图片联网下载，开箱直接进界面）
 cd /storage/roms/ports/PortMaster
 chmod -R a+rwX runtimes libs utils 2>/dev/null
