@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51909021629` 的产物（含 9.2 的 GPU 版、修正 socket 路径后的 EGL 探测与垫片，以及 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51914366674` 的产物（含 9.2 的 GPU 版与修补库、提前清理早期串口后的 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -294,13 +294,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `c026a5ea…cc06b9` |
-| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `4621bb91…d639` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `b18dec56…76e0b` |
+| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `5c193e21…a387` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51909021629`（v168-ci `af0b362`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51914366674`（v168-ci `c5217ed`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -365,7 +365,7 @@ Power off in 3s... 2
 这张照片还说明了两件事：控制台字体没有汉字，屏幕上的中文是乱码，所以打上屏幕的信息一律用英文；
 这台机器两次启动的 linux 分区盘号不同（`mmcblk1p24`、`mmcblk0p24`），按卷标查找是必要的。
 
-### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（GPU 版实测：sway 已在用 GPU，问题只在 EmulationStation 这一层）
+### 9.2 系统启动之后界面不出来：EmulationStation 拿不到 EGL 配置（原因已查明，已挂修补库，待实机）
 
 2026-12-25 修复 9.1 之后实机：内核、initramfs、systemd 都正常启动（屏幕上能看到各阶段的服务日志），之后黑屏但有背光；
 按音量键会显示音量提示 —— 说明合成器 sway 在运行。回到 Android 从 `/cache/v168/boot.log` 取到系统日志：
@@ -415,6 +415,20 @@ start_es.sh: ERROR Error creating SDL window!  Couldn't find matching EGL config
 
 如果探测显示连放宽后的条件也找不到配置，或者 GLES 上下文建不起来，再根据探测结果处理。
 
+#### 定案：这台机器的 EGL 配置不带 `EGL_OPENGL_ES3_BIT_KHR` 标记（2026-12-26）
+
+探测程序在真机上跑通后的结果：sway 的 Wayland 显示上共有 **72 个 EGL 配置**，但 `eglGetConfigAttrib` 查到的
+`renderable` 字段全是 `0xc`（`ES2 | OPENGL`）或 `0xd`（`ES1 | ES2 | OPENGL`），**没有任何一个带 `0x40`（`EGL_OPENGL_ES3_BIT_KHR`）**。
+而 EmulationStation（GLES3 版）通过 SDL 请求的配置带 `EGL_RENDERABLE_TYPE = 0x40` 和 `EGL_STENCIL_SIZE = 8`，所以永远返回 0 个配置。
+探测同时确认：只把请求里的渲染类型放宽为 `EGL_OPENGL_ES2_BIT`（0x4）就能找到 **8 个**配置（其中包含 RGB888 + 模板缓冲 8 位），
+而上下文版本是在建上下文（`eglCreateContext` 的 client version）时决定的 —— sway 就是在这台机器上用 `Mali-T720 MC2 (Panfrost)` 渲染器正常工作的。
+
+中间两次小插曲（都已修）：① `v168-egl-fix.sh` 的 grep 与探测程序输出的行格式不一致，导致明明探测成功却判成了“无法下结论”，修补库没启用；
+② 探测程序里 `EGL_CONTEXT_MAJOR_VERSION_KHR` 常量值写错（写成了 `0x30D8`，正确是 `0x3098`），建上下文测试才全报 `EGL_BAD_ATTRIBUTE`。
+现在修补库不再等探测脚本判断，而是由设备 quirk `001-device_config` 在每次开机第一次启动主界面之前就写进 `essway.service` 的
+`/run` 附加设置（`SDL_VIDEO_EGL_DRIVER=/usr/lib/libv168-eglshim.so.1`），主界面从一开始就用 GPU 建 GLES 上下文。
+探测服务仍会在开机后运行一次，把结果写进 cache 日志供核对。
+
 #### 第一次带探测的实机结果（run `51799125908`）与修正（run `51909021629`）
 
 第一次带探测的版本上机后，探测没有运行：`v168-egl-fix` 在 `/run/user/0`、`/run/user/1000` 找 `wayland-1` socket，而 ROCKNIX 的
@@ -427,6 +441,13 @@ start_es.sh: ERROR Error creating SDL window!  Couldn't find matching EGL config
 ROCKNIX 的 `usbgadget network` 在 `cdc` gadget 里建的是 `ncm.usb0`（CDC-NCM），并写微软兼容 ID `WINNCM`；`idVendor:idProduct` 是
 `1d6b:0104`，产品名取自 `QUIRK_DEVICE` 或设备树 `model`（本机是 `V168 (minimal)`）。Windows 在“其他设备”里看到的 `V168 (minimal)` 就是这个
 NCM 接口；NCM 接口不能绑 RNDIS 驱动，所以在 Windows 里手动指定 RNDIS 驱动无效（Windows 10 对 NCM 支持也差）。
+
+第一次改 RNDIS 的版本上机后，电脑上只出现了一个串口、没有网络设备：启动早期在 initramfs 里建的串口 gadget（`v168ser`）没有被拆掉，
+还占着 UDC（它带的 shell 也还开着 `/dev/ttyGS0`）。原来拆它的代码放在 `switch_root` 前面一行，但官方 init 在那之前就执行了
+`mount --move` 把 `/dev`、`/sys` 搬走，所以那段代码里的 `/sys/kernel/config/...` 和 `/dev/kmsg` 都不存在了，什么也没执行；而且
+`rm -rf` 也删不掉 configfs 的目录结构。现在拆串口的代码挪到了 `mount --move /dev` 之前，按“先解绑 UDC、删 `configs` 里的符号链接、
+再按顺序 `rmdir` 子目录”的方式清理；系统里的 `v168-usb-network` 也会先结束所有打开 `/dev/ttyGS*` 的进程、清掉非 `cdc` 的 gadget 目录，
+再启动 `usbgadget network` 并转成 RNDIS。cache 日志会打出每个 gadget 绑定的 UDC、功能和 `idProduct`。
 
 现在 `v168-usb-network`（`/usr/config/autostart/` 下的自定义启动脚本）在 `usbgadget` 设好 network 模式之后，把 `cdc` gadget 里的
 `ncm.usb0` 原地换成 `rndis.usb0`（`compatible_id=RNDIS`、`sub_compatible_id=5162001`），`idProduct` 改成新的 `0x0105`
