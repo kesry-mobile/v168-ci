@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**游戏主界面已在真机上用 GPU 显示出来**（GLES 3.1，`Mali-T720 MC2 (Panfrost)`，见第 9.2 节）；横屏和 USB 网络已写好修复，镜像来自 run `RUNID_PLACEHOLDER`（artifact `v168-rocknix`），**待上真机验证横屏与 USB**
+- 状态：**游戏主界面已在真机上用 GPU 显示出来**（GLES 3.1，`Mali-T720 MC2 (Panfrost)`，见第 9.2 节）；横屏和 USB 网络已写好修复，镜像来自 run `51928507544`（artifact `v168-rocknix`），**待上真机验证横屏与 USB**
 
 ## 1. 结论
 
@@ -299,13 +299,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `e3bf5de5…b88279` |
-| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `532bc302…28b22a` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `c2b9c5fd…339a1` |
+| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `75b67519…e4946` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51922003546`（v168-ci `7f3052f`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51928507544`（v168-ci `2701721`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -461,7 +461,7 @@ Unable to create OPENGL ES 3.0 context: Could not create EGL context (call to eg
 `EXACT: 8`、`GLES context 3.1 created; GL_RENDERER: Mali-T720 MC2 (Panfrost); GL_VERSION: OpenGL ES 3.1 Mesa 26.2.4`。
 也就是说 GPU 渲染这条路完全打通了。
 
-#### 界面出来之后的两个尾巴：横屏与 USB 角色（v168-ci `2701721`，run `RUNID_PLACEHOLDER`）
+#### 界面出来之后的两个尾巴：横屏与 USB 角色（v168-ci `2701721`，run `51928507544`）
 
 * **横屏**：`111-sway-init` 里写死了 `rot=$(cat /sys/class/graphics/fbcon/rotate)`，而本机内核没有 `/sys/class/graphics/fbcon/rotate`
   这个文件，`rot` 为空、落到 `angle="0"`，往 `/storage/.config/sway/config` 追加了 `output DSI-1 transform 0`。修复放在
