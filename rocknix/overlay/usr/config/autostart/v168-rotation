@@ -1,0 +1,28 @@
+#!/bin/sh
+# 在 common 的 111-sway-init 之后、sway 和 essway 启动之前运行（/usr/config/autostart 的脚本由 autostart 在这里执行）。
+# 111-sway-init 靠 cat /sys/class/graphics/fbcon/rotate 决定角度，而 V168 内核没有 fbcon/rotate 这个文件，
+# 它会读到空值并往 sway 配置里写 transform 0。这里把已有的 transform 行清掉，按设置项 v168.rotate
+# （0=竖屏、1=90°、2=180°、3=270°，默认 1）写入横向角度，并把触摸输入映射到屏幕。
+. /etc/profile.d/001-functions 2>/dev/null || true
+
+ROT=$(get_setting v168.rotate 2>/dev/null)
+case "$ROT" in
+	0) ANGLE=0 ;;
+	2) ANGLE=180 ;;
+	3) ANGLE=270 ;;
+	*) ANGLE=90 ;;
+esac
+
+CFG=/storage/.config/sway/config
+mkdir -p /storage/.config/sway
+[ -f "$CFG" ] || touch "$CFG"
+sed -i '/^output DSI-1 transform /d' "$CFG" 2>/dev/null || true
+echo "output DSI-1 transform $ANGLE" >> "$CFG"
+echo "input type:touch map_to_output DSI-1" >> "$CFG"
+
+mkdir -p /run/systemd/system/sway.service.d
+printf '[Service]\nEnvironment=WLR_CON=DSI-1 WLR_CON_TRANSFORM=%s\n' "$ANGLE" > /run/systemd/system/sway.service.d/v168-rotate.conf
+systemctl daemon-reload 2>/dev/null || true
+
+echo "v168: sway output DSI-1 transform = $ANGLE (setting v168.rotate=${ROT:-1})" >/dev/kmsg
+exit 0

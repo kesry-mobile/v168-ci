@@ -59,6 +59,7 @@ while true; do
     journalctl -b --no-pager _COMM=emulationstation 2>&1 | grep -i -E 'egl|mesa|dri|driver|gbm|panfrost|kmsro|swrast|error|fail' | tail -n 40 | cut -c1-200
     echo "--- USB ---"
     echo "udc: $(ls /sys/class/udc 2>&1 | tr '\n' ' ') state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ')"
+    echo "usb_role: $(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' ')"
     echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ') mode: $(/usr/bin/usbgadget 2>&1)"
     for gd in /sys/kernel/config/usb_gadget/*; do
       [ -d "$gd" ] && echo "gadget $(basename "$gd"): UDC='$(cat "$gd/UDC" 2>/dev/null)' funcs='$(ls "$gd/functions" 2>/dev/null | tr '\n' ' ')' idProduct=$(cat "$gd/idProduct" 2>/dev/null)"

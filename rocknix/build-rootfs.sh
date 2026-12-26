@@ -471,7 +471,9 @@ has_all_v168_units() {
   grep -q 'multi-user.target.wants/v168-cache-log.service' "$1" && \
   grep -q 'multi-user.target.wants/v168-egl-fix.service' "$1" && \
   grep -q 'usr/lib/libv168-eglshim.so.1$' "$1" && grep -q 'usr/sbin/v168-eglprobe$' "$1" && \
-  grep -q 'usr/sbin/v168-egl-fix.sh$' "$1"
+  grep -q 'usr/sbin/v168-egl-fix.sh$' "$1" && \
+  grep -q 'usr/config/autostart/v168-rotation$' "$1" && \
+  grep -q 'usr/config/autostart/v168-usb-network$' "$1"
 }
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
