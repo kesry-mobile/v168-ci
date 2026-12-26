@@ -1,3 +1,35 @@
+# V168 自定义 Switch 主题（基于 New Switch 2）
+
+本仓库专门用于修改我们 V168（ROCKNIX）上的 Switch 风格主界面主题，基于
+[amaro-netto/Batocera_Switch_Thema_2](https://github.com/amaro-netto/Batocera_Switch_Thema_2)（CC0 协议）修改，原版权声明保留。
+
+## 目录里是什么
+
+- `theme.xml`：主题入口，声明了 `defaultView` 和各个 `<include>`。
+- `_inc/components/system.xml`：**最外层机种卡片那一排**的布局（卡片位置、边框、图标、顶部栏等）。
+- `_inc/views/`：`gamecarousel`（横排卡片）、`grid`（网格列表）和 `basic`/`detailed` 视图的布局。
+- `_inc/components/common.xml`、`gameinfo.xml`：公共组件、卡片下方信息和统计小图标。
+- `_inc/config/options.xml`、`colors.xml`、`layout.xml`：主题选项、颜色、尺寸。
+- `_inc/lang/strings.xml`：主题里显示的文字（默认 `<variables>` 块就是中文界面看到的文字）。
+
+## 不用刷机，直接同步到手机看效果
+
+手机连上家里 2.4G Wi-Fi 后（例如 IP 为 `192.168.1.16`），在本仓库目录执行：
+
+```bash
+# 把 /storage 下的主题软链接替换成可写目录（只删软链接本身，不碰系统目录）
+ssh root@192.168.1.16 'rm -f /storage/.config/emulationstation/themes/New-Switch2 && mkdir -p /storage/.config/emulationstation/themes/New-Switch2'
+# 上传主题运行文件
+tar cf - --exclude='.git' --exclude='tools' --exclude='docs' . | ssh root@192.168.1.16 'tar xf - -C /storage/.config/emulationstation/themes/New-Switch2'
+# 重启主界面（屏幕会闪一下，几秒后回来）
+ssh root@192.168.1.16 'systemctl restart essway.service'
+```
+
+确认满意后再把改动同步进 `v168-ci` 的主题打包里，做成开机内置版本。
+
+---
+以下为上游原始说明：
+
 # New Switch 2 — Tema para Batocera no estilo da Home do Nintendo Switch 2
 
 ![Batocera](https://img.shields.io/badge/Batocera-42%2B-E30613?style=for-the-badge&logoColor=white)

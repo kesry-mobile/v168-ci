@@ -253,8 +253,16 @@ if [ -n "$THEMES_SRC" ]; then
   log "装社区主题：$(ls "$THEMES_SRC" | tr '\n' ' ')"
   $SUDO cp -r "$THEMES_SRC"/* "$THEMES_DIR/"
 fi
-# 默认主题 New-Switch2 在 overlay 的 usr/share/themes 里
-[ -f "$THEMES_DIR/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在 overlay 主题目录里"
+# 默认主题 New-Switch2 使用仓库 themes/New-Switch2 下的定制版本（方便直接 git 修改），覆盖 overlay 里的底本
+THEME_REPO_SRC="${SCRIPT_DIR}/../themes/New-Switch2"
+if [ -f "$THEME_REPO_SRC/theme.xml" ]; then
+  log "使用仓库 themes/New-Switch2 的定制主题"
+  $SUDO rm -rf "$THEMES_DIR/New-Switch2"
+  $SUDO mkdir -p "$THEMES_DIR/New-Switch2"
+  (cd "$THEME_REPO_SRC" && tar cf - --exclude='tools' --exclude='docs' .) | $SUDO tar xf - -C "$THEMES_DIR/New-Switch2"
+  # 打包进只读 squashfs 时去掉软链接目标查找歧义（本主题未用外部软链接字体）
+fi
+[ -f "$THEMES_DIR/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在主题目录里"
 [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"

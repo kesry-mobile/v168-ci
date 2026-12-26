@@ -12,71 +12,71 @@
 <theme>
     <formatVersion>7</formatVersion>
     <variables>
-        <s2.aspect>Screen type</s2.aspect>
-        <s2.detected>detected</s2.detected>
-        <s2.scheme>Color scheme</s2.scheme>
-        <s2.dark>Dark</s2.dark>
-        <s2.light>Light</s2.light>
-        <s2.accent>Highlight color</s2.accent>
-        <s2.turquoise>Turquoise</s2.turquoise>
-        <s2.neonblue>Neon blue</s2.neonblue>
-        <s2.neonred>Neon red</s2.neonred>
-        <s2.yellow>Yellow</s2.yellow>
-        <s2.green>Green</s2.green>
-        <s2.pink>Pink</s2.pink>
-        <s2.purple>Purple</s2.purple>
-        <s2.avatar>Profile picture</s2.avatar>
-        <s2.username>Profile name</s2.username>
-        <s2.custom>Custom</s2.custom>
-        <s2.default>Default</s2.default>
-        <s2.none>None</s2.none>
-        <s2.yes>Yes</s2.yes>
-        <s2.no>No</s2.no>
-        <s2.sysdesc>Show system description</s2.sysdesc>
-        <s2.shortcuts>Show system statistics (round buttons)</s2.shortcuts>
-        <s2.animbg>Animated background</s2.animbg>
-        <s2.anim>Animated transitions</s2.anim>
-        <s2.navsound>Navigation sounds</s2.navsound>
-        <s2.click>Soft click</s2.click>
-        <s2.bubble>Bubble</s2.bubble>
-        <s2.splash>Loading screen</s2.splash>
-        <s2.splashlogo>Centered logo</s2.splashlogo>
-        <s2.splashprofile>Profile</s2.splashprofile>
-        <s2.hotkeys>Show hotkey guide when a game starts</s2.hotkeys>
-        <s2.tileimage>Tile image</s2.tileimage>
-        <s2.box>box</s2.box>
-        <s2.screenshot>screenshot</s2.screenshot>
-        <s2.gameinfo>Show game information</s2.gameinfo>
-        <s2.gamedesc>Show game description</s2.gamedesc>
-        <s2.gamevideo>Game videos</s2.gamevideo>
-        <s2.videowindow>In a window</s2.videowindow>
-        <s2.videobg>As background</s2.videobg>
-        <s2.videooff>Off</s2.videooff>
-        <s2.videoaudio>Game video sound</s2.videoaudio>
-        <s2.videodelay>Video delay</s2.videodelay>
-        <s2.listbg>Game list background</s2.listbg>
-        <s2.plain>Plain</s2.plain>
-        <s2.gridtitles>Show titles in the library</s2.gridtitles>
-        <s2.viewhome>Home (Switch 2)</s2.viewhome>
-        <s2.viewlibrary>Library</s2.viewlibrary>
-        <s2.viewhero>Spotlight</s2.viewhero>
-        <s2.viewfull>Full grid</s2.viewfull>
-        <s2.viewclassic>Classic</s2.viewclassic>
-        <s2.viewdetails>Details</s2.viewdetails>
-        <s2.games>games</s2.games>
-        <s2.loading>Loading</s2.loading>
-        <s2.starting>Starting</s2.starting>
-        <s2.unknown>Unknown</s2.unknown>
-        <s2.player>Player</s2.player>
-        <s2.hk.title>Hotkeys (HOTKEY +)</s2.hk.title>
-        <s2.hk.start>START  exit game</s2.hk.start>
-        <s2.hk.b>B  RetroArch menu</s2.hk.b>
-        <s2.hk.y>Y  save state</s2.hk.y>
-        <s2.hk.x>X  load state</s2.hk.x>
-        <s2.hk.a>A  screenshot</s2.hk.a>
-        <s2.hk.lr>L1 / R1  change slot</s2.hk.lr>
-        <s2.by>Theme by Amaro Netto · CTRL+3</s2.by>
-        <s2.defaultdesc>Choose a game and press A to play.</s2.defaultdesc>
+        <s2.aspect>画面比例</s2.aspect>
+        <s2.detected>已识别</s2.detected>
+        <s2.scheme>配色方案</s2.scheme>
+        <s2.dark>深色</s2.dark>
+        <s2.light>浅色</s2.light>
+        <s2.accent>高亮颜色</s2.accent>
+        <s2.turquoise>青绿</s2.turquoise>
+        <s2.neonblue>霓虹蓝</s2.neonblue>
+        <s2.neonred>霓虹红</s2.neonred>
+        <s2.yellow>黄色</s2.yellow>
+        <s2.green>绿色</s2.green>
+        <s2.pink>粉色</s2.pink>
+        <s2.purple>紫色</s2.purple>
+        <s2.avatar>头像</s2.avatar>
+        <s2.username>昵称显示</s2.username>
+        <s2.custom>自定义</s2.custom>
+        <s2.default>默认</s2.default>
+        <s2.none>不显示</s2.none>
+        <s2.yes>开启</s2.yes>
+        <s2.no>关闭</s2.no>
+        <s2.sysdesc>显示机种简介</s2.sysdesc>
+        <s2.shortcuts>显示底部统计小圆图标</s2.shortcuts>
+        <s2.animbg>动态背景</s2.animbg>
+        <s2.anim>切换动画</s2.anim>
+        <s2.navsound>导航音效</s2.navsound>
+        <s2.click>轻触声</s2.click>
+        <s2.bubble>气泡声</s2.bubble>
+        <s2.splash>启动画面</s2.splash>
+        <s2.splashlogo>居中标志</s2.splashlogo>
+        <s2.splashprofile>头像风格</s2.splashprofile>
+        <s2.hotkeys>启动游戏时显示快捷键提示</s2.hotkeys>
+        <s2.tileimage>卡片图案类型</s2.tileimage>
+        <s2.box>封面</s2.box>
+        <s2.screenshot>游戏截图</s2.screenshot>
+        <s2.gameinfo>显示游戏信息</s2.gameinfo>
+        <s2.gamedesc>显示游戏简介</s2.gamedesc>
+        <s2.gamevideo>游戏预览视频</s2.gamevideo>
+        <s2.videowindow>小窗口播放</s2.videowindow>
+        <s2.videobg>背景播放</s2.videobg>
+        <s2.videooff>关闭</s2.videooff>
+        <s2.videoaudio>预览视频声音</s2.videoaudio>
+        <s2.videodelay>视频延迟秒数</s2.videodelay>
+        <s2.listbg>列表背景</s2.listbg>
+        <s2.plain>纯色</s2.plain>
+        <s2.gridtitles>网格中显示游戏名</s2.gridtitles>
+        <s2.viewhome>Switch 首页</s2.viewhome>
+        <s2.viewlibrary>网格列表</s2.viewlibrary>
+        <s2.viewhero>聚焦大图</s2.viewhero>
+        <s2.viewfull>全屏网格</s2.viewfull>
+        <s2.viewclassic>经典视图</s2.viewclassic>
+        <s2.viewdetails>详情列表</s2.viewdetails>
+        <s2.games>个游戏</s2.games>
+        <s2.loading>加载中</s2.loading>
+        <s2.starting>正在启动</s2.starting>
+        <s2.unknown>未知</s2.unknown>
+        <s2.player>玩家</s2.player>
+        <s2.hk.title>快捷键（按住组合键）</s2.hk.title>
+        <s2.hk.start>START 退出游戏</s2.hk.start>
+        <s2.hk.b>B 打开模拟器菜单</s2.hk.b>
+        <s2.hk.y>Y 保存进度</s2.hk.y>
+        <s2.hk.x>X 读取进度</s2.hk.x>
+        <s2.hk.a>A 截图</s2.hk.a>
+        <s2.hk.lr>L1 / R1 切换存档槽位</s2.hk.lr>
+        <s2.by>原作者：Amaro Netto · V168 修改版</s2.by>
+        <s2.defaultdesc>选择一个游戏，按 A 开始游玩。</s2.defaultdesc>
     </variables>
     <variables lang="pt">
         <s2.aspect>Tipo de tela</s2.aspect>

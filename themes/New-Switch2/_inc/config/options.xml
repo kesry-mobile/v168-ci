@@ -74,8 +74,8 @@
     </subset>
 
     <subset name="shortcuts" displayName="${s2.shortcuts}">
-        <include name="yes" displayName="${s2.yes}" />
         <include name="no" displayName="${s2.no}" />
+        <include name="yes" displayName="${s2.yes}" />
     </subset>
 
     <subset name="animated-bg" displayName="${s2.animbg}">
