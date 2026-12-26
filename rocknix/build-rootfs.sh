@@ -334,7 +334,7 @@ done
 $SUDO chown 0:0 "$SYS/usr/lib/libretro"/*.so
 
 # 把新模拟器和 RetroArch 核心挂进 es_systems.cfg（runemu.sh 对非 retroarch 的 CORE 调 /usr/bin/start_${CORE%-*}.sh）
-python3 - "$SYS/usr/config/emulationstation/es_systems.cfg" <<'PYEMUS'
+$SUDO python3 - "$SYS/usr/config/emulationstation/es_systems.cfg" <<'PYEMUS'
 import sys, xml.etree.ElementTree as ET
 
 path = sys.argv[1]
