@@ -1,5 +1,4 @@
 #!/bin/sh
-# USB 复合设备由独立的 systemd 服务 v168-usb-setup.service 处理。
-# 这里用 --no-block 只发出启动请求并立刻退出，绝不在 rocknix-autostart 里做任何 USB 目录或 D-Bus 等待。
-timeout 5 systemctl start --no-block v168-usb-setup.service 2>/dev/null || true
+# USB 网络交给独立的 v168-rndis.service（rocknix-autostart 完全不碰 USB）。
+# 此文件保留在 /usr/config/autostart 里是为了由 rsync 覆盖掉旧版本留在 /storage/.config/autostart 的同名脚本。
 exit 0

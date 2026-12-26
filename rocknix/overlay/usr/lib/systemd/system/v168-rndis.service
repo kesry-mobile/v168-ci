@@ -1,0 +1,14 @@
+[Unit]
+Description=V168: 纯 RNDIS USB 网卡（无串口，干净设备 ID）
+After=rocknix-autostart.service NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-rndis.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=40
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target
