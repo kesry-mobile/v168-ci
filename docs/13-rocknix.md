@@ -141,10 +141,18 @@ ROCKNIX 自带 PortMaster，官方 H700 镜像里核对过的文件：
   （直接执行 x86 / x86_64 程序时自动走转译；要内核的 `BINFMT_MISC`，已内置）。
 - 配套工具：`gptokeyb`（手柄映射成键盘鼠标）、`xterm`、`python3`、`7z`，以及给端口用的兼容库 `/usr/lib/compat/`。
 
+V168 版的调整（`overlay/usr/bin/start_portmaster.sh` 覆盖官方脚本）：
+
+- PortMaster 本体仍用官方镜像里的 `PortMaster.zip`（24 MB，离线就在 rootfs 里），第一次启动时本地解压到
+  `/storage/roms/ports/PortMaster/`（不下载本体），**解压后立即 `chmod -R a+rwX`**（原版在 `PortMaster.sh` 里才补权限，
+  导致它前面的 `pmsplash` 调用 `love.aarch64` 时报 `Permission denied`）。
+- 启动时通过 `PORTMASTER_CMDS` 给 `pugwash` 传 **`--no-check`**：跳过 `pugwash` 对 GitHub `version.json` 的版本检查，以及
+  harbourmaster 对 `PortMaster-Info` 的 `ports_info.json` 和封面图片的启动拉取（实机 `log.txt` 里这部分全部 `Read timed out` /
+  `Connection reset`，界面一直卡在“下载中”）。`--no-check` 只关自动检查，不像 `--offline` 那样禁止用户手动安装游戏。
+
 使用上要知道的：
 
-- 端口游戏本身不在镜像里，每个游戏（几十到几百 MB）在 PortMaster 界面里从 GitHub 下载，所以要先连上网络；
-  国内直连 GitHub 不稳定，可能需要给设备配代理。
+- 端口游戏本身不在镜像里，可以由用户把自己本地已有的端口包放进 `/storage/roms/ports/` 或 PortMaster 的 `autoinstall` 目录，也可以在联网时从界面下载。
 - 端口分架构：优先选带 `aarch64` 的；只有 `x86_64` 版本的走 box64，速度会打折扣。4×A53 + Mali-T720 跑得动
   2D 和轻量 3D 的端口，大型 3D 游戏不现实。
 - 内核这边需要的都已就位：squashfs 和 loop（运行时是 `.squashfs` 镜像）、`FUSE_FS`、`BINFMT_MISC`、`INPUT_UINPUT`
