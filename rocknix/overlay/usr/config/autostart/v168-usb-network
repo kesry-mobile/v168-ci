@@ -1,14 +1,13 @@
 #!/bin/sh
-# V168 复合 USB 设备：先网络、后串口（用户的经验：需要先伪装成网络，后伪装串口）。
-# 之前只有 RNDIS（或串口排在前面）时，Windows 把设备当成串口处理、网络认不出来。
-# 这里在同一个 gadget 的 configs/c.1 里：
-#   1) 先链接 RNDIS（接口 0/1，idProduct 0x0107 全新避开旧缓存，带完整微软 OS 描述符）；
-#   2) 再链接 CDC ACM 串口（接口排在网络后面，Windows 用原生 usbser 驱动，连上即 root shell）。
-# 前提：musb 控制器角色是 device（/sys/class/usb_role/*/role）。起后台看护防止角色被切走或 UDC 掉绑。
-# 手机网络地址 169.254.170.2，电脑 DHCP 分到 169.254.170.1。
+# V168 复合 USB 设备：先网络、后串口（RNDIS 在前、ACM 串口在后）。
+# 重要约束（2026-12-26 实机内核栈证实）：
+#   只要还有进程打开 /dev/ttyGS0，rmdir functions/acm* 就会卡在内核 gserial_free_port 的 wait_event 里（D 状态），
+#   并握着 configfs 锁把后续 ls 和整个 rocknix-autostart 拖死。
+#   因此本脚本绝不 rmdir 任何 configfs 目录：只解绑 UDC、只删符号链接（走 usb_put_function，不释放底层串口实例）。
+# 复合顺序：在同一个 configs/c.1 里先链接 rndis.usb0、后链接 acm.gs0（符号链接创建顺序决定接口顺序）。
 
 SYSG=/sys/kernel/config/usb_gadget
-G=$SYSG/cdc
+G=$SYSG/v168usb
 
 [ -d "$SYSG" ] || exit 0
 
@@ -20,28 +19,34 @@ set_role_device() {
 	return 0
 }
 
-# 1) 解绑所有 UDC
+# 1) 停掉串口终端服务（停止整个 cgroup，避免它的循环再开 ttyGS0）
+systemctl stop v168-serial-getty.service 2>/dev/null || true
+
+# 2) 解绑所有 gadget 的 UDC
 for g in "$SYSG"/*; do
 	[ -d "$g" ] || continue
 	echo "" > "$g/UDC" 2>/dev/null
 done
 
-# 2) 停掉握着 /dev/ttyGS* 的残留进程和旧 DHCP
-for p in /proc/[0-9]*; do
-	pid=${p#/proc/}
-	[ "$pid" = "$$" ] && continue
-	for fd in "$p"/fd/*; do
-		case "$(readlink "$fd" 2>/dev/null)" in
-			/dev/ttyGS*)
-				kill -9 "$pid" 2>/dev/null
-				break
-				;;
-		esac
+# 3) 结束还握着 /dev/ttyGS* 的进程，跑两轮确保没人再打开
+for round in 1 2 3; do
+	for p in /proc/[0-9]*; do
+		pid=${p#/proc/}
+		[ "$pid" = "$$" ] && continue
+		for fd in "$p"/fd/*; do
+			case "$(readlink "$fd" 2>/dev/null)" in
+				/dev/ttyGS*)
+					kill -9 "$pid" 2>/dev/null
+					break
+					;;
+			esac
+		done
 	done
+	sleep 1
 done
 killall udhcpd 2>/dev/null
 
-# 3) 角色经 none 切到 device
+# 4) 角色经 none 切到 device
 for rp in /sys/class/usb_role/*/role; do
 	[ -f "$rp" ] || continue
 	echo none > "$rp" 2>/dev/null
@@ -50,7 +55,7 @@ sleep 1
 set_role_device
 sleep 1
 
-# 4) 清掉所有旧 gadget 目录
+# 5) 把所有旧 gadget 的配置符号链接和 os_desc 符号链接删掉（不 rmdir 任何目录！）
 for g in "$SYSG"/*; do
 	[ -d "$g" ] || continue
 	for l in "$g"/os_desc/*; do
@@ -62,13 +67,9 @@ for g in "$SYSG"/*; do
 			[ -L "$l" ] && rm -f "$l"
 		done
 	done
-	for d in "$g"/configs/*/strings/* "$g"/functions/* "$g"/configs/* "$g"/strings/*; do
-		[ -d "$d" ] && rmdir "$d" 2>/dev/null
-	done
-	rmdir "$g" 2>/dev/null
 done
 
-# 5) 建复合 gadget：先 RNDIS 网络，后 ACM 串口
+# 6) 在专用目录里建复合 gadget（只做 mkdir 和符号链接，从不对它 rmdir）
 mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/rndis.usb0" "$G/functions/acm.gs0" 2>/dev/null
 echo "0x0200" > "$G/bcdUSB"
 echo "0x1d6b" > "$G/idVendor"
@@ -88,16 +89,17 @@ echo "5162001" > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible
 echo "02:1d:6b:00:00:02" > "$G/functions/rndis.usb0/dev_addr"
 echo "02:1d:6b:00:00:01" > "$G/functions/rndis.usb0/host_addr"
 
-echo "0xcd" > "$G/os_desc/b_vendor_code"
-echo "MSFT100" > "$G/os_desc/qw_sign"
-ln -s "$G/configs/c.1" "$G/os_desc/c.1"
-echo "1" > "$G/os_desc/use"
-
-# 顺序关键：先网络，后串口（符号链接创建的先后顺序决定配置描述符里接口的顺序）
+# 先确保两个功能还没链接，再严格按先网络后串口的顺序链接
+rm -f "$G/configs/c.1/rndis.usb0" "$G/configs/c.1/acm.gs0" 2>/dev/null
 ln -s "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0"
 ln -s "$G/functions/acm.gs0" "$G/configs/c.1/acm.gs0"
 
-# 6) 绑 UDC 前确认角色是 device
+echo "0xcd" > "$G/os_desc/b_vendor_code"
+echo "MSFT100" > "$G/os_desc/qw_sign"
+[ -L "$G/os_desc/c.1" ] || ln -s "$G/configs/c.1" "$G/os_desc/c.1"
+echo "1" > "$G/os_desc/use"
+
+# 7) 绑 UDC 前确认角色是 device
 set_role_device
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
 i=0
@@ -116,9 +118,7 @@ if [ "$BOUND" != 1 ]; then
 	exit 0
 fi
 
-systemctl start v168-serial-getty.service 2>/dev/null || true
-
-# 7) 配网卡 IP 和 DHCP
+# 8) 配网卡 IP 和 DHCP
 NEWIF=""
 i=0
 while [ "$i" -lt 10 ]; do
@@ -149,9 +149,11 @@ EOF2
 	/usr/sbin/udhcpd -S /run/v168-udhcpd.conf 2>/dev/null
 fi
 
-echo "v168: USB composite up (order: rndis then acm, role=$(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' '), iface=${NEWIF:-?}, UDC=$(cat "$G/UDC"), state=$(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+systemctl start v168-serial-getty.service 2>/dev/null || true
 
-# 8) 后台看护：角色被切走就切回 device，UDC 被解绑就重绑
+echo "v168: USB composite up (no rmdir used; order rndis->acm, role=$(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' '), iface=${NEWIF:-?}, UDC=$(cat "$G/UDC"), state=$(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' '))" >/dev/kmsg
+
+# 9) 后台看护：角色被切走就切回 device，UDC 被解绑就重绑（绝不改目录结构）
 (
 	while true; do
 		sleep 5

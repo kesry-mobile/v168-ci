@@ -1,12 +1,14 @@
 [Unit]
 Description=V168: 在 USB ACM 串口（ttyGS0）上提供 root 终端
-After=sysinit.target
+After=rocknix-autostart.service
 
 [Service]
 Type=simple
 ExecStart=/usr/sbin/v168-serial-console.sh
 Restart=always
 RestartSec=3
+TimeoutStopSec=5
+KillMode=control-group
 
 [Install]
 WantedBy=multi-user.target

@@ -42,23 +42,19 @@ MARK_AFTER_STEP = '''  ${BOOT_STEP}
 MARK_BEFORE_SWITCH = '''exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
 '''
 
-# 必须插在 mount --move /dev（/sys 也在附近一起搬走）之前：搬完之后 /dev/kmsg 和 /sys/kernel/config 都不在了
-MARK_BEFORE_MOVE = '''# ===== V168：在搬走 /dev、/sys 之前拆掉早期 USB 串口 gadget =====
+# 必须插在 mount --move /dev（/sys 也在附近一起搬走）之前：搬完之后 /dev/kmsg 和 /sys/kernel/config 都不在了。
+# 注意：绝不要 rmdir 串口函数目录 —— 只要还有进程开着 ttyGS0，内核 gserial_free_port 就会睡在 D 状态，
+# 握着 configfs 锁让整个开机卡死（2026-12-26 实机栈证实）。只解绑 UDC 和删配置符号链接，UDC 立即释放。
+MARK_BEFORE_MOVE = '''# ===== V168：在搬走 /dev、/sys 之前释放早期 USB 串口占用的 UDC =====
 echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
-if [ -d /sys/kernel/config/usb_gadget/v168ser ]; then
-  echo "" >/sys/kernel/config/usb_gadget/v168ser/UDC 2>/dev/null
-  for cfg in /sys/kernel/config/usb_gadget/v168ser/configs/*; do
-    [ -d "$cfg" ] || continue
-    for l in "$cfg"/*; do
-      [ -L "$l" ] && rm -f "$l"
-    done
+for gg in /sys/kernel/config/usb_gadget/*; do
+  [ -d "$gg" ] || continue
+  echo "" >"$gg/UDC" 2>/dev/null
+  for l in "$gg"/os_desc/* "$gg"/configs/*/*; do
+    [ -L "$l" ] && rm -f "$l"
   done
-  for d in /sys/kernel/config/usb_gadget/v168ser/configs/*/strings/* /sys/kernel/config/usb_gadget/v168ser/functions/* /sys/kernel/config/usb_gadget/v168ser/configs/* /sys/kernel/config/usb_gadget/v168ser/strings/*; do
-    [ -d "$d" ] && rmdir "$d" 2>/dev/null
-  done
-  rmdir /sys/kernel/config/usb_gadget/v168ser 2>/dev/null
-  echo "v168-initramfs: USB serial gadget removed, UDC free for the system" >/dev/kmsg
-fi
+done
+echo "v168-initramfs: USB serial UDC released and links detached (no rmdir)" >/dev/kmsg
 /usr/bin/busybox mount --move /dev /sysroot/dev
 '''
 
@@ -304,10 +300,11 @@ def main():
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} done") == 1 and "v168-initramfs: all steps done" in init
     assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
-    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init and "USB serial gadget removed" in init
+    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init and "no rmdir" in init
     i_move = init.index("mount --move /dev /sysroot/dev")
-    i_rm = init.index("USB serial gadget removed")
+    i_rm = init.index("USB serial UDC released")
     assert i_rm < i_move, "USB serial teardown must run before /dev and /sys are moved"
+    assert "rmdir" not in init[i_rm - 1200:i_move + 50].replace("no rmdir", ""), "initramfs USB cleanup must not call rmdir"
     assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
