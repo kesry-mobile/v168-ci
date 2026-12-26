@@ -16,6 +16,10 @@
 <theme>
     <formatVersion>7</formatVersion>
     <view name="system">
+        <!-- V168：开启原生 Switch 首页（平铺合集游戏 + 底部可选控制条）标记，默认隐藏由 C++ 自绘 -->
+        <image name="swbar1" extra="true" visible="false">
+            <path>${themePath}/_inc/ui/pixel.png</path>
+        </image>
         <!-- Música de fundo: coloque arquivos .ogg ou .mp3 em _inc/music/ -->
         <sound name="directory">
             <path>${themePath}/_inc/music/</path>

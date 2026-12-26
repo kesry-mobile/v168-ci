@@ -68,7 +68,7 @@
             <origin>0.5 0.5</origin>
             <pos>${avatarCenterX} 0.08</pos>
             <size>${avatarW} ${avatarH}</size>
-            <path>${themePath}/_inc/images/user-icon.png</path>
+            <path>${themePath}/_inc/images/ns-user.png</path>
             <path ifSubset="avatar:custom">${themePath}/custom-avatar.png</path>
             <path ifSubset="avatar:controle|estrela|raio|coracao|cogumelo|fantasma">${themePath}/_inc/avatars/${subset.avatar}.svg</path>
             <roundCorners>0.5</roundCorners>
