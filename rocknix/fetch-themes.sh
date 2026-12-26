@@ -24,7 +24,7 @@ while IFS=$'\t' read -r name repo commit sha; do
   zip="$CACHE/$name.zip"
   if [ ! -s "$zip" ]; then
     echo "[themes] 下载 $name（$repo@$commit）"
-    curl -fL --retry 8 --retry-delay 5 --retry-all-errors -o "$zip" "https://github.com/${repo}/archive/${commit}.zip"
+    curl -fL --retry 8 --retry-delay 5 --retry-all-errors --connect-timeout 20 --speed-limit 10240 --speed-time 60 --max-time 1200 -o "$zip" "https://github.com/${repo}/archive/${commit}.zip"
   fi
   got=$(sha256sum "$zip" | cut -d' ' -f1)
   if [ "$MODE" = "--record-sha256" ]; then
