@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "atari2600" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Atari's 1977 console that popularized interchangeable cartridges and kicked off the home gaming boom.</text>
+            <text lang="pt">Console da Atari de 1977 que popularizou os cartuchos e deu início à febre dos videogames em casa.</text>
+            <text lang="es">Consola de Atari de 1977 que popularizó los cartuchos e inició el auge de los videojuegos en casa.</text>
+        </text>
+    </view>
+</theme>

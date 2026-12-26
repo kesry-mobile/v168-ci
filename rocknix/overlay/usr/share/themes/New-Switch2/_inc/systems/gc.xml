@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "gc" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's compact disc-based console from 2001, remembered for its handle, its mini discs and a strong lineup of multiplayer games.</text>
+            <text lang="pt">Console compacto da Nintendo de 2001, lembrado pela alça, pelos mini discos e por uma ótima seleção de jogos multiplayer.</text>
+            <text lang="es">Consola compacta de Nintendo de 2001, recordada por su asa, sus minidiscos y sus juegos multijugador.</text>
+        </text>
+    </view>
+</theme>

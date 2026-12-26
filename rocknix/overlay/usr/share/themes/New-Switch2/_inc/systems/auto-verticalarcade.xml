@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição da coleção "auto-verticalarcade" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Arcade games with a vertical screen, like classic shooters.</text>
+            <text lang="pt">Fliperamas de tela vertical, como os clássicos de navinha.</text>
+            <text lang="es">Arcades de pantalla vertical, como los clásicos de naves.</text>
+        </text>
+        <text name="s2-sysinfo" extra="true">
+            <text>Collection</text>
+            <text lang="pt">Coleção</text>
+            <text lang="es">Colección</text>
+        </text>
+    </view>
+</theme>

@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Faixa de informações do jogo (gênero, jogadores, selos, nota, ano, descrição e vídeo)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+
+ Usado pelas views Home (gamecarousel), Destaque e Biblioteca (grid).
+ Cada view só ajusta a posição destes elementos.
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="gamecarousel, grid">
+        <!-- Cabeçalho nativo (nome/logo do sistema no topo): o tema usa o próprio -->
+        <image name="logo" visible="false" />
+        <text name="logoText" visible="false" />
+
+        <!-- Nome do jogo selecionado (acima do bloco, na cor de destaque) -->
+        <text name="s2-gametitle" extra="true">
+            <pos>${rowX} ${rowTitleY}</pos>
+            <size>0.86 0.055</size>
+            <text>{game:name}</text>
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.04</fontSize>
+            <color>${accentColor}</color>
+            <alignment>left</alignment>
+            <singleLineScroll>true</singleLineScroll>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Linha de informações: ícone + texto, com selos de metadados -->
+        <stackpanel name="s2-infobar" extra="true" ifSubset="game-info:yes">
+            <pos>${rowX} ${rowInfoY}</pos>
+            <size>0.6 0.036</size>
+            <orientation>horizontal</orientation>
+            <separator>0.008</separator>
+            <zIndex>50</zIndex>
+            <image name="s2-i-genre" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/genre.svg</path>
+                <color>${text2Color}</color>
+                <visible>!empty({game:genre})</visible>
+            </image>
+            <text name="s2-t-genre" extra="true">
+                <text>{game:genre}</text>
+                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+                <fontSize>0.026</fontSize>
+                <color>${text2Color}</color>
+                <visible>!empty({game:genre})</visible>
+            </text>
+            <image name="s2-i-players" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/players.svg</path>
+                <color>${text2Color}</color>
+                <visible>!empty({game:players})</visible>
+            </image>
+            <text name="s2-t-players" extra="true">
+                <text>{game:players}</text>
+                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+                <fontSize>0.026</fontSize>
+                <color>${text2Color}</color>
+                <visible>!empty({game:players})</visible>
+            </text>
+            <image name="s2-b-favorite" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/favorite.svg</path>
+                <color>FF3C50</color>
+                <visible>{game:favorite}</visible>
+            </image>
+            <image name="s2-b-cheevos" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/trophy.svg</path>
+                <color>FFC400</color>
+                <visible>{game:cheevos}</visible>
+            </image>
+            <image name="s2-b-manual" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/manual.svg</path>
+                <color>${textColor}</color>
+                <visible>{game:hasManual}</visible>
+            </image>
+            <image name="s2-b-save" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/savestate.svg</path>
+                <color>${textColor}</color>
+                <visible>{game:hasSaveState}</visible>
+            </image>
+            <image name="s2-b-netplay" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/netplay.svg</path>
+                <color>${accentColor}</color>
+                <visible>{system:isNetplaySupported}</visible>
+            </image>
+            <image name="s2-b-gun" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/gun.svg</path>
+                <color>${textColor}</color>
+                <visible>{game:gunGame}</visible>
+            </image>
+            <image name="s2-b-wheel" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/wheel.svg</path>
+                <color>${textColor}</color>
+                <visible>{game:wheelGame}</visible>
+            </image>
+            <image name="s2-b-kid" extra="true">
+                <maxSize>1 1</maxSize>
+                <path>${themePath}/_inc/icons/s2/kid.svg</path>
+                <color>3CDC64</color>
+                <visible>{game:kidGame}</visible>
+            </image>
+        </stackpanel>
+
+        <!-- Nota e ano (elementos nativos do Batocera) -->
+        <rating name="md_rating">
+            <origin>1 0</origin>
+            <pos>0.94 ${rowInfoY}</pos>
+            <size>0.14 0.03</size>
+            <filledPath>${themePath}/_inc/icons/s2/star.svg</filledPath>
+            <unfilledPath>${themePath}/_inc/icons/s2/star.svg</unfilledPath>
+            <color>${accentColor}</color>
+            <unfilledColor>${lineColor}</unfilledColor>
+            <horizontalAlignment>right</horizontalAlignment>
+            <visible ifSubset="game-info:no">false</visible>
+            <zIndex>50</zIndex>
+        </rating>
+        <datetime name="md_releasedate">
+            <origin>1 0</origin>
+            <pos>0.78 ${rowInfoY}</pos>
+            <size>0.1 0.036</size>
+            <format>%Y</format>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.026</fontSize>
+            <color>${text2Color}</color>
+            <alignment>right</alignment>
+            <visible ifSubset="game-info:no">false</visible>
+            <zIndex>50</zIndex>
+        </datetime>
+
+        <!-- Descrição -->
+        <text name="md_description">
+            <pos>${rowX} 0.68</pos>
+            <size>0.58 0.18</size>
+            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
+            <fontSize>0.024</fontSize>
+            <lineSpacing>1.35</lineSpacing>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+            <verticalAlignment>top</verticalAlignment>
+            <visible ifSubset="game-description:no">false</visible>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Vídeo: em janela (direita) ou no fundo -->
+        <video name="md_video">
+            <origin>1 0</origin>
+            <pos>0.94 0.68</pos>
+            <maxSize>0.3 0.185</maxSize>
+            <roundCorners>0.06</roundCorners>
+            <delay>${subset.video-delay}</delay>
+            <audio>${subset.video-audio}</audio>
+            <showSnapshotNoVideo>false</showSnapshotNoVideo>
+            <showSnapshotDelay>false</showSnapshotDelay>
+            <zIndex>50</zIndex>
+            <visible ifSubset="game-video:off">false</visible>
+        </video>
+        <video name="md_video" ifSubset="game-video:background">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.5</pos>
+            <minSize>1 1</minSize>
+            <roundCorners>0</roundCorners>
+            <opacity>0.3</opacity>
+            <zIndex>-50</zIndex>
+        </video>
+
+        <!-- Itens nativos que este layout não usa -->
+        <text name="md_lbl_rating, md_lbl_releasedate, md_lbl_developer, md_lbl_publisher, md_lbl_genre, md_lbl_players, md_lbl_lastplayed, md_lbl_playcount, md_lbl_gametime" visible="false" />
+        <text name="md_developer, md_publisher, md_genre, md_players, md_playcount, md_gametime, md_name" visible="false" />
+        <datetime name="md_lastplayed" visible="false" />
+        <image name="md_image, md_thumbnail, md_marquee" visible="false" />
+    </view>
+</theme>

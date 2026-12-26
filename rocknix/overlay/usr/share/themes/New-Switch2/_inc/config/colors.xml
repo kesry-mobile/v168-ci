@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Paleta de cores (esquema escuro/claro + cor de destaque)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <variables ifSubset="color-scheme:dark">
+        <bgColor>16171B</bgColor>
+        <bg2Color>0E0F12</bg2Color>
+        <cardColor>2A2B31</cardColor>
+        <card2Color>34353C</card2Color>
+        <textColor>F2F3F5</textColor>
+        <text2Color>A3A6AE</text2Color>
+        <lineColor>3A3C44</lineColor>
+        <shadowColor>000000</shadowColor>
+        <menuBgColor>1F2026</menuBgColor>
+        <menuSelColor>34353C</menuSelColor>
+        <overlayColor>16171BD9</overlayColor>
+    </variables>
+    <variables ifSubset="color-scheme:light">
+        <bgColor>EDEDEF</bgColor>
+        <bg2Color>DADBDF</bg2Color>
+        <cardColor>FFFFFF</cardColor>
+        <card2Color>F4F4F6</card2Color>
+        <textColor>26272B</textColor>
+        <text2Color>6B6E76</text2Color>
+        <lineColor>C9CBD1</lineColor>
+        <shadowColor>000000</shadowColor>
+        <menuBgColor>F7F7F9</menuBgColor>
+        <menuSelColor>E3E4E8</menuSelColor>
+        <overlayColor>EDEDEFD9</overlayColor>
+    </variables>
+    <variables ifSubset="accent:turquesa"><accentColor>00D6C9</accentColor></variables>
+    <variables ifSubset="accent:azul"><accentColor>00B3FF</accentColor></variables>
+    <variables ifSubset="accent:vermelho"><accentColor>FF3C50</accentColor></variables>
+    <variables ifSubset="accent:amarelo"><accentColor>FFC400</accentColor></variables>
+    <variables ifSubset="accent:verde"><accentColor>3CDC64</accentColor></variables>
+    <variables ifSubset="accent:rosa"><accentColor>FF4FA3</accentColor></variables>
+    <variables ifSubset="accent:roxo"><accentColor>9B6BFF</accentColor></variables>
+</theme>

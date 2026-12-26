@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "supergrafx" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>NEC's 1989 upgraded PC Engine with double the graphics hardware. Only a handful of games were made for it.</text>
+            <text lang="pt">Versão turbinada do PC Engine de 1989, com o dobro de hardware gráfico. Recebeu poucos jogos exclusivos.</text>
+            <text lang="es">Versión mejorada de PC Engine de 1989, con el doble de hardware gráfico. Recibió pocos juegos exclusivos.</text>
+        </text>
+    </view>
+</theme>

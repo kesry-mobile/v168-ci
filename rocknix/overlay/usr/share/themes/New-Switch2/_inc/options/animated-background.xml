@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Opção: fundo animado (luz suave na cor de destaque)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system, basic, detailed, grid, gamecarousel">
+        <image name="s2-glow" extra="static">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.5</pos>
+            <size>1.25 1.25</size>
+            <path>${themePath}/_inc/ui/bg-glow.png</path>
+            <color>${accentColor}40</color>
+            <zIndex>-90</zIndex>
+            <storyboard>
+                <animation property="x" from="0.42" to="0.58" duration="14000" mode="easeInOut" autoreverse="true" repeat="forever" />
+            </storyboard>
+        </image>
+    </view>
+</theme>

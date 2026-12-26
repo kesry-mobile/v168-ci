@@ -1,0 +1,38 @@
+New Switch 2 · Ícones dos blocos da tela inicial
+Autor: amaro-netto / Amaro Amarante da Silva Netto · CTRL+3 (Lei 9.609/1998)
+
+O tema procura o ícone em: _inc/logos/<nome>.png
+<nome> é o nome de TEMA do sistema no Batocera. Quase sempre é igual à pasta
+em /userdata/roms, mas há exceções (pasta -> nome do ícone):
+  gamecube -> gc            imageviewer -> screenshots   dos -> pc
+  jaguar -> atarijaguar     jaguarcd -> atarijaguarcd    lynx -> atarilynx
+  pcenginecd -> pce-cd      sg1000 -> sg-1000            sc3000 -> sc-3000
+  wswan -> wonderswan       wswanc -> wonderswancolor    crvision -> creativision
+  oricatmos -> oric         zc210 -> zeldac
+Lista oficial: campo "theme" em es_systems.yml do batocera.linux.
+
+Formato recomendado: PNG quadrado 512x512.
+- Consoles: o ícone fica sobre um cartão escuro com cantos arredondados.
+- Coleções: NÃO têm cartão. Use fundo transparente e coloque o nome
+  dentro do próprio ícone.
+Sem arquivo, o bloco mostra o nome do sistema em texto.
+
+Coleções automáticas do Batocera:
+  auto-allgames.png           Todos os jogos
+  auto-lastplayed.png         Jogados recentemente
+  auto-favorites.png          Favoritos
+  auto-neverplayed.png        Nunca jogados
+  auto-at2players.png         2 jogadores
+  auto-at4players.png         4 jogadores
+  auto-retroachievements.png  RetroAchievements (conquistas)
+  auto-verticalarcade.png     Arcade vertical
+  auto-lightgun.png           Jogos de pistola
+  auto-wheel.png              Jogos de volante
+  auto-trackball.png          Jogos de trackball
+  auto-spinner.png            Jogos de spinner
+  arcade.png                  Arcade (todos)
+  custom-collections.png      Pasta "Coleções" (agrupa as personalizadas)
+
+Coleções por gênero: auto-<gênero em minúsculas, sem espaços, hífens e sem
+a palavra "game">. Ex.: auto-platform.png, auto-shooter.png.
+Coleções personalizadas: <nome da coleção>.png, exatamente como foi criada.

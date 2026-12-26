@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "mastersystem" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>SEGA's 8-bit console from 1985. It had a long life in Brazil, with many local releases and built-in games.</text>
+            <text lang="pt">Console de 8 bits da SEGA de 1985. Teve vida longa no Brasil, com muitos lançamentos nacionais e versões com jogos na memória.</text>
+            <text lang="es">Consola de 8 bits de SEGA de 1985. Tuvo una vida muy larga en Brasil, con muchos lanzamientos locales.</text>
+        </text>
+    </view>
+</theme>

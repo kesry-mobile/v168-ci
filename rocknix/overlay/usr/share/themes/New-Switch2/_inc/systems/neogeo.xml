@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "neogeo" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>SNK's arcade hardware also sold as a home console, bringing the exact arcade experience to the living room.</text>
+            <text lang="pt">Hardware de arcade da SNK que também virou console caseiro, levando a experiência exata do fliperama para a sala.</text>
+            <text lang="es">Hardware arcade de SNK que también fue consola doméstica, con la experiencia exacta de los salones.</text>
+        </text>
+    </view>
+</theme>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "wonderswancolor" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>WonderSwan Color, from 2000, the color version of Bandai's handheld, with many Final Fantasy remakes in Japan.</text>
+            <text lang="pt">WonderSwan Color, de 2000, a versão colorida do portátil da Bandai, com vários remakes de Final Fantasy no Japão.</text>
+            <text lang="es">WonderSwan Color, de 2000, la versión a color de la portátil de Bandai, con varios remakes de Final Fantasy en Japón.</text>
+        </text>
+    </view>
+</theme>

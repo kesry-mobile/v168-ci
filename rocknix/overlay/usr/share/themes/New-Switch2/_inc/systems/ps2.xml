@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "ps2" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Sony's 2000 console and the best selling home console ever, with a giant library and DVD playback.</text>
+            <text lang="pt">Console da Sony de 2000 e o console caseiro mais vendido da história, com biblioteca gigante e leitor de DVD.</text>
+            <text lang="es">Consola de Sony de 2000 y la consola doméstica más vendida de la historia, con enorme biblioteca y DVD.</text>
+        </text>
+    </view>
+</theme>

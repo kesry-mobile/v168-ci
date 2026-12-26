@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Arquivo principal do tema
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+
+ Theme Name: New Switch 2
+ Version:    2.0
+ Requer:     Batocera 42 ou superior (ou RetroBat 7.2+)
+ Inspiração: visual da Home do Nintendo Switch 2; ideias de funções vistas no
+             tema PlayStation-X (pajarorrojo). Nenhum código ou arte de terceiros
+             foi copiado. Fonte Nunito sob SIL OFL 1.1 (_inc/fonts/OFL-Nunito.txt).
+-->
+<theme defaultView="s2home" defaultTransition="instant">
+    <formatVersion>7</formatVersion>
+
+    <!-- Textos (inglês padrão + pt + es) e nome personalizado -->
+    <include>./_inc/lang/strings.xml</include>
+    <include>./custom-username.xml</include>
+
+    <!-- Opções do tema, cores e medidas por proporção de tela -->
+    <include>./_inc/config/options.xml</include>
+    <include>./_inc/config/colors.xml</include>
+    <include>./_inc/config/layout.xml</include>
+
+    <!-- Componentes -->
+    <include>./_inc/components/common.xml</include>
+    <include>./_inc/components/system.xml</include>
+    <include>./_inc/components/gameinfo.xml</include>
+
+    <!-- Views de lista de jogos -->
+    <include>./_inc/views/home.xml</include>
+    <include>./_inc/views/library.xml</include>
+    <include>./_inc/views/details.xml</include>
+    <include>./_inc/views/classic.xml</include>
+
+    <!-- Descrição do sistema (só existe para alguns sistemas; os demais ficam sem texto) -->
+    <include ifSubset="system-description:yes">./_inc/systems/${system.theme}.xml</include>
+</theme>

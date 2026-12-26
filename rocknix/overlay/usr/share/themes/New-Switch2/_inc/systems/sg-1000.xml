@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "sg-1000" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Sega's first home console, released in Japan in 1983, the same day as Nintendo's Famicom.</text>
+            <text lang="pt">Primeiro console caseiro da Sega, lançado no Japão em 1983, no mesmo dia do Famicom da Nintendo.</text>
+            <text lang="es">Primera consola doméstica de Sega, lanzada en Japón en 1983, el mismo día que la Famicom de Nintendo.</text>
+        </text>
+    </view>
+</theme>

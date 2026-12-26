@@ -1,0 +1,5 @@
+Música de fundo do tema New Switch 2
+------------------------------------
+Coloque nesta pasta arquivos .ogg ou .mp3 que você tenha direito de usar.
+O Batocera toca as faixas daqui na tela de sistemas quando a música do tema
+estiver ligada (Configurações > Som > Música de fundo / música do tema).

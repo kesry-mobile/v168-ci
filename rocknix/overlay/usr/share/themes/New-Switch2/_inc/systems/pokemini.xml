@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "pokemini" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's tiny 2001 handheld for Pokémon minigames, with a rumble motor, an infrared port and a shake sensor.</text>
+            <text lang="pt">Mini portátil da Nintendo de 2001 para minijogos de Pokémon, com vibração, infravermelho e sensor de chacoalhar.</text>
+            <text lang="es">Mini portátil de Nintendo de 2001 para minijuegos de Pokémon, con vibración, infrarrojos y sensor de sacudidas.</text>
+        </text>
+    </view>
+</theme>

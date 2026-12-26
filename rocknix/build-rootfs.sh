@@ -26,7 +26,7 @@ STUBS_DIR="${SCRIPT_DIR}/stubs"
 DTB=""
 KERNEL_IMAGE=""
 THEMES_SRC=""      # fetch-themes.sh 的输出目录；不给就不装社区主题
-DEFAULT_THEME="es-theme-art-book-next" # 默认主题退回实机验证过可正常开菜单的 Art Book Next（Switch 主题保留可选）
+DEFAULT_THEME="New-Switch2"     # 默认主题：New Switch 2（原生使用本分支支持的 gamecarousel 与菜单圆形图标）
 OVERLAY_TARBALL=""  # libretro/common-overlays 的源码包（取触摸手柄覆盖层用）；不给就不装
 OVERLAY_COMMIT=ea3f2bf187ae814fdd90431cf796dfe1438cf98c   # 与 ROCKNIX 的 retroarch-overlays 包同一个提交
 OVERLAY_SHA256=4025f26129d3278aa650acffab6a7823c79299d0de0dd9e2599440fb47e649dd
@@ -253,9 +253,9 @@ if [ -n "$THEMES_SRC" ]; then
   log "装社区主题：$(ls "$THEMES_SRC" | tr '\n' ' ')"
   $SUDO cp -r "$THEMES_SRC"/* "$THEMES_DIR/"
 fi
-# 默认主题 Switch（浅色）与 Switch-Dark（深色）在 overlay 的 usr/share/themes 里
+# 默认主题 New-Switch2 在 overlay 的 usr/share/themes 里
 [ -f "$THEMES_DIR/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在 overlay 主题目录里"
-[ -f "$THEMES_DIR/Switch-Dark/theme.xml" ] || die "缺 Switch-Dark 主题"
+[ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
 $SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d' "$ES_CFG"
@@ -540,9 +540,9 @@ has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v 
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
 es_cfg_has_default_theme() { $SUDO grep -q "<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />" "$ES_CFG"; }
 switch_theme_ok() {
-  [ -f "$THEMES_DIR/Switch/theme.xml" ] && [ -f "$THEMES_DIR/Switch-Dark/theme.xml" ] && \
+  [ -f "$THEMES_DIR/New-Switch2/theme.xml" ] && [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] && \
   [ -f "$SYS/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf" ] && \
-  grep -q 'Switch-Dark' "$THEMES_DIR/v168-theme-sets.txt" && \
+  grep -q 'New-Switch2' "$THEMES_DIR/v168-theme-sets.txt" && \
   $SUDO grep -q '<string name="Language" value="zh_CN" />' "$ES_CFG"
 }
 overlay_images_present() {
@@ -626,7 +626,7 @@ if [ -n "$THEMES_SRC" ]; then
   done
   check "squashfs 里有内置主题清单 usr/share/themes/v168-theme-sets.txt" grep -q "themes/v168-theme-sets.txt$" "$LIST"
   check "es_settings.cfg 的默认主题是 $DEFAULT_THEME" es_cfg_has_default_theme
-  check "Switch 浅色/深色主题与中文字体就位，默认语言 zh_CN" switch_theme_ok
+  check "New-Switch2 主题与中文字体就位，默认语言 zh_CN" switch_theme_ok
 fi
 # Port 游戏：PortMaster 的安装包和工具都在镜像里（端口游戏本身要从网络下载）
 check "squashfs 里有 PortMaster 安装包 usr/config/PortMaster/release/PortMaster.zip" \
@@ -655,7 +655,7 @@ PY
   echo "dt_model=$DT_MODEL"
 [ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + 日志写 cache 分区（/cache/v168/boot.log）+ initramfs USB 串口 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
 echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
-if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（另附 Switch-Dark，Switch 主题带中文字体）"; fi
+if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（Batocera 同款组件兼容已核对，中文走 Noto CJK 字体）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"
   echo "kernel_cmdline=boot=FOLDER=LABEL=$PART_LABEL disk=FOLDER=LABEL=$PART_LABEL ..."
   for f in initramfs.cpio.gz SYSTEM v168-rocknix-rootfs.simg; do

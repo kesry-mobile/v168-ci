@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "nds" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's dual-screen handheld from 2004. The touch screen and microphone opened room for very creative games.</text>
+            <text lang="pt">Portátil de duas telas da Nintendo de 2004. A tela de toque e o microfone abriram espaço para jogos muito criativos.</text>
+            <text lang="es">Portátil de doble pantalla de Nintendo de 2004. La pantalla táctil y el micrófono permitieron juegos muy creativos.</text>
+        </text>
+    </view>
+</theme>

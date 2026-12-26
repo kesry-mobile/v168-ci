@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "msx1" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>MSX, the 1983 home computer standard led by Microsoft and ASCII. Huge in Japan and Brazil, with Konami classics like Metal Gear.</text>
+            <text lang="pt">MSX, o padrão de computador de 1983 criado pela Microsoft e ASCII. Fez sucesso no Japão e no Brasil (Expert e Hotbit), com clássicos da Konami como Metal Gear.</text>
+            <text lang="es">MSX, el estándar de ordenador de 1983 creado por Microsoft y ASCII. Exitoso en Japón, España y Brasil, con clásicos de Konami como Metal Gear.</text>
+        </text>
+    </view>
+</theme>

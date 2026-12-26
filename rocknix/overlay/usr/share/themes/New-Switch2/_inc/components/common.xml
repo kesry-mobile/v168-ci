@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Elementos comuns: fundo, barra superior (perfil, relógio, Wi-Fi, bateria), rodapé, ajuda e menu
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+
+ Observação: em arquivos incluídos, "./" aponta para a pasta do próprio arquivo.
+ Por isso todos os caminhos usam ${themePath} (raiz do tema).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <!-- ===== Elementos globais da tela ===== -->
+    <view name="screen">
+        <!-- Controles conectados: no topo, à esquerda do relógio -->
+        <controllerActivity name="controllerActivity">
+            <pos>0.5 0.06</pos>
+            <size>0.22 0.04</size>
+            <horizontalAlignment>right</horizontalAlignment>
+            <imagePath>${themePath}/_inc/icons/s2/controller.svg</imagePath>
+            <gunPath>${themePath}/_inc/icons/s2/gun.svg</gunPath>
+            <wheelPath>${themePath}/_inc/icons/s2/wheel.svg</wheelPath>
+            <itemSpacing>0.006</itemSpacing>
+            <color>${text2Color}</color>
+            <activityColor>${accentColor}</activityColor>
+            <hotkeyColor>${accentColor}</hotkeyColor>
+            <zIndex>100</zIndex>
+        </controllerActivity>
+        <batteryIndicator name="batteryIndicator">
+            <visible>false</visible>
+        </batteryIndicator>
+        <text name="clock">
+            <visible>false</visible>
+        </text>
+    </view>
+
+    <!-- ===== Fundo, barra superior e rodapé (todas as telas de navegação) ===== -->
+    <view name="system, basic, detailed, grid, gamecarousel">
+        <image name="s2-bg" extra="static">
+            <pos>0 0</pos>
+            <size>1 1</size>
+            <path>${themePath}/_inc/ui/pixel.png</path>
+            <color>${bgColor}</color>
+            <colorEnd>${bg2Color}</colorEnd>
+            <gradientType>vertical</gradientType>
+            <zIndex>-100</zIndex>
+        </image>
+
+        <!-- Perfil (canto superior esquerdo) -->
+        <image name="s2-avatar-ring" extra="static">
+            <origin>0.5 0.5</origin>
+            <pos>${avatarCenterX} 0.08</pos>
+            <size>${avatarRingW} ${avatarRingH}</size>
+            <path>${themePath}/_inc/ui/ring.png</path>
+            <color>${accentColor}</color>
+            <zIndex>100</zIndex>
+        </image>
+        <image name="s2-avatar" extra="static">
+            <origin>0.5 0.5</origin>
+            <pos>${avatarCenterX} 0.08</pos>
+            <size>${avatarW} ${avatarH}</size>
+            <path>${themePath}/_inc/images/user-icon.png</path>
+            <path ifSubset="avatar:custom">${themePath}/custom-avatar.png</path>
+            <path ifSubset="avatar:controle|estrela|raio|coracao|cogumelo|fantasma">${themePath}/_inc/avatars/${subset.avatar}.svg</path>
+            <roundCorners>0.5</roundCorners>
+            <linearSmooth>true</linearSmooth>
+            <zIndex>101</zIndex>
+        </image>
+        <text name="s2-username" extra="static">
+            <origin>0 0.5</origin>
+            <pos>${userNameX} 0.08</pos>
+            <size>0.4 0.05</size>
+            <text>${custom.nick}</text>
+            <text ifSubset="username:cheevos">${global.cheevos.username}</text>
+            <text ifSubset="username:netplay">${global.netplay.username}</text>
+            <visible ifSubset="username:none">false</visible>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.03</fontSize>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+            <zIndex>101</zIndex>
+        </text>
+
+        <!-- Status (canto superior direito): relógio, Wi-Fi e bateria -->
+        <stackpanel name="s2-status" extra="static">
+            <pos>0.46 0.06</pos>
+            <size>0.5 0.04</size>
+            <orientation>horizontal</orientation>
+            <reverse>true</reverse>
+            <separator>0.014</separator>
+            <zIndex>101</zIndex>
+            <batteryIcon name="s2-battery-icon" extra="true">
+                <maxSize>1 1</maxSize>
+                <color>${textColor}</color>
+                <full>${themePath}/_inc/icons/battery-icon-100.svg</full>
+                <at75>${themePath}/_inc/icons/battery-icon-75.svg</at75>
+                <at50>${themePath}/_inc/icons/battery-icon-50.svg</at50>
+                <at25>${themePath}/_inc/icons/battery-icon-25.svg</at25>
+                <empty>${themePath}/_inc/icons/battery-icon-0.svg</empty>
+                <incharge>${themePath}/_inc/icons/battery-icon-charging.svg</incharge>
+            </batteryIcon>
+            <batteryText name="s2-battery-text" extra="true">
+                <color>${textColor}</color>
+                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+                <fontSize>0.026</fontSize>
+            </batteryText>
+            <networkIcon name="s2-network" extra="true">
+                <maxSize>1 1</maxSize>
+                <color>${textColor}</color>
+                <networkIcon>${themePath}/_inc/icons/network-icon-on.svg</networkIcon>
+                <planemodeIcon>${themePath}/_inc/icons/network-icon-off.svg</planemodeIcon>
+            </networkIcon>
+            <clock name="s2-clock" extra="true">
+                <color>${textColor}</color>
+                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+                <fontSize>0.03</fontSize>
+            </clock>
+        </stackpanel>
+
+        <!-- Linha do rodapé e controle (canto inferior esquerdo) -->
+        <image name="s2-footer-line" extra="static">
+            <pos>0.04 0.885</pos>
+            <size>0.92 0.002</size>
+            <path>${themePath}/_inc/ui/pixel.png</path>
+            <color>${lineColor}</color>
+            <zIndex>90</zIndex>
+        </image>
+        <image name="s2-footer-icon" extra="static">
+            <origin>0 0.5</origin>
+            <pos>0.04 0.94</pos>
+            <maxSize>0.05 0.06</maxSize>
+            <path>${themePath}/_inc/images/custom-footer-icon.png</path>
+            <color>${text2Color}</color>
+            <zIndex>90</zIndex>
+            <visible>false</visible>
+        </image>
+
+        <helpsystem name="help">
+            <!-- Alinhada à esquerda: a ajuda da lista de jogos é longa e,
+                 ancorada à direita, saía da tela no Batocera -->
+            <origin>0 0.5</origin>
+            <pos>0.04 0.94</pos>
+            <textColor>${textColor}</textColor>
+            <iconColor>${textColor}</iconColor>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.023</fontSize>
+        </helpsystem>
+
+        <!-- Fundo de fanart/vídeo (opcional, só nas listas de jogos) -->
+        <image name="background" visible="false" />
+    </view>
+
+    <!-- Fundo com a arte do jogo selecionado (opção "Fundo da lista de jogos: fanart") -->
+    <view name="basic, detailed, grid, gamecarousel">
+        <image name="s2-fanart-bg" extra="true" ifSubset="list-bg:fanart">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.5</pos>
+            <minSize>1 1</minSize>
+            <path>{game:fanart}</path>
+            <opacity>0.35</opacity>
+            <zIndex>-60</zIndex>
+        </image>
+        <image name="s2-fanart-shade" extra="static" ifSubset="list-bg:fanart">
+            <pos>0 0</pos>
+            <size>1 1</size>
+            <path>${themePath}/_inc/ui/pixel.png</path>
+            <color>${overlayColor}</color>
+            <zIndex>-55</zIndex>
+        </image>
+    </view>
+
+    <!-- ===== Menu do Batocera (START) no estilo Switch 2 ===== -->
+    <view name="menu">
+        <menuBackground name="menubg">
+            <color>${menuBgColor}</color>
+            <cornerSize>28 28</cornerSize>
+            <scrollbarColor>${accentColor}</scrollbarColor>
+        </menuBackground>
+        <menuText name="menutitle">
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.036</fontSize>
+            <color>${textColor}</color>
+        </menuText>
+        <menuGroup name="menugroup">
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.028</fontSize>
+            <color>${accentColor}</color>
+            <separatorColor>${lineColor}</separatorColor>
+            <backgroundColor>00000000</backgroundColor>
+            <lineSpacing>2</lineSpacing>
+        </menuGroup>
+        <menuText name="menutext">
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.03</fontSize>
+            <color>${textColor}</color>
+            <separatorColor>${lineColor}</separatorColor>
+            <selectorColor>${accentColor}</selectorColor>
+            <selectedColor>101820</selectedColor>
+        </menuText>
+        <menuTextSmall name="menutextsmall">
+            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
+            <fontSize>0.023</fontSize>
+            <color>${text2Color}</color>
+        </menuTextSmall>
+        <menuText name="menufooter">
+            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
+            <fontSize>0.022</fontSize>
+            <color>${text2Color}</color>
+        </menuText>
+        <menuTextEdit name="menutextedit">
+            <inactive>${themePath}/_inc/icons/menu-textinput.png</inactive>
+            <active>${themePath}/_inc/icons/menu-textinput-active.png</active>
+        </menuTextEdit>
+        <menuIcons name="menuicons">
+            <iconSystem>${themePath}/_inc/icons/menu-icon-system.svg</iconSystem>
+            <iconUpdates>${themePath}/_inc/icons/menu-icon-update.svg</iconUpdates>
+            <iconControllers>${themePath}/_inc/icons/menu-icon-controller.svg</iconControllers>
+            <iconGames>${themePath}/_inc/icons/menu-icon-games.svg</iconGames>
+            <iconUI>${themePath}/_inc/icons/menu-icon-ui.svg</iconUI>
+            <iconSound>${themePath}/_inc/icons/menu-icon-sound.svg</iconSound>
+            <iconNetwork>${themePath}/_inc/icons/menu-icon-network.svg</iconNetwork>
+            <iconScraper>${themePath}/_inc/icons/menu-icon-scraper.svg</iconScraper>
+            <iconAdvanced>${themePath}/_inc/icons/menu-icon-advanced.svg</iconAdvanced>
+            <iconQuit>${themePath}/_inc/icons/menu-icon-quit.svg</iconQuit>
+            <iconRetroachievements>${themePath}/_inc/icons/menu-icon-achievements.svg</iconRetroachievements>
+            <iconKodi>${themePath}/_inc/icons/menu-icon-kodi.svg</iconKodi>
+            <iconRestart>${themePath}/_inc/icons/menu-icon-restart.svg</iconRestart>
+            <iconShutdown>${themePath}/_inc/icons/menu-icon-shutdown.svg</iconShutdown>
+            <iconFastShutdown>${themePath}/_inc/icons/menu-icon-shutdown.svg</iconFastShutdown>
+        </menuIcons>
+    </view>
+</theme>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "megadrive" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>SEGA's 16-bit console from 1988 (Genesis in North America). Fast action, arcade hits and a strong sports lineup made it a legend.</text>
+            <text lang="pt">Console de 16 bits da SEGA de 1988 (Genesis na América do Norte). Ação rápida, sucessos de arcade e jogos de esporte fizeram dele uma lenda, muito popular no Brasil.</text>
+            <text lang="es">Consola de 16 bits de SEGA de 1988 (Genesis en Norteamérica). Acción rápida, éxitos de arcade y deportes la hicieron legendaria.</text>
+        </text>
+    </view>
+</theme>

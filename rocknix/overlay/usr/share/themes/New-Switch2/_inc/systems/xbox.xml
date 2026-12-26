@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "xbox" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Microsoft's first console, from 2001, with a built-in hard drive, Halo and the start of Xbox Live.</text>
+            <text lang="pt">Primeiro console da Microsoft, de 2001, com disco rígido embutido, Halo e o início da Xbox Live.</text>
+            <text lang="es">Primera consola de Microsoft, de 2001, con disco duro integrado, Halo y el inicio de Xbox Live.</text>
+        </text>
+    </view>
+</theme>

@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Views "Home (Switch 2)" e "Destaque": fileira de capas quadradas com moldura pulsante
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <!-- ================= HOME (base: gamecarousel) ================= -->
+    <view name="gamecarousel">
+        <gamecarousel name="gamecarousel">
+            <type>horizontal</type>
+            <pos>0 ${rowY}</pos>
+            <size>${rowCarouselW} ${tileH}</size>
+            <!-- No gamecarousel estes dois valores são relativos ao próprio carrossel -->
+            <logoSize>${rowLogoSizeRel} 1</logoSize>
+            <logoPos>${rowLogoPosRel} 0</logoPos>
+            <logoAlignment>top</logoAlignment>
+            <maxLogoCount>13</maxLogoCount>
+            <logoScale>1</logoScale>
+            <minLogoOpacity>1</minLogoOpacity>
+            <color>00000000</color>
+            <defaultTransition>slide</defaultTransition>
+            <transitionSpeed>220</transitionSpeed>
+            <zIndex>40</zIndex>
+            <itemTemplate>
+                <container name="tile" pos="0 0" origin="0 0" size="1 1" clipChildren="true">
+                    <image name="tile-card" pos="0.5 0.5" origin="0.5 0.5" size="1 1">
+                        <path>${themePath}/_inc/ui/tile-card.png</path>
+                        <color>${cardColor}</color>
+                    </image>
+                    <image name="tile-art" ifSubset="tile-image:thumbnail|boxart|cartridge|marquee" pos="0.5 0.5" origin="0.5 0.5" maxSize="0.9 0.9" linearSmooth="true">
+                        <path>firstfile({game:${subset.tile-image}}, {game:thumbnail}, {game:image})</path>
+                        <roundCorners>0.06</roundCorners>
+                        <maxSize ifSubset="tile-image:marquee">0.82 0.6</maxSize>
+                    </image>
+                    <image name="tile-shot" ifSubset="tile-image:image|fanart|titleshot" pos="0.5 0.5" origin="0.5 0.5" minSize="1 1" linearSmooth="true">
+                        <path>firstfile({game:${subset.tile-image}}, {game:image}, {game:thumbnail})</path>
+                        <roundCorners>0.12</roundCorners>
+                    </image>
+                    <text name="tile-name" pos="0.5 0.5" origin="0.5 0.5" size="0.86 0.8" alignment="center" verticalAlignment="center" multiLine="true">
+                        <text>{game:name}</text>
+                        <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+                        <fontSize>0.03</fontSize>
+                        <color>${textColor}</color>
+                        <visible>empty({game:thumbnail}) &amp;&amp; empty({game:image})</visible>
+                    </text>
+                    <image name="tile-fav" pos="0.92 0.08" origin="1 0" maxSize="0.14 0.14">
+                        <path>${themePath}/_inc/icons/s2/favorite.svg</path>
+                        <color>FF3C50</color>
+                        <visible>{game:favorite}</visible>
+                    </image>
+                </container>
+            </itemTemplate>
+        </gamecarousel>
+
+        <image name="s2-frame" extra="static">
+            <origin>0.5 0.5</origin>
+            <pos>${rowFrameX} ${rowFrameY}</pos>
+            <size>${rowFrameW} ${rowFrameH}</size>
+            <path>${themePath}/_inc/ui/tile-frame.png</path>
+            <color>${accentColor}</color>
+            <zIndex>45</zIndex>
+            <storyboard>
+                <animation property="opacity" from="1" to="0.45" duration="900" mode="easeInOut" autoreverse="true" repeat="forever" />
+            </storyboard>
+        </image>
+    </view>
+
+    <!-- "Home (Switch 2)": mesma base, registrada como view própria -->
+    <!--
+      ATENÇÃO: o Batocera só mede logoSize/logoPos relativo ao carrossel quando a
+      view se chama exatamente "gamecarousel". Numa customView (s2home, s2hero)
+      os mesmos valores passam a ser relativos à TELA. Por isso cada customView
+      repete logoSize/logoPos com as medidas de tela.
+    -->
+    <customView name="s2home" inherits="gamecarousel" displayName="${s2.viewhome}">
+        <gamecarousel name="gamecarousel">
+            <logoSize>${tileW} ${tileH}</logoSize>
+            <logoPos>${rowX} 0</logoPos>
+        </gamecarousel>
+    </customView>
+
+    <!-- ================= DESTAQUE ================= -->
+    <!-- Arte grande do jogo no fundo e fileira menor embaixo -->
+    <customView name="s2hero" inherits="gamecarousel" displayName="${s2.viewhero}">
+        <gamecarousel name="gamecarousel">
+            <pos>0 ${heroY}</pos>
+            <size>${heroCarouselW} ${heroTileH}</size>
+            <logoSize>${heroTileW} ${heroTileH}</logoSize>
+            <logoPos>${rowX} 0</logoPos>
+        </gamecarousel>
+        <image name="s2-frame" extra="static">
+            <pos>${heroFrameX} ${heroFrameY}</pos>
+            <size>${heroFrameW} ${heroFrameH}</size>
+        </image>
+
+        <image name="s2-hero-art" extra="true">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.5</pos>
+            <minSize>1 1</minSize>
+            <path>firstfile({game:fanart}, {game:image}, {game:thumbnail})</path>
+            <zIndex>-70</zIndex>
+        </image>
+        <image name="s2-hero-shade-b" extra="static">
+            <pos>0 0</pos>
+            <size>1 1</size>
+            <path>${themePath}/_inc/ui/shade-bottom.png</path>
+            <zIndex>-65</zIndex>
+        </image>
+        <image name="s2-hero-shade-r" extra="static">
+            <pos>0 0</pos>
+            <size>0.75 1</size>
+            <path>${themePath}/_inc/ui/shade-right.png</path>
+            <flipX>true</flipX>
+            <opacity>0.8</opacity>
+            <zIndex>-64</zIndex>
+        </image>
+        <image name="s2-hero-logo" extra="true">
+            <origin>0 1</origin>
+            <pos>${rowX} 0.33</pos>
+            <maxSize>0.34 0.17</maxSize>
+            <path>{game:marquee}</path>
+            <horizontalAlignment>left</horizontalAlignment>
+            <zIndex>50</zIndex>
+        </image>
+
+        <text name="s2-gametitle">
+            <pos>${rowX} 0.35</pos>
+            <size>0.6 0.07</size>
+            <fontSize>0.055</fontSize>
+            <color>FFFFFF</color>
+            <glowColor>00000080</glowColor>
+            <glowSize>2</glowSize>
+        </text>
+        <stackpanel name="s2-infobar">
+            <pos>${rowX} 0.43</pos>
+        </stackpanel>
+        <text name="s2-t-genre, s2-t-players">
+            <color>EEEEEE</color>
+        </text>
+        <image name="s2-i-genre, s2-i-players">
+            <color>EEEEEE</color>
+        </image>
+        <rating name="md_rating">
+            <origin>0 0</origin>
+            <pos>${rowX} 0.475</pos>
+            <horizontalAlignment>left</horizontalAlignment>
+        </rating>
+        <datetime name="md_releasedate">
+            <origin>0 0</origin>
+            <pos>0.22 0.47</pos>
+            <color>EEEEEE</color>
+            <alignment>left</alignment>
+        </datetime>
+        <text name="md_description">
+            <pos>${rowX} 0.52</pos>
+            <size>0.5 0.14</size>
+            <color>FFFFFF</color>
+        </text>
+        <video name="md_video">
+            <origin>1 0</origin>
+            <pos>0.94 0.2</pos>
+            <maxSize>0.36 0.3</maxSize>
+        </video>
+
+        <!-- No Destaque a fanart já é o fundo -->
+        <image name="s2-fanart-bg, s2-fanart-shade" visible="false" />
+        <image name="s2-avatar-ring, s2-footer-line">
+            <opacity>0.9</opacity>
+        </image>
+    </customView>
+</theme>

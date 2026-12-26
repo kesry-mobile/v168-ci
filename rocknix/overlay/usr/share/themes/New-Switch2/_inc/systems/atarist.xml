@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "atarist" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Atari's 16-bit computer from 1985. Built-in MIDI made it a studio favorite, and it had a great game library.</text>
+            <text lang="pt">Computador de 16 bits da Atari de 1985. A porta MIDI embutida fez dele o queridinho dos estúdios, e tinha ótimos jogos.</text>
+            <text lang="es">Ordenador de 16 bits de Atari de 1985. Su MIDI integrado lo hizo favorito en los estudios, y tenía grandes juegos.</text>
+        </text>
+    </view>
+</theme>

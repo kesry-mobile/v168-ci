@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "gameandwatch" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's LCD handhelds from 1980. One game per device, with a clock and alarm, and the origin of the D-pad.</text>
+            <text lang="pt">Portáteis de LCD da Nintendo de 1980. Um jogo por aparelho, com relógio e alarme, e a origem do direcional em cruz.</text>
+            <text lang="es">Portátiles LCD de Nintendo de 1980. Un juego por aparato, con reloj y alarma, y el origen de la cruceta.</text>
+        </text>
+    </view>
+</theme>

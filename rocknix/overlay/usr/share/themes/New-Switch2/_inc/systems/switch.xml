@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "switch" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's 2017 hybrid console that works on the TV and as a handheld, with detachable Joy-Con controllers.</text>
+            <text lang="pt">Console híbrido da Nintendo de 2017, que funciona na TV e como portátil, com controles Joy-Con destacáveis.</text>
+            <text lang="es">Consola híbrida de Nintendo de 2017, que funciona en la TV y como portátil, con mandos Joy-Con desmontables.</text>
+        </text>
+    </view>
+</theme>

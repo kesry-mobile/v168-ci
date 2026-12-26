@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "zxspectrum" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Sinclair's 1982 British computer with rubber keys, the start of the UK games industry.</text>
+            <text lang="pt">Computador britânico da Sinclair de 1982, com teclas de borracha, que deu início à indústria de jogos do Reino Unido.</text>
+            <text lang="es">Ordenador británico de Sinclair de 1982, con teclas de goma, que dio inicio a la industria de videojuegos británica.</text>
+        </text>
+    </view>
+</theme>

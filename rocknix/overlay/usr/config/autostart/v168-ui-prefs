@@ -1,8 +1,8 @@
 #!/bin/sh
-# 首次启动新版本时把 EmulationStation 的主题、语言和手柄按键设成用户确认的偏好。
-# 只在标记文件不存在时执行一次；之后用户在界面里手动改的设置不会被覆盖。
-# 运行位置在 autostart（sway / essway 启动之前），所以改完本次开机就生效。
-MARK=/storage/.cache/.v168-ui-prefs-v1
+# 升级到本版本后首次启动时，把 EmulationStation 的主题、语言和手柄按键设成用户确认的偏好。
+# 只执行一次（有 v2 标记文件后不再覆盖用户在界面里手动修改的设置）。
+# 在 autostart 阶段（sway / essway 启动之前）运行，本次开机立即生效。
+MARK=/storage/.cache/.v168-ui-prefs-v2
 [ -f "$MARK" ] && exit 0
 
 mkdir -p /storage/.cache /storage/.config/emulationstation
@@ -15,7 +15,7 @@ os.makedirs(es_dir, exist_ok=True)
 s = open(cfg, encoding="utf-8").read() if os.path.isfile(cfg) else '<?xml version="1.0"?>\n<config>\n</config>\n'
 for k in ("ThemeSet", "Language"):
     s = re.sub(r'\s*<string name="' + k + r'"[^>]*/>', "", s)
-s = s.replace("</config>", '\t<string name="ThemeSet" value="Switch" />\n\t<string name="Language" value="zh_CN" />\n</config>')
+s = s.replace("</config>", '\t<string name="ThemeSet" value="New-Switch2" />\n\t<string name="Language" value="zh_CN" />\n</config>')
 open(cfg, "w", encoding="utf-8").write(s)
 
 inp = os.path.join(es_dir, "es_input.cfg")
@@ -36,5 +36,5 @@ if os.path.isfile(inp):
 PYEOF
 
 touch "$MARK"
-echo "v168: UI preferences applied (Switch theme, zh_CN, Xbox A/B buttons)" >/dev/kmsg
+echo "v168: UI preferences applied (New-Switch2 theme, zh_CN, Xbox A/B buttons)" >/dev/kmsg
 exit 0

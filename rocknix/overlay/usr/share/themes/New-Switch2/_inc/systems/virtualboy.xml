@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "virtualboy" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's 1995 stereoscopic 3D console with red graphics, played on a table with your face in the visor.</text>
+            <text lang="pt">Console 3D estereoscópico da Nintendo de 1995, com gráficos vermelhos, jogado na mesa com o rosto no visor.</text>
+            <text lang="es">Consola 3D estereoscópica de Nintendo de 1995, con gráficos rojos, jugada en la mesa con la cara en el visor.</text>
+        </text>
+    </view>
+</theme>
