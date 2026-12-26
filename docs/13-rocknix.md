@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `4146f6e8f`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51914366674` 的产物（含 9.2 的 GPU 版与修补库、提前清理早期串口后的 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
+- 状态：**前两次实机启动黑屏的原因已找到并修复（官方 initramfs 在 `FOLDER=` 模式下没有定义 `OSNAME`，见第 9 节），当前镜像是 run `51922003546` 的产物（含 `MESA_GLES_VERSION_OVERRIDE=3.1` 与修补库、从零重建带完整 OS 描述符的 RNDIS 网络），**当前产物来自 run `51609236254`（artifact `v168-rocknix`），带第 6.0 节的排查通道，还没有上过真机
 
 ## 1. 结论
 
@@ -20,6 +20,11 @@
 为什么不在 CI 里从源码编 ROCKNIX：它的构建系统（LibreELEC 那一套）要从工具链开始编几千个包，官方自己的 CI
 拆成工具链 → 基础系统 → 模拟器 → Qt → 镜像六个阶段互相传产物，还要先给上游加一个 V168 设备。而 H700 镜像里
 跟设备有关的只有内核、模块、固件和配置，换这些就够了。
+
+### 1.1 内核分支约束（2026-12-26 与用户对齐）
+
+内核分支 `v168-rocknix-7.0.10` 是从 `v168-7.0.10`（`e3f439fdf`）分出的 **ROCKNIX 专用分支**，与 Debian 线共用的 `v168-7.0.10`、`v168-7.3.9` 互不干扰。
+用户确认（2026-12-26）：**ROCKNIX 的改动可以改 `v168-rocknix-7.0.10` 这个专用分支；不要动共用分支（`v168-7.0.10`、`v168-7.3.9`）。**
 
 ## 2. ROCKNIX 怎么启动（核对过的源码与镜像）
 
@@ -294,13 +299,13 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `b18dec56…76e0b` |
-| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `5c193e21…a387` |
+| `boot-rocknix-v168.img` | 10,893,312 B（boot 分区上限 16,777,216） | `e3bf5de5…b88279` |
+| `v168-rocknix-rootfs.simg` | 1,955,641,088 B（对应 ext4 镜像 2,271,215,616 B） | `532bc302…28b22a` |
 | `initramfs.cpio.gz` | 2,891,338 B | `39e03d1e…efda` |
 | `kernel.shim` | 7,923,639 B | `86be86fe…fbc8` |
 | `v168-rocknix.dtb` | 28,855 B | `b5a68b50…43f4` |
 
-哈希取自 run `51914366674`（v168-ci `c5217ed`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
+哈希取自 run `51922003546`（v168-ci `7f3052f`，内核 `363552692`）；同一份源码每次构建的哈希都不同（squashfs / ext4 里有构建时间），
 比对内容时看大小和下面的核对项。此前的全绿：run `51541214131`（首次，v168-ci `8815c32`）、`51545821080`（`e1bad40`）、
 `51552117786`（`08cea1b`，还没有社区主题和触摸手柄，rootfs simg 是 1,286,440,224 B）、`51562089350`（`90a5357`，
 用户第一次实机启动刷的就是这个 run 的产物）、`51586186275`（`3b60c03`，用户第二次实机启动刷的）、`51609236254`（`408b9ee`，第三次，屏幕照片定位到根因）、`51765958941` / `51768938251`（系统启动成功、界面起不来，见 9.2）、`51786136672`（GPU 版，确认 sway 在用 GPU）。
@@ -426,8 +431,32 @@ start_es.sh: ERROR Error creating SDL window!  Couldn't find matching EGL config
 中间两次小插曲（都已修）：① `v168-egl-fix.sh` 的 grep 与探测程序输出的行格式不一致，导致明明探测成功却判成了“无法下结论”，修补库没启用；
 ② 探测程序里 `EGL_CONTEXT_MAJOR_VERSION_KHR` 常量值写错（写成了 `0x30D8`，正确是 `0x3098`），建上下文测试才全报 `EGL_BAD_ATTRIBUTE`。
 现在修补库不再等探测脚本判断，而是由设备 quirk `001-device_config` 在每次开机第一次启动主界面之前就写进 `essway.service` 的
-`/run` 附加设置（`SDL_VIDEO_EGL_DRIVER=/usr/lib/libv168-eglshim.so.1`），主界面从一开始就用 GPU 建 GLES 上下文。
+`/run` 附加设置（`SDL_VIDEO_EGL_DRIVER=/usr/lib/libv168-eglshim.so.1`），主界面从一开始就用修补库选配置。
 探测服务仍会在开机后运行一次，把结果写进 cache 日志供核对。
+
+#### 修补库生效之后：GLES 3.x 上下文报 `EGL_BAD_CONFIG`（改用 `MESA_GLES_VERSION_OVERRIDE=3.1`）
+
+run `51914366674` 上机后：修补库正常生效（日志里 `eglChooseConfig` 放宽为 `EGL_OPENGL_ES2_BIT` 找到了 8 个配置），但主界面接着在建上下文时
+失败退出（exit code 134，`abort`）：
+
+```
+Unable to create OPENGL ES 3.0 context: Could not create EGL context (call to eglCreateContext failed, reporting an error of EGL_BAD_CONFIG)
+```
+
+也就是说这台机器上，配置表里不带 `0x40` 不只是个标记问题 —— 用这些配置去建 GLES 3.0 / 3.1 / 3.2 上下文都会被拒（探测程序实测三个版本全报
+`0x3005` `EGL_BAD_CONFIG`，只有 GLES 2.0 上下文能建成，渲染器是 `Mali-T720 MC2 (Panfrost)`）。
+
+查 Mesa 源码找到版本是怎么算的（`st_manager.c` 的 `get_version` → `version.c` 的 `compute_version_es2` → `driutil.c` 的 `api_mask`）：
+`compute_version_es2` 要求一串必需的扩展/上限都满足才算出 GLES 3.0；panfrost 在 T720 上虽然 `essl_feature_level` 是 310（编译器支持 ESSL 3.1），
+但版本计算里有一项没满足，算出来 `max_gl_es2_version` 只有 20，于是 `driutil.c` 不给 `api_mask` 加 `__DRI_API_GLES3`，配置表上也就不会标 `0x40`，
+并且 `driutil.c` 在 `eglCreateContext` 时按 `max_version` 拒绝创建 3.x 上下文。
+
+解决（v168-ci `b6f1f83`）：用 Mesa 官方的版本覆盖变量 `MESA_GLES_VERSION_OVERRIDE=3.1` 写进 `essway.service` 的环境
+（`001-device_config` 写到 `/run/systemd/system/essway.service.d/`）。它同时作用于：① 驱动上报的 `max_gl_es2_version`（变成 31，配置表因此带上
+`0x40`，`eglChooseConfig` 的原条件也能直接找到配置）；② 建出来的上下文的 `ctx->Version`（`context.c` 建上下文时调 `_mesa_override_gl_version`，
+变成 3.1，`GL_VERSION` 为 `OpenGL ES 3.1 …`）；而 GLSL ES 版本取 `essl_feature_level`（310，即 GLSL ES 3.10）。版本阶梯 3.2 不行会自动退到 3.1，
+正好落在覆盖出的 3.1 上。修补库继续保留作为保底。图形全程仍是 panfrost 在 GPU 上渲染。这一版还没有上过真机。
+
 
 #### 第一次带探测的实机结果（run `51799125908`）与修正（run `51909021629`）
 
@@ -449,10 +478,20 @@ NCM 接口；NCM 接口不能绑 RNDIS 驱动，所以在 Windows 里手动指�
 再按顺序 `rmdir` 子目录”的方式清理；系统里的 `v168-usb-network` 也会先结束所有打开 `/dev/ttyGS*` 的进程、清掉非 `cdc` 的 gadget 目录，
 再启动 `usbgadget network` 并转成 RNDIS。cache 日志会打出每个 gadget 绑定的 UDC、功能和 `idProduct`。
 
-现在 `v168-usb-network`（`/usr/config/autostart/` 下的自定义启动脚本）在 `usbgadget` 设好 network 模式之后，把 `cdc` gadget 里的
-`ncm.usb0` 原地换成 `rndis.usb0`（`compatible_id=RNDIS`、`sub_compatible_id=5162001`），`idProduct` 改成新的 `0x0105`
-（避开 Windows 之前手动指定驱动留下的硬件 ID 绑定缓存），重新绑定 UDC（带重试），然后把网卡地址设为 `169.254.170.2/16`
-并启动 `udhcpd` 给电脑分配 `169.254.170.1`。Windows 10/11 会用自带的 Remote NDIS Compatible Device 驱动。
+NCM 转 RNDIS 的第二版（`0x0105`）上机后，串口 `v168ser` 确实消失了，`cdc`（里面已是 `rndis.usb0`）也绑在 UDC 上且 `state=configured`，
+但 Windows 里仍然没有网络适配器，只有一个**根本打不开**的串口。查内核源码（`drivers/usb/gadget/composite.c` 与 `configfs.c`）找到了真正原因：
+
+- 内核向 Windows 发送微软 OS 描述符的条件是 `cdev->use_os_string && cdev->os_desc_config` 同时成立。前者来自 `os_desc/use=1`，
+  而 `os_desc_config` 只有往 **`os_desc/` 目录里建一个指向 `configs/c.1` 的符号链接**（触发 `os_desc_link`）才会设置。
+- ROCKNIX 的 `usbgadget`（以及我们原地 NCM 转 RNDIS 的脚本）只写了 `os_desc/use=1`，**没有做 `os_desc/` 软链**。
+- 结果 Windows 收不到微软兼容 ID `RNDIS`，而 RNDIS 的控制接口恰好是 `class 2 / subclass 2（ACM 子类）`，于是 Windows 给它装上了串口驱动
+  `usbser` —— 生出一个 COM 口，但它后面跑的其实是 RNDIS，不是串口协议，所以根本打不开，也成不了网络适配器。`0x0105` 也被缓存成了坏串口。
+
+修正（v168-ci `b6f1f83`）：`v168-usb-network` 不再在 `usbgadget` 建好的目录上改，而是先解绑所有 gadget、停掉握着 `/dev/ttyGS*` 的进程、
+按 configfs 顺序彻底删光所有旧 gadget，再**从零建一个干净的 RNDIS gadget**：`idProduct=0x0106`（全新、没被 Windows 缓存过的 ID）、
+标准复合 IAD 设备类 `bDeviceClass=0xEF / bDeviceSubClass=0x04 / bDeviceProtocol=0x01`、`compatible_id=RNDIS` / `sub_compatible_id=5162001`，
+并且显式建 `ln -s "$G/configs/c.1" "$G/os_desc/c.1"` 和 `os_desc/use=1`，然后绑 UDC、配 `169.254.170.2` 和 DHCP（给电脑分 `169.254.170.1`）。
+Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible Device 驱动。这一版还没有上过真机。
 
 同一次日志里的其它情况：
 
