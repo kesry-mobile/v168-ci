@@ -266,8 +266,10 @@ fi
 [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
-$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d' "$ES_CFG"
-$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n</config>|" "$ES_CFG"
+$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d' "$ES_CFG"
+# 元数据抓取：国内网络下 TheGamesDB/ArcadeDB 不可达、IGDB 需用户自填 OAuth 密钥，默认只用 ScreenScraper；
+# 区域留 AUTO（配合 system.language=zh_CN 自动按中文简介和 cn 国行封面查找）；默认不拉视频和 PDF 说明书避免大文件卡死
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n</config>|" "$ES_CFG"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
