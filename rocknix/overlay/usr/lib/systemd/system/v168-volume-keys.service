@@ -1,0 +1,14 @@
+[Unit]
+Description=V168: 物理音量加减键监听（调 PipeWire 默认输出音量，上限 80%）
+After=pipewire-pulse.service pipewire.service sound.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/sbin/v168-volkeys.py
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=20
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

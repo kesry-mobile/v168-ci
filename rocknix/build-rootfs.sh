@@ -170,7 +170,7 @@ for ssh_unit in sshd.service openssh.service; do
     break
   fi
 done
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults v168-wifi-recover; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults v168-wifi-recover v168-volume-keys; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
