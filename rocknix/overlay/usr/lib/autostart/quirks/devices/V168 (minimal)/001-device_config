@@ -39,7 +39,7 @@ fi
 # 这说明到合成器这一层没有可用的硬件 EGL 配置（sway 多半也退回了软件合成）。原因还要靠日志定位，
 # 所以这里只打开 mesa / EGL 的调试输出（进系统日志），让 EmulationStation 每次失败时把它选驱动、选配置的过程记下来。
 mkdir -p /run/systemd/system/essway.service.d /run/systemd/system/sway.service.d
-printf '[Service]\nEnvironment=EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose SDL_VIDEODRIVER=wayland\n' > /run/systemd/system/essway.service.d/v168-gl-debug.conf
+printf '[Service]\nEnvironment=EGL_LOG_LEVEL=debug LIBGL_DEBUG=verbose SDL_VIDEODRIVER=wayland MESA_GLES_VERSION_OVERRIDE=3.1\n' > /run/systemd/system/essway.service.d/v168-gl-debug.conf
 printf '[Service]\nEnvironment=SDL_VIDEO_EGL_DRIVER=/usr/lib/libv168-eglshim.so.1 SDL_VIDEODRIVER=wayland\n' > /run/systemd/system/essway.service.d/v168-eglshim.conf
 printf '[Service]\nEnvironment=WLR_NO_HARDWARE_CURSORS=1\n' > /run/systemd/system/sway.service.d/v168-sway.conf
 systemctl daemon-reload

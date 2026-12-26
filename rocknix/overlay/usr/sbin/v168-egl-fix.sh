@@ -48,7 +48,7 @@ fi
 
 i=0
 while [ "$i" -lt 5 ]; do
-	if XDG_RUNTIME_DIR="$RUN" WAYLAND_DISPLAY="$WD" /usr/sbin/v168-eglprobe >"$LOG" 2>&1; then
+	if XDG_RUNTIME_DIR="$RUN" WAYLAND_DISPLAY="$WD" MESA_GLES_VERSION_OVERRIDE=3.1 /usr/sbin/v168-eglprobe >"$LOG" 2>&1; then
 		break
 	fi
 	i=$((i + 1))
