@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "megacd" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>CD add-on for the Mega Drive from 1991, with full-motion video and CD-quality soundtracks.</text>
+            <text lang="pt">Acessório de CD para o Mega Drive de 1991, com vídeos e trilhas sonoras com qualidade de CD.</text>
+            <text lang="es">Accesorio de CD para Mega Drive de 1991, con vídeos y bandas sonoras con calidad de CD.</text>
+        </text>
+    </view>
+</theme>

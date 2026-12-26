@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Textos do tema (inglês padrão, português e espanhol)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <variables>
+        <s2.aspect>Screen type</s2.aspect>
+        <s2.detected>detected</s2.detected>
+        <s2.scheme>Color scheme</s2.scheme>
+        <s2.dark>Dark</s2.dark>
+        <s2.light>Light</s2.light>
+        <s2.accent>Highlight color</s2.accent>
+        <s2.turquoise>Turquoise</s2.turquoise>
+        <s2.neonblue>Neon blue</s2.neonblue>
+        <s2.neonred>Neon red</s2.neonred>
+        <s2.yellow>Yellow</s2.yellow>
+        <s2.green>Green</s2.green>
+        <s2.pink>Pink</s2.pink>
+        <s2.purple>Purple</s2.purple>
+        <s2.avatar>Profile picture</s2.avatar>
+        <s2.username>Profile name</s2.username>
+        <s2.custom>Custom</s2.custom>
+        <s2.default>Default</s2.default>
+        <s2.none>None</s2.none>
+        <s2.yes>Yes</s2.yes>
+        <s2.no>No</s2.no>
+        <s2.sysdesc>Show system description</s2.sysdesc>
+        <s2.shortcuts>Show system statistics (round buttons)</s2.shortcuts>
+        <s2.animbg>Animated background</s2.animbg>
+        <s2.anim>Animated transitions</s2.anim>
+        <s2.navsound>Navigation sounds</s2.navsound>
+        <s2.click>Soft click</s2.click>
+        <s2.bubble>Bubble</s2.bubble>
+        <s2.splash>Loading screen</s2.splash>
+        <s2.splashlogo>Centered logo</s2.splashlogo>
+        <s2.splashprofile>Profile</s2.splashprofile>
+        <s2.hotkeys>Show hotkey guide when a game starts</s2.hotkeys>
+        <s2.tileimage>Tile image</s2.tileimage>
+        <s2.box>box</s2.box>
+        <s2.screenshot>screenshot</s2.screenshot>
+        <s2.gameinfo>Show game information</s2.gameinfo>
+        <s2.gamedesc>Show game description</s2.gamedesc>
+        <s2.gamevideo>Game videos</s2.gamevideo>
+        <s2.videowindow>In a window</s2.videowindow>
+        <s2.videobg>As background</s2.videobg>
+        <s2.videooff>Off</s2.videooff>
+        <s2.videoaudio>Game video sound</s2.videoaudio>
+        <s2.videodelay>Video delay</s2.videodelay>
+        <s2.listbg>Game list background</s2.listbg>
+        <s2.plain>Plain</s2.plain>
+        <s2.gridtitles>Show titles in the library</s2.gridtitles>
+        <s2.viewhome>Home (Switch 2)</s2.viewhome>
+        <s2.viewlibrary>Library</s2.viewlibrary>
+        <s2.viewhero>Spotlight</s2.viewhero>
+        <s2.viewfull>Full grid</s2.viewfull>
+        <s2.viewclassic>Classic</s2.viewclassic>
+        <s2.viewdetails>Details</s2.viewdetails>
+        <s2.games>games</s2.games>
+        <s2.loading>Loading</s2.loading>
+        <s2.starting>Starting</s2.starting>
+        <s2.unknown>Unknown</s2.unknown>
+        <s2.player>Player</s2.player>
+        <s2.hk.title>Hotkeys (HOTKEY +)</s2.hk.title>
+        <s2.hk.start>START  exit game</s2.hk.start>
+        <s2.hk.b>B  RetroArch menu</s2.hk.b>
+        <s2.hk.y>Y  save state</s2.hk.y>
+        <s2.hk.x>X  load state</s2.hk.x>
+        <s2.hk.a>A  screenshot</s2.hk.a>
+        <s2.hk.lr>L1 / R1  change slot</s2.hk.lr>
+        <s2.by>Theme by Amaro Netto · CTRL+3</s2.by>
+        <s2.defaultdesc>Choose a game and press A to play.</s2.defaultdesc>
+    </variables>
+    <variables lang="pt">
+        <s2.aspect>Tipo de tela</s2.aspect>
+        <s2.detected>detectado</s2.detected>
+        <s2.scheme>Esquema de cores</s2.scheme>
+        <s2.dark>Escuro</s2.dark>
+        <s2.light>Claro</s2.light>
+        <s2.accent>Cor de destaque</s2.accent>
+        <s2.turquoise>Turquesa</s2.turquoise>
+        <s2.neonblue>Azul neon</s2.neonblue>
+        <s2.neonred>Vermelho neon</s2.neonred>
+        <s2.yellow>Amarelo</s2.yellow>
+        <s2.green>Verde</s2.green>
+        <s2.pink>Rosa</s2.pink>
+        <s2.purple>Roxo</s2.purple>
+        <s2.avatar>Foto do perfil</s2.avatar>
+        <s2.username>Nome do perfil</s2.username>
+        <s2.custom>Personalizado</s2.custom>
+        <s2.default>Padrão</s2.default>
+        <s2.none>Nenhum</s2.none>
+        <s2.yes>Sim</s2.yes>
+        <s2.no>Não</s2.no>
+        <s2.sysdesc>Mostrar descrição do sistema</s2.sysdesc>
+        <s2.shortcuts>Mostrar estatísticas do sistema (botões redondos)</s2.shortcuts>
+        <s2.animbg>Fundo animado</s2.animbg>
+        <s2.anim>Transições animadas</s2.anim>
+        <s2.navsound>Sons de navegação</s2.navsound>
+        <s2.click>Clique suave</s2.click>
+        <s2.bubble>Bolha</s2.bubble>
+        <s2.splash>Tela de carregamento</s2.splash>
+        <s2.splashlogo>Logo central</s2.splashlogo>
+        <s2.splashprofile>Perfil</s2.splashprofile>
+        <s2.hotkeys>Mostrar guia de atalhos ao abrir jogo</s2.hotkeys>
+        <s2.tileimage>Imagem do bloco</s2.tileimage>
+        <s2.box>caixa</s2.box>
+        <s2.screenshot>captura</s2.screenshot>
+        <s2.gameinfo>Mostrar informações do jogo</s2.gameinfo>
+        <s2.gamedesc>Mostrar descrição do jogo</s2.gamedesc>
+        <s2.gamevideo>Vídeos dos jogos</s2.gamevideo>
+        <s2.videowindow>Em janela</s2.videowindow>
+        <s2.videobg>No fundo</s2.videobg>
+        <s2.videooff>Desligado</s2.videooff>
+        <s2.videoaudio>Som dos vídeos</s2.videoaudio>
+        <s2.videodelay>Atraso do vídeo</s2.videodelay>
+        <s2.listbg>Fundo da lista de jogos</s2.listbg>
+        <s2.plain>Liso</s2.plain>
+        <s2.gridtitles>Mostrar títulos na biblioteca</s2.gridtitles>
+        <s2.viewhome>Home (Switch 2)</s2.viewhome>
+        <s2.viewlibrary>Biblioteca</s2.viewlibrary>
+        <s2.viewhero>Destaque</s2.viewhero>
+        <s2.viewfull>Grade cheia</s2.viewfull>
+        <s2.viewclassic>Clássica</s2.viewclassic>
+        <s2.viewdetails>Detalhes</s2.viewdetails>
+        <s2.games>jogos</s2.games>
+        <s2.loading>Carregando</s2.loading>
+        <s2.starting>Iniciando</s2.starting>
+        <s2.unknown>Desconhecido</s2.unknown>
+        <s2.player>Jogador</s2.player>
+        <s2.hk.title>Atalhos (HOTKEY +)</s2.hk.title>
+        <s2.hk.start>START  sair do jogo</s2.hk.start>
+        <s2.hk.b>B  menu do RetroArch</s2.hk.b>
+        <s2.hk.y>Y  salvar estado</s2.hk.y>
+        <s2.hk.x>X  carregar estado</s2.hk.x>
+        <s2.hk.a>A  captura de tela</s2.hk.a>
+        <s2.hk.lr>L1 / R1  trocar slot</s2.hk.lr>
+        <s2.by>Tema por Amaro Netto · CTRL+3</s2.by>
+        <s2.defaultdesc>Escolha um jogo e aperte A para jogar.</s2.defaultdesc>
+    </variables>
+    <variables lang="es">
+        <s2.aspect>Tipo de pantalla</s2.aspect>
+        <s2.detected>detectado</s2.detected>
+        <s2.scheme>Esquema de colores</s2.scheme>
+        <s2.dark>Oscuro</s2.dark>
+        <s2.light>Claro</s2.light>
+        <s2.accent>Color de resalte</s2.accent>
+        <s2.turquoise>Turquesa</s2.turquoise>
+        <s2.neonblue>Azul neón</s2.neonblue>
+        <s2.neonred>Rojo neón</s2.neonred>
+        <s2.yellow>Amarillo</s2.yellow>
+        <s2.green>Verde</s2.green>
+        <s2.pink>Rosa</s2.pink>
+        <s2.purple>Morado</s2.purple>
+        <s2.avatar>Foto de perfil</s2.avatar>
+        <s2.username>Nombre de perfil</s2.username>
+        <s2.custom>Personalizado</s2.custom>
+        <s2.default>Predeterminado</s2.default>
+        <s2.none>Ninguno</s2.none>
+        <s2.yes>Sí</s2.yes>
+        <s2.no>No</s2.no>
+        <s2.sysdesc>Mostrar descripción del sistema</s2.sysdesc>
+        <s2.shortcuts>Mostrar estadísticas del sistema (botones redondos)</s2.shortcuts>
+        <s2.animbg>Fondo animado</s2.animbg>
+        <s2.anim>Transiciones animadas</s2.anim>
+        <s2.navsound>Sonidos de navegación</s2.navsound>
+        <s2.click>Clic suave</s2.click>
+        <s2.bubble>Burbuja</s2.bubble>
+        <s2.splash>Pantalla de carga</s2.splash>
+        <s2.splashlogo>Logo central</s2.splashlogo>
+        <s2.splashprofile>Perfil</s2.splashprofile>
+        <s2.hotkeys>Mostrar guía de atajos al abrir juego</s2.hotkeys>
+        <s2.tileimage>Imagen del bloque</s2.tileimage>
+        <s2.box>caja</s2.box>
+        <s2.screenshot>captura</s2.screenshot>
+        <s2.gameinfo>Mostrar información del juego</s2.gameinfo>
+        <s2.gamedesc>Mostrar descripción del juego</s2.gamedesc>
+        <s2.gamevideo>Vídeos de juegos</s2.gamevideo>
+        <s2.videowindow>En ventana</s2.videowindow>
+        <s2.videobg>De fondo</s2.videobg>
+        <s2.videooff>Desactivado</s2.videooff>
+        <s2.videoaudio>Sonido de vídeos</s2.videoaudio>
+        <s2.videodelay>Retraso del vídeo</s2.videodelay>
+        <s2.listbg>Fondo de la lista</s2.listbg>
+        <s2.plain>Liso</s2.plain>
+        <s2.gridtitles>Mostrar títulos en la biblioteca</s2.gridtitles>
+        <s2.viewhome>Inicio (Switch 2)</s2.viewhome>
+        <s2.viewlibrary>Biblioteca</s2.viewlibrary>
+        <s2.viewhero>Destacado</s2.viewhero>
+        <s2.viewfull>Cuadrícula completa</s2.viewfull>
+        <s2.viewclassic>Clásica</s2.viewclassic>
+        <s2.viewdetails>Detalles</s2.viewdetails>
+        <s2.games>juegos</s2.games>
+        <s2.loading>Cargando</s2.loading>
+        <s2.starting>Iniciando</s2.starting>
+        <s2.unknown>Desconocido</s2.unknown>
+        <s2.player>Jugador</s2.player>
+        <s2.hk.title>Atajos (HOTKEY +)</s2.hk.title>
+        <s2.hk.start>START  salir del juego</s2.hk.start>
+        <s2.hk.b>B  menú de RetroArch</s2.hk.b>
+        <s2.hk.y>Y  guardar estado</s2.hk.y>
+        <s2.hk.x>X  cargar estado</s2.hk.x>
+        <s2.hk.a>A  captura de pantalla</s2.hk.a>
+        <s2.hk.lr>L1 / R1  cambiar ranura</s2.hk.lr>
+        <s2.by>Tema por Amaro Netto · CTRL+3</s2.by>
+        <s2.defaultdesc>Elige un juego y pulsa A para jugar.</s2.defaultdesc>
+    </variables>
+</theme>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "atari5200" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Atari's 1982 successor to the 2600, based on its 8-bit computers, with an analog joystick and a numeric keypad.</text>
+            <text lang="pt">Sucessor do Atari 2600, de 1982, baseado nos computadores de 8 bits da marca, com joystick analógico e teclado numérico.</text>
+            <text lang="es">Sucesora del Atari 2600, de 1982, basada en sus ordenadores de 8 bits, con joystick analógico y teclado numérico.</text>
+        </text>
+    </view>
+</theme>

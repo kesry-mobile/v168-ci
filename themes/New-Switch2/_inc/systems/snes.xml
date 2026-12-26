@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "snes" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's 16-bit console from 1990 (Super Famicom in Japan). Famous for Mode 7 graphics, rich sound and some of the most loved RPGs and platformers ever made.</text>
+            <text lang="pt">Console de 16 bits da Nintendo de 1990 (Super Famicom no Japão). Ficou famoso pelos gráficos em Mode 7, pelo som caprichado e por alguns dos RPGs e jogos de plataforma mais amados da história.</text>
+            <text lang="es">Consola de 16 bits de Nintendo de 1990 (Super Famicom en Japón). Famosa por el Mode 7, su gran sonido y algunos de los RPG y plataformas más queridos.</text>
+        </text>
+    </view>
+</theme>

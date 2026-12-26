@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "pcengine" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>NEC and Hudson's 1987 console (TurboGrafx-16 in the West), tiny in size and famous for its shooters.</text>
+            <text lang="pt">Console da NEC e da Hudson de 1987 (TurboGrafx-16 no Ocidente), minúsculo e famoso pelos jogos de nave.</text>
+            <text lang="es">Consola de NEC y Hudson de 1987 (TurboGrafx-16 en Occidente), diminuta y famosa por sus shooters.</text>
+        </text>
+    </view>
+</theme>

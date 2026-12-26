@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Tela de sistemas no estilo da Home do Switch 2 (fileira de blocos quadrados)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <!-- Música de fundo: coloque arquivos .ogg ou .mp3 em _inc/music/ -->
+        <sound name="directory">
+            <path>${themePath}/_inc/music/</path>
+        </sound>
+
+        <!-- Arte do bloco de cada sistema (lida pelo carrossel como {system:logo}) -->
+        <image name="logo">
+            <path>${themePath}/_inc/logos/${system.theme}.png</path>
+            <linearSmooth>true</linearSmooth>
+        </image>
+        <text name="logoText">
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <color>${textColor}</color>
+        </text>
+
+        <!-- Fileira de blocos: o bloco selecionado fica fixo à esquerda, como no Switch -->
+        <carousel name="systemcarousel">
+            <type>horizontal</type>
+            <pos>0 ${rowY}</pos>
+            <size>${rowCarouselW} ${tileH}</size>
+            <logoSize>${tileW} ${tileH}</logoSize>
+            <logoPos>${rowX} 0</logoPos>
+            <logoAlignment>top</logoAlignment>
+            <maxLogoCount>13</maxLogoCount>
+            <logoScale>1</logoScale>
+            <minLogoOpacity>1</minLogoOpacity>
+            <color>00000000</color>
+            <defaultTransition>slide</defaultTransition>
+            <transitionSpeed>280</transitionSpeed>
+            <systemInfoDelay>0</systemInfoDelay>
+            <zIndex>40</zIndex>
+            <itemTemplate>
+                <container>
+                    <!-- Cartão de fundo só nos consoles; coleções (todos os jogos,
+                         favoritos etc.) mostram apenas o ícone delas, sem cartão -->
+                    <image name="tile-card" pos="0.5 0.5" origin="0.5 0.5" size="1 1">
+                        <path>${themePath}/_inc/ui/tile-card.png</path>
+                        <color>${cardColor}</color>
+                        <visible>!{system:collection}</visible>
+                    </image>
+                    <image name="tile-art" pos="0.5 0.5" origin="0.5 0.5" size="1 1" linearSmooth="true">
+                        <path>{system:logo}</path>
+                        <roundCorners>0.12</roundCorners>
+                        <visible>exists({system:logo})</visible>
+                    </image>
+                    <text name="tile-name" pos="0.5 0.5" origin="0.5 0.5" size="0.86 0.8" alignment="center" verticalAlignment="center" multiLine="true">
+                        <text>{system:fullName}</text>
+                        <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+                        <fontSize>0.034</fontSize>
+                        <color>${textColor}</color>
+                        <visible>!exists({system:logo})</visible>
+                    </text>
+                </container>
+            </itemTemplate>
+        </carousel>
+
+        <!-- Moldura do bloco selecionado (pulsa, como no Switch) -->
+        <image name="s2-frame" extra="static">
+            <origin>0.5 0.5</origin>
+            <pos>${rowFrameX} ${rowFrameY}</pos>
+            <size>${rowFrameW} ${rowFrameH}</size>
+            <path>${themePath}/_inc/ui/tile-frame.png</path>
+            <color>${accentColor}</color>
+            <zIndex>45</zIndex>
+            <storyboard>
+                <animation property="opacity" from="1" to="0.45" duration="900" mode="easeInOut" autoreverse="true" repeat="forever" />
+            </storyboard>
+        </image>
+
+        <!-- Nome do sistema acima do bloco: desativado (o bloco já mostra o nome) -->
+        <text name="s2-title" extra="true" visible="false">
+            <pos>${rowX} ${rowTitleY}</pos>
+            <size>0.7 0.055</size>
+            <text>${system.fullName}</text>
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.04</fontSize>
+            <color>${accentColor}</color>
+            <alignment>left</alignment>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Fabricante · ano · tipo -->
+        <text name="s2-sysinfo" extra="true">
+            <pos>${rowX} ${rowInfoY}</pos>
+            <size>0.5 0.04</size>
+            <text>${system.manufacturer}  ·  ${system.releaseYear}  ·  ${system.hardwareType}</text>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.026</fontSize>
+            <color>${text2Color}</color>
+            <alignment>left</alignment>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Quantidade de jogos (texto nativo do Batocera) -->
+        <text name="systemInfo">
+            <pos>0.44 ${rowInfoY}</pos>
+            <size>0.5 0.04</size>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.026</fontSize>
+            <color>${text2Color}</color>
+            <backgroundColor>00000000</backgroundColor>
+            <alignment>right</alignment>
+            <forceUppercase>false</forceUppercase>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Descrição (preenchida por _inc/systems/<sistema>.xml quando existir) -->
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <pos>${rowX} 0.675</pos>
+            <size>0.88 0.07</size>
+            <text> </text>
+            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
+            <fontSize>0.024</fontSize>
+            <lineSpacing>1.35</lineSpacing>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+            <verticalAlignment>top</verticalAlignment>
+            <autoScroll>vertical</autoScroll>
+            <autoScrollDelay>4000</autoScrollDelay>
+            <autoScrollSpeed>600</autoScrollSpeed>
+            <zIndex>50</zIndex>
+        </text>
+
+        <!-- Atalhos redondos: estatísticas do sistema selecionado
+             1 jogos · 2 favoritos · 3 jogos já jogados · 4 partidas · 5 tempo de jogo · 6 última vez -->
+        <image name="s2-sc1-bg, s2-sc2-bg, s2-sc3-bg, s2-sc4-bg, s2-sc5-bg, s2-sc6-bg" extra="static" ifSubset="shortcuts:yes">
+            <origin>0.5 0.5</origin>
+            <size>${shortcutW} ${shortcutH}</size>
+            <path>${themePath}/_inc/ui/circle.png</path>
+            <color>${cardColor}</color>
+            <zIndex>50</zIndex>
+        </image>
+        <image name="s2-sc1, s2-sc2, s2-sc3, s2-sc4, s2-sc5, s2-sc6" extra="static" ifSubset="shortcuts:yes">
+            <origin>0.5 0.5</origin>
+            <size>${shortcutIconW} ${shortcutIconH}</size>
+            <color>${textColor}</color>
+            <zIndex>51</zIndex>
+        </image>
+        <text name="s2-sc1-val, s2-sc2-val, s2-sc3-val, s2-sc4-val, s2-sc5-val, s2-sc6-val" extra="true" ifSubset="shortcuts:yes">
+            <origin>0.5 0</origin>
+            <size>0.11 0.032</size>
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.022</fontSize>
+            <color>${text2Color}</color>
+            <alignment>center</alignment>
+            <zIndex>51</zIndex>
+        </text>
+        <image name="s2-sc1-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut1X} 0.8</pos></image>
+        <image name="s2-sc2-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut2X} 0.8</pos></image>
+        <image name="s2-sc3-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut3X} 0.8</pos></image>
+        <image name="s2-sc4-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut4X} 0.8</pos></image>
+        <image name="s2-sc5-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut5X} 0.8</pos></image>
+        <image name="s2-sc6-bg" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut6X} 0.8</pos></image>
+        <image name="s2-sc1" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut1X} 0.8</pos><path>${themePath}/_inc/icons/s2/controller.svg</path><color>${accentColor}</color></image>
+        <image name="s2-sc2" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut2X} 0.8</pos><path>${themePath}/_inc/icons/s2/favorite.svg</path><color>FF3C50</color></image>
+        <image name="s2-sc3" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut3X} 0.8</pos><path>${themePath}/_inc/icons/s2/play.svg</path><color>3CDC64</color></image>
+        <image name="s2-sc4" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut4X} 0.8</pos><path>${themePath}/_inc/icons/s2/stats.svg</path><color>FF8A00</color></image>
+        <image name="s2-sc5" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut5X} 0.8</pos><path>${themePath}/_inc/icons/s2/time.svg</path><color>00A8F0</color></image>
+        <image name="s2-sc6" extra="static" ifSubset="shortcuts:yes"><pos>${shortcut6X} 0.8</pos><path>${themePath}/_inc/icons/s2/calendar.svg</path><color>${textColor}</color></image>
+        <text name="s2-sc1-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut1X} 0.847</pos><text>{system:total}</text></text>
+        <text name="s2-sc2-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut2X} 0.847</pos><text>{system:favorites}</text></text>
+        <text name="s2-sc3-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut3X} 0.847</pos><text>{system:gamesPlayed}</text></text>
+        <text name="s2-sc4-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut4X} 0.847</pos><text>{system:played}</text></text>
+        <text name="s2-sc5-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut5X} 0.847</pos><text>{system:gameTime}</text></text>
+        <text name="s2-sc6-val" extra="true" ifSubset="shortcuts:yes"><pos>${shortcut6X} 0.847</pos><text>{system:lastPlayedDate}</text></text>
+
+        <!-- Elementos nativos que não usamos -->
+        <image name="system-info-panel" visible="false" />
+        <text name="system-name" visible="false" />
+    </view>
+</theme>

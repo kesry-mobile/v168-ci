@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "sega32x" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Sega's 1994 add-on that plugged into the Mega Drive cartridge slot to add 32-bit power.</text>
+            <text lang="pt">Acessório da Sega de 1994 que encaixava no slot de cartucho do Mega Drive para dar poder de 32 bits.</text>
+            <text lang="es">Accesorio de Sega de 1994 que se conectaba a la ranura de cartucho de la Mega Drive para darle potencia de 32 bits.</text>
+        </text>
+    </view>
+</theme>

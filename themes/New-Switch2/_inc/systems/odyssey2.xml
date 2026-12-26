@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "odyssey2" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Magnavox Odyssey 2, from 1978, sold in Brazil by Philips. It had a full keyboard built into the console.</text>
+            <text lang="pt">Magnavox Odyssey 2, de 1978, vendido no Brasil pela Philips como Odyssey. Tinha um teclado completo no próprio console.</text>
+            <text lang="es">Magnavox Odyssey 2, de 1978, vendida en Europa como Philips Videopac. Tenía un teclado completo en la consola.</text>
+        </text>
+    </view>
+</theme>

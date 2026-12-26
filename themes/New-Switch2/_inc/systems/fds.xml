@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "fds" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Famicom Disk System, the 1986 disk drive for the Japanese Famicom, where Zelda and Metroid first appeared.</text>
+            <text lang="pt">Famicom Disk System, o leitor de disquetes de 1986 do Famicom japonês, onde Zelda e Metroid estrearam.</text>
+            <text lang="es">Famicom Disk System, la disquetera de 1986 de la Famicom japonesa, donde debutaron Zelda y Metroid.</text>
+        </text>
+    </view>
+</theme>

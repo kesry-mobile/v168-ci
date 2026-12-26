@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "cps1" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Capcom Play System, Capcom's 1988 arcade board, home of Street Fighter II, Final Fight and Ghouls'n Ghosts.</text>
+            <text lang="pt">Capcom Play System, a placa de fliperama da Capcom de 1988, casa de Street Fighter II, Final Fight e Ghouls'n Ghosts.</text>
+            <text lang="es">Capcom Play System, la placa arcade de Capcom de 1988, hogar de Street Fighter II, Final Fight y Ghouls'n Ghosts.</text>
+        </text>
+    </view>
+</theme>

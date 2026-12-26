@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "gb" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Nintendo's 1989 handheld. Simple, tough and with a battery that lasted for hours, it made portable gaming a worldwide habit.</text>
+            <text lang="pt">Portátil da Nintendo de 1989. Simples, resistente e com bateria que durava horas, transformou o jogo portátil em hábito no mundo todo.</text>
+            <text lang="es">Portátil de Nintendo de 1989. Simple, resistente y con gran autonomía, convirtió el juego portátil en un hábito mundial.</text>
+        </text>
+    </view>
+</theme>

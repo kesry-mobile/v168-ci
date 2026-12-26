@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Nome do perfil personalizado
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+
+ Troque "Jogador" pelo nome que quer ver no canto superior esquerdo e salve.
+ Depois escolha em Opções do tema > Nome do perfil > Personalizado.
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <variables>
+        <custom.nick>Jogador</custom.nick>
+    </variables>
+</theme>

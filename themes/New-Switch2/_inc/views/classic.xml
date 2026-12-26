@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module View "Clássica": grade de capas à esquerda e painel de informações à direita
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 22/12/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+
+ Inspirada no primeiro tema do autor: capas em 4 colunas e, ao lado,
+ logo do jogo, ficha técnica, descrição, screenshot, vídeo, selos e nota.
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <customView name="s2classic" inherits="grid" displayName="${s2.viewclassic}">
+        <!-- Grade de capas (sem títulos, como no tema antigo) -->
+        <imagegrid name="gamegrid">
+            <pos>0.04 0.15</pos>
+            <size>0.44 0.72</size>
+            <autoLayout>4 3</autoLayout>
+            <margin>0.01 0.016</margin>
+            <imageSource>thumbnail</imageSource>
+            <scrollbarAlignment>outer right</scrollbarAlignment>
+        </imagegrid>
+        <text name="gridtile" visible="false" />
+
+        <!-- Painel da direita -->
+        <image name="s2-classic-panel" extra="static">
+            <pos>0.51 0.15</pos>
+            <size>0.45 0.72</size>
+            <path>${themePath}/_inc/ui/panel.png</path>
+            <color>${cardColor}</color>
+            <zIndex>30</zIndex>
+        </image>
+
+        <!-- Logo do jogo; sem logo, mostra o nome -->
+        <image name="md_marquee">
+            <visible>true</visible>
+            <origin>0.5 0.5</origin>
+            <pos>0.735 0.235</pos>
+            <maxSize>0.34 0.1</maxSize>
+            <linearSmooth>true</linearSmooth>
+            <zIndex>50</zIndex>
+        </image>
+        <text name="s2-gametitle">
+            <pos>0.53 0.205</pos>
+            <size>0.41 0.06</size>
+            <fontSize>0.036</fontSize>
+            <alignment>center</alignment>
+            <visible>empty({game:marquee})</visible>
+        </text>
+
+        <!-- Ficha técnica em duas colunas -->
+        <text name="md_lbl_developer, md_lbl_genre, md_lbl_players, md_lbl_releasedate, md_lbl_lastplayed, md_lbl_playcount">
+            <visible>true</visible>
+            <size>0.09 0.032</size>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.021</fontSize>
+            <color>${text2Color}</color>
+            <alignment>left</alignment>
+            <zIndex>50</zIndex>
+        </text>
+        <text name="md_developer, md_genre, md_players, md_playcount">
+            <visible>true</visible>
+            <size>0.12 0.032</size>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.021</fontSize>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+            <zIndex>50</zIndex>
+        </text>
+        <text name="md_lbl_developer"><pos>0.53 0.3</pos></text>
+        <text name="md_lbl_genre"><pos>0.53 0.335</pos></text>
+        <text name="md_lbl_players"><pos>0.53 0.37</pos></text>
+        <text name="md_lbl_releasedate"><pos>0.75 0.3</pos></text>
+        <text name="md_lbl_lastplayed"><pos>0.75 0.335</pos></text>
+        <text name="md_lbl_playcount"><pos>0.75 0.37</pos></text>
+        <text name="md_developer"><pos>0.62 0.3</pos></text>
+        <text name="md_genre"><pos>0.62 0.335</pos></text>
+        <text name="md_players"><pos>0.62 0.37</pos></text>
+        <text name="md_playcount"><pos>0.84 0.37</pos></text>
+        <datetime name="md_releasedate">
+            <visible>true</visible>
+            <origin>0 0</origin>
+            <pos>0.84 0.3</pos>
+            <size>0.11 0.032</size>
+            <format>%d/%m/%Y</format>
+            <fontSize>0.021</fontSize>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+        </datetime>
+        <datetime name="md_lastplayed">
+            <visible>true</visible>
+            <pos>0.84 0.335</pos>
+            <size>0.11 0.032</size>
+            <displayRelative>true</displayRelative>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.021</fontSize>
+            <color>${textColor}</color>
+            <alignment>left</alignment>
+            <zIndex>50</zIndex>
+        </datetime>
+
+        <!-- Descrição -->
+        <text name="md_description">
+            <visible>true</visible>
+            <pos>0.53 0.42</pos>
+            <size>0.41 0.17</size>
+            <fontSize>0.021</fontSize>
+            <autoScroll>vertical</autoScroll>
+            <autoScrollDelay>4000</autoScrollDelay>
+            <autoScrollSpeed>600</autoScrollSpeed>
+        </text>
+
+        <!-- Screenshot e vídeo lado a lado -->
+        <image name="md_image">
+            <visible>true</visible>
+            <origin>0.5 0.5</origin>
+            <pos>0.63 0.7</pos>
+            <maxSize>0.19 0.17</maxSize>
+            <roundCorners>0.06</roundCorners>
+            <zIndex>50</zIndex>
+        </image>
+        <video name="md_video">
+            <visible>true</visible>
+            <origin>0.5 0.5</origin>
+            <pos>0.84 0.7</pos>
+            <maxSize>0.19 0.17</maxSize>
+            <opacity>1</opacity>
+            <roundCorners>0.06</roundCorners>
+            <showSnapshotNoVideo>true</showSnapshotNoVideo>
+            <zIndex>50</zIndex>
+        </video>
+        <video name="md_video" ifSubset="game-video:off">
+            <visible>false</visible>
+        </video>
+
+        <!-- Selos e nota no rodapé do painel -->
+        <stackpanel name="s2-infobar">
+            <visible>true</visible>
+            <pos>0.53 0.81</pos>
+            <size>0.25 0.034</size>
+        </stackpanel>
+        <image name="s2-i-genre, s2-i-players" visible="false" />
+        <text name="s2-t-genre, s2-t-players" visible="false" />
+        <rating name="md_rating">
+            <visible>true</visible>
+            <origin>1 0</origin>
+            <pos>0.94 0.812</pos>
+        </rating>
+    </customView>
+</theme>

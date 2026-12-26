@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "pc" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>MS-DOS PC games from the 80s and 90s: adventures, shooters, strategy and the classics that defined PC gaming.</text>
+            <text lang="pt">Jogos de PC do MS-DOS dos anos 80 e 90: aventuras, tiro, estratégia e os clássicos que definiram os jogos de computador.</text>
+            <text lang="es">Juegos de PC de MS-DOS de los 80 y 90: aventuras, disparos, estrategia y los clásicos que definieron el juego en PC.</text>
+        </text>
+    </view>
+</theme>

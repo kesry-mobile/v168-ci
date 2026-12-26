@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Tela de carregamento do EmulationStation (estilos "Perfil" e "Logo central")
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <include>${themePath}/theme.xml</include>
+
+    <view name="splash">
+        <splash name="splash">
+            <backgroundColor>${bgColor}</backgroundColor>
+        </splash>
+
+        <image name="background">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.5</pos>
+            <minSize>1 1</minSize>
+            <path>${themePath}/_inc/ui/pixel.png</path>
+            <color>${bgColor}</color>
+            <colorEnd>${bg2Color}</colorEnd>
+            <gradientType>vertical</gradientType>
+        </image>
+        <image name="background" ifSubset="splash-style:logo">
+            <path>${themePath}/_inc/other/splash-background.png</path>
+            <color>FFFFFFFF</color>
+            <colorEnd>FFFFFFFF</colorEnd>
+        </image>
+
+        <!-- Estilo "Perfil": avatar com anel na cor de destaque e nome -->
+        <image name="s2-splash-ring" extra="true" ifSubset="splash-style:perfil">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.42</pos>
+            <size>${avatarRingW} ${avatarRingH}</size>
+            <scale>2.4</scale>
+            <path>${themePath}/_inc/ui/ring.png</path>
+            <color>${accentColor}</color>
+            <storyboard>
+                <animation property="opacity" from="1" to="0.4" duration="900" mode="easeInOut" autoreverse="true" repeat="forever" />
+            </storyboard>
+        </image>
+        <image name="s2-splash-avatar" extra="true" ifSubset="splash-style:perfil">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.42</pos>
+            <size>${avatarW} ${avatarH}</size>
+            <scale>2.4</scale>
+            <path>${themePath}/_inc/images/user-icon.png</path>
+            <path ifSubset="avatar:custom">${themePath}/custom-avatar.png</path>
+            <path ifSubset="avatar:controle|estrela|raio|coracao|cogumelo|fantasma">${themePath}/_inc/avatars/${subset.avatar}.svg</path>
+            <roundCorners>0.5</roundCorners>
+            <linearSmooth>true</linearSmooth>
+        </image>
+        <text name="s2-splash-name" extra="true" ifSubset="splash-style:perfil">
+            <origin>0.5 0</origin>
+            <pos>0.5 0.56</pos>
+            <size>0.6 0.06</size>
+            <text>${custom.nick}</text>
+            <text ifSubset="username:cheevos">${global.cheevos.username}</text>
+            <text ifSubset="username:netplay">${global.netplay.username}</text>
+            <visible ifSubset="username:none">false</visible>
+            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
+            <fontSize>0.045</fontSize>
+            <color>${textColor}</color>
+            <alignment>center</alignment>
+        </text>
+
+        <image name="progressbar">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.86</pos>
+            <size>0.3 0.006</size>
+            <path>${themePath}/_inc/ui/pill.png</path>
+            <color>${lineColor}</color>
+            <colorEnd>${lineColor}</colorEnd>
+        </image>
+        <image name="progressbar:active">
+            <color>${accentColor}</color>
+            <colorEnd>${accentColor}</colorEnd>
+        </image>
+        <text name="label">
+            <origin>0.5 0.5</origin>
+            <pos>0.5 0.82</pos>
+            <size>0.6 0.04</size>
+            <alignment>center</alignment>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.026</fontSize>
+            <color>${text2Color}</color>
+            <forceUppercase>false</forceUppercase>
+        </text>
+
+        <!-- Assinatura de autoria (Lei 9.609/1998) -->
+        <text name="s2-credit" extra="true">
+            <origin>1 1</origin>
+            <pos>0.97 0.975</pos>
+            <size>0.5 0.03</size>
+            <text>New Switch 2 · ${s2.by}</text>
+            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
+            <fontSize>0.018</fontSize>
+            <color>${text2Color}</color>
+            <alignment>right</alignment>
+        </text>
+    </view>
+</theme>

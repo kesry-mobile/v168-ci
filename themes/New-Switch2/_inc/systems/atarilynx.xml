@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "atarilynx" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Atari's 1989 handheld with a backlit color screen, hardware sprite scaling and the option to play upside down for lefties.</text>
+            <text lang="pt">Portátil da Atari de 1989 com tela colorida iluminada, zoom de sprites por hardware e opção de jogar de cabeça para baixo para canhotos.</text>
+            <text lang="es">Portátil de Atari de 1989 con pantalla a color iluminada, escalado de sprites por hardware y modo invertido para zurdos.</text>
+        </text>
+    </view>
+</theme>

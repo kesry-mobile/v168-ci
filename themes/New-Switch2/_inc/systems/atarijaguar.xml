@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "atarijaguar" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Atari's last console, released in 1993 and marketed as the first 64-bit system.</text>
+            <text lang="pt">Último console da Atari, lançado em 1993 e vendido como o primeiro sistema de 64 bits.</text>
+            <text lang="es">Última consola de Atari, lanzada en 1993 y vendida como el primer sistema de 64 bits.</text>
+        </text>
+    </view>
+</theme>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "model2" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Sega's 1993 3D arcade board: Daytona USA, Virtua Fighter 2, Sega Rally and The House of the Dead.</text>
+            <text lang="pt">Placa 3D de fliperama da Sega de 1993: Daytona USA, Virtua Fighter 2, Sega Rally e The House of the Dead.</text>
+            <text lang="es">Placa arcade 3D de Sega de 1993: Daytona USA, Virtua Fighter 2, Sega Rally y The House of the Dead.</text>
+        </text>
+    </view>
+</theme>

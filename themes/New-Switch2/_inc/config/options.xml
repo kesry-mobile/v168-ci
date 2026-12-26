@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Menu de opções do tema (subsets que aparecem em Configurações > Interface > Opções do tema)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0. Ideias de funcionalidades inspiradas no
+ tema PlayStation-X (pajarorrojo); nenhum código ou arte dele foi copiado.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <!-- ============ GERAL ============ -->
+    <subset name="aspect-ratio" displayName="${s2.aspect}">
+        <include if="${screen.ratio} == '16/9'" name="16-9" displayName="16:9 (${s2.detected})" />
+        <include if="${screen.ratio} == '16/10'" name="16-10" displayName="16:10 (${s2.detected})" />
+        <include if="${screen.ratio} == '4/3'" name="4-3" displayName="4:3 (${s2.detected})" />
+        <include if="${screen.ratio} == '3/2'" name="3-2" displayName="3:2 (${s2.detected})" />
+        <include if="${screen.ratio} == '21/9'" name="21-9" displayName="21:9 (${s2.detected})" />
+        <include if="${screen.ratio} == '5/4'" name="5-4" displayName="5:4 (${s2.detected})" />
+        <include if="${screen.width} == '800' &amp;&amp; ${screen.height} == '480'" name="5-3" displayName="5:3 (${s2.detected})" />
+        <include name="16-9" displayName="16:9" />
+        <include name="16-10" displayName="16:10" />
+        <include name="4-3" displayName="4:3" />
+        <include name="3-2" displayName="3:2" />
+        <include name="21-9" displayName="21:9" />
+        <include name="5-3" displayName="5:3" />
+        <include name="5-4" displayName="5:4" />
+    </subset>
+
+    <subset name="color-scheme" displayName="${s2.scheme}">
+        <include name="dark" displayName="${s2.dark}" />
+        <include name="light" displayName="${s2.light}" />
+    </subset>
+
+    <subset name="accent" displayName="${s2.accent}">
+        <include name="turquesa" displayName="${s2.turquoise}" />
+        <include name="azul" displayName="${s2.neonblue}" />
+        <include name="vermelho" displayName="${s2.neonred}" />
+        <include name="amarelo" displayName="${s2.yellow}" />
+        <include name="verde" displayName="${s2.green}" />
+        <include name="rosa" displayName="${s2.pink}" />
+        <include name="roxo" displayName="${s2.purple}" />
+    </subset>
+
+    <subset name="avatar" displayName="${s2.avatar}">
+        <include name="padrao" displayName="${s2.default}" />
+        <include name="custom" displayName="${s2.custom} (custom-avatar.png)" />
+        <include name="controle" displayName="Controle" />
+        <include name="estrela" displayName="Estrela" />
+        <include name="raio" displayName="Raio" />
+        <include name="coracao" displayName="Coração" />
+        <include name="cogumelo" displayName="Cogumelo" />
+        <include name="fantasma" displayName="Fantasma" />
+    </subset>
+
+    <subset name="username" displayName="${s2.username}">
+        <include if="{global.cheevos} == true" name="cheevos" displayName="RetroAchievements: ${global.cheevos.username}" />
+        <include if="{global.netplay} == true" name="netplay" displayName="Netplay: ${global.netplay.username}" />
+        <include name="custom" displayName="${s2.custom}: ${custom.nick}" />
+        <include name="none" displayName="${s2.none}" />
+    </subset>
+
+    <subset name="system-description" displayName="${s2.sysdesc}">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="shortcuts" displayName="${s2.shortcuts}">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="animated-bg" displayName="${s2.animbg}">
+        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animated-background.xml</include>
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="animations" displayName="${s2.anim}">
+        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animations.xml</include>
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="nav-sound" displayName="${s2.navsound}">
+        <include name="clique" displayName="${s2.click}">${themePath}/_inc/options/sounds.xml</include>
+        <include name="bolha" displayName="${s2.bubble}">${themePath}/_inc/options/sounds.xml</include>
+        <include name="off" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="splash-style" displayName="${s2.splash}">
+        <include name="perfil" displayName="${s2.splashprofile}" />
+        <include name="logo" displayName="${s2.splashlogo}" />
+    </subset>
+
+    <subset name="hotkey-guide" displayName="${s2.hotkeys}">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <!-- ============ VIEWS PERSONALIZADAS (registradas na ordem do menu) ============ -->
+    <customView name="s2home" displayName="${s2.viewhome}" />
+    <customView name="s2library" displayName="${s2.viewlibrary}" />
+    <customView name="s2hero" displayName="${s2.viewhero}" />
+    <customView name="s2fullgrid" displayName="${s2.viewfull}" />
+    <customView name="s2classic" displayName="${s2.viewclassic}" />
+
+    <!-- ============ LISTA DE JOGOS (aparecem com SELECT dentro de um sistema) ============ -->
+    <subset name="tile-image" displayName="${s2.tileimage}" appliesTo="s2home, s2library, s2hero, s2fullgrid, gamecarousel, grid">
+        <include name="thumbnail" displayName="thumbnail (${s2.box})" />
+        <include name="image" displayName="image (${s2.screenshot})" />
+        <include name="boxart" displayName="boxart" />
+        <include name="titleshot" displayName="titleshot" />
+        <include name="fanart" displayName="fanart" />
+        <include name="marquee" displayName="marquee (logo)" />
+        <include name="cartridge" displayName="cartridge" />
+    </subset>
+
+    <subset name="game-info" displayName="${s2.gameinfo}" appliesTo="s2classic, s2home, s2library, s2hero, detailed, basic, gamecarousel, grid">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="game-description" displayName="${s2.gamedesc}" appliesTo="s2home, s2hero, detailed, basic, gamecarousel">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+
+    <subset name="game-video" displayName="${s2.gamevideo}" appliesTo="s2classic, s2home, s2library, s2hero, detailed, gamecarousel, grid">
+        <include name="window" displayName="${s2.videowindow}" />
+        <include name="background" displayName="${s2.videobg}" />
+        <include name="off" displayName="${s2.videooff}" />
+    </subset>
+
+    <subset name="video-audio" displayName="${s2.videoaudio}" appliesTo="s2classic, s2home, s2library, s2hero, detailed, gamecarousel, grid">
+        <include name="false" displayName="${s2.no}" />
+        <include name="true" displayName="${s2.yes}" />
+    </subset>
+
+    <subset name="video-delay" displayName="${s2.videodelay}" appliesTo="s2classic, s2home, s2library, s2hero, detailed, gamecarousel, grid">
+        <include name="1" displayName="1s" />
+        <include name="0.5" displayName="0.5s" />
+        <include name="2" displayName="2s" />
+        <include name="3" displayName="3s" />
+    </subset>
+
+    <subset name="list-bg" displayName="${s2.listbg}" appliesTo="s2classic, s2home, s2library, s2hero, s2fullgrid, detailed, basic, gamecarousel, grid">
+        <include name="plain" displayName="${s2.plain}" />
+        <include name="fanart" displayName="fanart" />
+    </subset>
+
+    <subset name="grid-titles" displayName="${s2.gridtitles}" appliesTo="s2library, s2fullgrid, grid">
+        <include name="yes" displayName="${s2.yes}" />
+        <include name="no" displayName="${s2.no}" />
+    </subset>
+</theme>

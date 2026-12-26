@@ -1,0 +1,15 @@
+New Switch 2 · Vídeo de inicialização (boot)
+Autor: amaro-netto / Amaro Amarante da Silva Netto · CTRL+3 (Lei 9.609/1998)
+
+O Batocera toca um vídeo antes de abrir a interface. Este vídeo faz a
+animação de "entrando no perfil": o avatar surge com zoom, o nome aparece
+e as bolinhas giram enquanto carrega.
+
+Como instalar:
+1. Copie new-switch2-boot.mp4 para a pasta \\BATOCERA\share\splash
+   (no Batocera: /userdata/splash/). Crie a pasta se não existir.
+2. Reinicie. Se houver mais de um vídeo na pasta, o Batocera sorteia um.
+
+Para usar o seu avatar e o seu nome, gere de novo no PC:
+  python3 tools/gerar-video-boot.py --avatar custom-avatar.png --nome "Amaro"
+Opções: --cor 00D6C9 (cor do anel) e --saida caminho/arquivo.mp4

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "gbc" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>The 1998 color version of the Game Boy, compatible with the original library and with new games made for its color screen.</text>
+            <text lang="pt">A versão colorida do Game Boy, de 1998, compatível com a biblioteca original e com jogos novos feitos para a tela em cores.</text>
+            <text lang="es">La versión en color de Game Boy de 1998, compatible con la biblioteca original y con juegos nuevos a color.</text>
+        </text>
+    </view>
+</theme>

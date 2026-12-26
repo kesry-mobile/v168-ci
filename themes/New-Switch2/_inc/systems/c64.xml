@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "c64" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>Commodore 64, from 1982, the best-selling single home computer model of all time, with the legendary SID sound chip.</text>
+            <text lang="pt">Commodore 64, de 1982, o modelo de computador doméstico mais vendido da história, com o lendário chip de som SID.</text>
+            <text lang="es">Commodore 64, de 1982, el modelo de ordenador doméstico más vendido de la historia, con el legendario chip de sonido SID.</text>
+        </text>
+    </view>
+</theme>

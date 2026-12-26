@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Descrição do sistema "pcfx" (texto original do autor)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 23/12/2026
+ * Ficam resguardados os direitos morais do autor original (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <text name="s2-sysdesc" extra="true" ifSubset="system-description:yes">
+            <text>NEC's 1994 32-bit console, the PC Engine's successor, focused on anime-style games and full-motion video.</text>
+            <text lang="pt">Console de 32 bits da NEC de 1994, sucessor do PC Engine, focado em jogos no estilo anime e vídeo em tela cheia.</text>
+            <text lang="es">Consola de 32 bits de NEC de 1994, sucesora de PC Engine, centrada en juegos de estilo anime y vídeo a pantalla completa.</text>
+        </text>
+    </view>
+</theme>

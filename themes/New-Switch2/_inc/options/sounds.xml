@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Opção: sons de navegação (sintetizados por tools/gerar-assets.py)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+    <view name="system">
+        <carousel name="systemcarousel">
+            <scrollSound>${themePath}/_inc/sounds/${subset.nav-sound}/move.wav</scrollSound>
+        </carousel>
+    </view>
+    <view name="gamecarousel">
+        <gamecarousel name="gamecarousel">
+            <scrollSound>${themePath}/_inc/sounds/${subset.nav-sound}/move.wav</scrollSound>
+        </gamecarousel>
+    </view>
+    <view name="grid">
+        <imagegrid name="gamegrid">
+            <scrollSound>${themePath}/_inc/sounds/${subset.nav-sound}/move.wav</scrollSound>
+        </imagegrid>
+    </view>
+    <view name="basic, detailed">
+        <textlist name="gamelist">
+            <scrollSound>${themePath}/_inc/sounds/${subset.nav-sound}/move.wav</scrollSound>
+        </textlist>
+    </view>
+    <!-- Som ao entrar numa lista de jogos (elemento invisível só para tocar o som) -->
+    <view name="basic, detailed, grid, gamecarousel">
+        <image name="s2-sfx-open" extra="static">
+            <pos>0 0</pos>
+            <size>0.001 0.001</size>
+            <path>${themePath}/_inc/ui/pixel.png</path>
+            <opacity>0</opacity>
+            <storyboard>
+                <sound path="${themePath}/_inc/sounds/${subset.nav-sound}/open.wav" />
+            </storyboard>
+        </image>
+    </view>
+</theme>

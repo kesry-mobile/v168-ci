@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ @project New Switch 2 · Tema para Batocera-EmulationStation
+ @module Views "Biblioteca" (grade com 2 fileiras) e "Grade cheia" (3 fileiras, sem informações)
+ @author amaro-netto / Amaro Amarante da Silva Netto
+ @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
+ @contact contato@amaronetto.com.br
+ @date 30/11/2026
+ * SOBRE OS DIREITOS AUTORAIS:
+ A arquitetura, design estrutural e desenvolvimento deste tema foram realizados
+ pelo autor supracitado. Os direitos patrimoniais pertencem ao próprio autor,
+ que o distribui sob a licença CC0 1.0.
+ * Ficam resguardados os direitos morais do autor original, sendo vedada a
+ remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
+-->
+<theme>
+    <formatVersion>7</formatVersion>
+
+    <!-- ================= BIBLIOTECA (base: grid) ================= -->
+    <view name="grid">
+        <imagegrid name="gamegrid">
+            <pos>0.06 0.2</pos>
+            <size>0.88 0.6</size>
+            <autoLayout>${libCols} 2</autoLayout>
+            <autoLayoutSelectedZoom>1.04</autoLayoutSelectedZoom>
+            <margin>0.012 0.022</margin>
+            <padding>0.004 0.008 0.004 0.008</padding>
+            <imageSource>${subset.tile-image}</imageSource>
+            <animateSelection>true</animateSelection>
+            <centerSelection>false</centerSelection>
+            <scrollbarColor>${accentColor}</scrollbarColor>
+            <scrollbarSize>0.004</scrollbarSize>
+            <scrollbarCorner>0.5</scrollbarCorner>
+            <scrollbarAlignment>outer right</scrollbarAlignment>
+            <zIndex>40</zIndex>
+        </imagegrid>
+
+        <gridtile name="default">
+            <padding>6 6</padding>
+            <backgroundImage>${themePath}/_inc/ui/ninepatch-card.png</backgroundImage>
+            <backgroundCornerSize>12 12</backgroundCornerSize>
+            <backgroundCenterColor>${cardColor}</backgroundCenterColor>
+            <backgroundEdgeColor>${cardColor}</backgroundEdgeColor>
+            <selectionMode>full</selectionMode>
+            <imageSizeMode>maxSize</imageSizeMode>
+            <imageSizeMode ifSubset="tile-image:image|fanart|titleshot">minSize</imageSizeMode>
+            <imageColor>FFFFFFFF</imageColor>
+        </gridtile>
+        <gridtile name="selected">
+            <padding>10 10</padding>
+            <backgroundCenterColor>${accentColor}</backgroundCenterColor>
+            <backgroundEdgeColor>${accentColor}</backgroundEdgeColor>
+            <imageColor>FFFFFFFF</imageColor>
+        </gridtile>
+        <ninepatch name="gridtile.background:selected">
+            <animateColor>${accentColor}66</animateColor>
+            <animateColorTime>900</animateColorTime>
+        </ninepatch>
+        <image name="gridtile.image">
+            <roundCorners>0.06</roundCorners>
+        </image>
+        <image name="gridtile.favorite">
+            <path>${themePath}/_inc/icons/s2/favorite.svg</path>
+            <origin>1 0</origin>
+            <pos>0.94 0.06</pos>
+            <maxSize>0.16 0.16</maxSize>
+            <color>FF3C50</color>
+        </image>
+        <image name="gridtile.cheevos">
+            <path>${themePath}/_inc/icons/s2/trophy.svg</path>
+            <origin>1 1</origin>
+            <pos>0.94 0.94</pos>
+            <maxSize>0.16 0.16</maxSize>
+            <color>FFC400</color>
+        </image>
+
+        <text name="gridtile">
+            <visible>true</visible>
+            <visible ifSubset="grid-titles:no">false</visible>
+            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+            <fontSize>0.02</fontSize>
+            <color>${textColor}</color>
+            <alignment>center</alignment>
+            <singleLineScroll>true</singleLineScroll>
+        </text>
+        <text name="gridtile:selected">
+            <color>101820</color>
+        </text>
+
+        <!-- Posições da faixa de informação nesta view -->
+        <text name="s2-gametitle">
+            <pos>0.06 0.13</pos>
+        </text>
+        <stackpanel name="s2-infobar">
+            <pos>0.06 0.825</pos>
+        </stackpanel>
+        <rating name="md_rating">
+            <pos>0.94 0.828</pos>
+        </rating>
+        <datetime name="md_releasedate">
+            <pos>0.78 0.825</pos>
+        </datetime>
+        <text name="md_description" visible="false" />
+        <video name="md_video">
+            <visible>false</visible>
+        </video>
+        <video name="md_video" ifSubset="game-video:background">
+            <visible>true</visible>
+        </video>
+    </view>
+
+    <customView name="s2library" inherits="grid" displayName="${s2.viewlibrary}" />
+
+    <!-- ================= GRADE CHEIA ================= -->
+    <customView name="s2fullgrid" inherits="grid" displayName="${s2.viewfull}">
+        <imagegrid name="gamegrid">
+            <pos>0.06 0.17</pos>
+            <size>0.88 0.69</size>
+            <autoLayout>${fullCols} 3</autoLayout>
+            <margin>0.01 0.018</margin>
+        </imagegrid>
+        <text name="s2-gametitle">
+            <pos>0.06 0.11</pos>
+            <fontSize>0.034</fontSize>
+        </text>
+        <stackpanel name="s2-infobar">
+            <visible>false</visible>
+        </stackpanel>
+        <rating name="md_rating" visible="false" />
+        <datetime name="md_releasedate" visible="false" />
+        <video name="md_video" visible="false" />
+    </customView>
+</theme>
