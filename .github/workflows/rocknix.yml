@@ -315,6 +315,10 @@ jobs:
           aarch64-linux-gnu-gcc -O2 -Wall -o out/egl/v168-btup rocknix/bt/btup.c
           file out/egl/v168-eglprobe out/egl/libv168-eglshim.so.1
           aarch64-linux-gnu-nm -D --defined-only out/egl/libv168-eglshim.so.1 | grep -c ' T egl' 
+      - name: 从 arkos4clone 下载移植的模拟器与额外 RetroArch 核心（Flycast / DraStic / 15 个核心）
+        run: |
+          set -euo pipefail
+          bash rocknix/fetch-arkos-emus.sh out/emus 2>&1 | tee arkos-emus.log
       - name: 组 ROCKNIX rootfs（抽 initramfs、改 SYSTEM、打 squashfs、装 ext4、转 sparse）
         run: |
           set -euo pipefail
@@ -322,6 +326,7 @@ jobs:
           mkdir -p out/modtree/lib/modules out/rootfs
           tar -C out/modtree/lib/modules -xzf kin/modules.tgz
           EGL_DIR="$PWD/out/egl" \
+          EMUS_DIR="$PWD/out/emus" \
           bash rocknix/build-rootfs.sh \
             --tar "dl/${ROCKNIX_FILE}" \
             --modules out/modtree/lib/modules \

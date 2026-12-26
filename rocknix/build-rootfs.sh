@@ -26,7 +26,7 @@ STUBS_DIR="${SCRIPT_DIR}/stubs"
 DTB=""
 KERNEL_IMAGE=""
 THEMES_SRC=""      # fetch-themes.sh 的输出目录；不给就不装社区主题
-DEFAULT_THEME="Alekfull-NX"   # 默认主题：Switch 风格的 Alekfull NX
+DEFAULT_THEME="Switch"        # 默认主题：仿 Switch 主界面的 Switch 主题（另附 Switch-Dark 深色版）
 OVERLAY_TARBALL=""  # libretro/common-overlays 的源码包（取触摸手柄覆盖层用）；不给就不装
 OVERLAY_COMMIT=ea3f2bf187ae814fdd90431cf796dfe1438cf98c   # 与 ROCKNIX 的 retroarch-overlays 包同一个提交
 OVERLAY_SHA256=4025f26129d3278aa650acffab6a7823c79299d0de0dd9e2599440fb47e649dd
@@ -162,7 +162,7 @@ $SUDO chmod 0755 "$QUIRK_DIR/$DT_MODEL"/*
 log "设备 quirk 目录：devices/$DT_MODEL（$(ls "$QUIRK_DIR/$DT_MODEL" | tr '\n' ' ')）"
 
 # 服务启用链接（ROCKNIX 的 /etc 是只读 squashfs 的一部分，链接放在 /usr/lib/systemd/system 下）
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -238,25 +238,22 @@ THEMES_DIR="$SYS/usr/share/themes"
 ES_CFG="$SYS/usr/config/emulationstation/es_settings.cfg"
 if [ -n "$THEMES_SRC" ]; then
   [ -d "$THEMES_SRC" ] || die "找不到主题目录：$THEMES_SRC"
-  [ -f "$THEMES_SRC/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在 $THEMES_SRC 里"
   for d in "$THEMES_SRC"/*/; do
     n=$(basename "$d")
     [ -f "$d/theme.xml" ] || die "主题 $n 根目录没有 theme.xml"
   done
-  log "装社区主题：$(ls "$THEMES_SRC" | tr '\n' ' ')（默认 $DEFAULT_THEME）"
+  log "装社区主题：$(ls "$THEMES_SRC" | tr '\n' ' ')"
   $SUDO cp -r "$THEMES_SRC"/* "$THEMES_DIR/"
-  { ls "$THEMES_SRC"; echo es-theme-art-book-next; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
-  $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
-  $SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n</config>|" "$ES_CFG"
-  NX_CFG="$THEMES_DIR/$DEFAULT_THEME/config.xml"
-  NX_720='<include subset="systemview" name="HD 720p">./systemview/hd.xml</include>'
-  NX_1080='<include subset="systemview" name="Full HD 1080p">./systemview/fullhd.xml</include>'
-  $SUDO grep -qF "$NX_720" "$NX_CFG" && $SUDO grep -qF "$NX_1080" "$NX_CFG" || die "Alekfull-NX 的 config.xml 里找不到 720p / 1080p 两行（上游变了？）"
-  $SUDO sed -i '\#<include subset="systemview" name="HD 720p">#d' "$NX_CFG"
-  $SUDO sed -i "\#<include subset=\"systemview\" name=\"Full HD 1080p\">#i\\$NX_720" "$NX_CFG"
-  $SUDO grep -n 'subset="systemview"' "$NX_CFG"
-  $SUDO cat "$ES_CFG"
 fi
+# 默认主题 Switch（浅色）与 Switch-Dark（深色）在 overlay 的 usr/share/themes 里
+[ -f "$THEMES_DIR/$DEFAULT_THEME/theme.xml" ] || die "默认主题 $DEFAULT_THEME 不在 overlay 主题目录里"
+[ -f "$THEMES_DIR/Switch-Dark/theme.xml" ] || die "缺 Switch-Dark 主题"
+{ ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
+$SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
+$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d' "$ES_CFG"
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n</config>|" "$ES_CFG"
+log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
+$SUDO cat "$ES_CFG"
 
 # ---------------------------------------------------------------- 6c. 触摸手柄（RetroArch 的屏幕覆盖层）
 # V168 没有 ABXY 和方向键，复古游戏靠 RetroArch 的屏幕覆盖层当虚拟手柄：common-overlays 里的
@@ -315,6 +312,91 @@ $SUDO install -m 0644 "$EGL_DIR/libv168-eglshim.so.1" "$SYS/usr/lib/libv168-egls
 $SUDO chown 0:0 "$SYS/usr/sbin/v168-eglprobe" "$SYS/usr/lib/libv168-eglshim.so.1"
 $SUDO install -m 0755 "$EGL_DIR/v168-btup" "$SYS/usr/sbin/v168-btup"
 $SUDO chown 0:0 "$SYS/usr/sbin/v168-btup"
+
+# ArkOS 移植的独立模拟器（Flycast / DraStic）和额外 RetroArch 核心（rocknix/fetch-arkos-emus.sh 下载）
+[ -n "${EMUS_DIR:-}" ] || die "缺少 EMUS_DIR（ArkOS 模拟器与核心所在目录）"
+[ -f "$EMUS_DIR/flycast/flycast" ] || die "缺少 flycast 二进制"
+[ -f "$EMUS_DIR/drastic/drastic" ] || die "缺少 drastic 二进制"
+$SUDO mkdir -p "$SYS/usr/lib/v168-emulators"
+$SUDO rm -rf "$SYS/usr/lib/v168-emulators/flycast" "$SYS/usr/lib/v168-emulators/drastic"
+$SUDO cp -a "$EMUS_DIR/flycast" "$SYS/usr/lib/v168-emulators/flycast"
+$SUDO cp -a "$EMUS_DIR/drastic" "$SYS/usr/lib/v168-emulators/drastic"
+$SUDO chmod 0755 "$SYS/usr/lib/v168-emulators/flycast/flycast" "$SYS/usr/lib/v168-emulators/drastic/drastic" \
+  "$SYS/usr/lib/v168-emulators/drastic/drastic_hotkeys"
+$SUDO chown -R 0:0 "$SYS/usr/lib/v168-emulators"
+for f in "$EMUS_DIR"/cores/*.so; do
+  $SUDO install -m 0755 "$f" "$SYS/usr/lib/libretro/$(basename "$f")"
+done
+for f in "$EMUS_DIR"/cores/*.info; do
+  [ -f "$f" ] || continue
+  $SUDO install -m 0644 "$f" "$SYS/usr/lib/libretro/$(basename "$f")"
+done
+$SUDO chown 0:0 "$SYS/usr/lib/libretro"/*.so
+
+# 把新模拟器和 RetroArch 核心挂进 es_systems.cfg（runemu.sh 对非 retroarch 的 CORE 调 /usr/bin/start_${CORE%-*}.sh）
+python3 - "$SYS/usr/config/emulationstation/es_systems.cfg" <<'PYEMUS'
+import sys, xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+tree = ET.parse(path)
+root = tree.getroot()
+by_name = {}
+for sys_el in root.findall("system"):
+    nm = sys_el.findtext("name", "")
+    if nm and nm not in by_name:
+        by_name[nm] = sys_el
+
+def add_standalone(sys_name, emu_name, core_name):
+    el = by_name.get(sys_name)
+    if el is None:
+        print("  提示：es_systems.cfg 没有系统 %s，跳过 %s" % (sys_name, emu_name))
+        return
+    emus = el.find("emulators")
+    if emus is None:
+        emus = ET.SubElement(el, "emulators")
+    for e in emus.findall("emulator"):
+        if e.get("name") == emu_name:
+            return
+    e = ET.SubElement(emus, "emulator", {"name": emu_name})
+    cores = ET.SubElement(e, "cores")
+    ET.SubElement(cores, "core").text = core_name
+    print("  es_systems.cfg %s 增加模拟器 %s（core %s）" % (sys_name, emu_name, core_name))
+
+add_standalone("nds", "drastic-arkos", "v168_drastic")
+add_standalone("dreamcast", "flycast-arkos", "v168_flycast")
+
+CORE_MAP = {
+    "psx": ["pcsx_rearmed_neon", "pcsx_rearmed_unai", "pcsx_rearmed_peops"],
+    "mame": ["mame2003", "mame2000"],
+    "arcade": ["mame2003", "mame2000", "hbneo"],
+    "snes": ["snes9x2010"],
+    "nes": ["nestopia", "fceumm_mod"],
+    "dreamcast": ["flycast2022"],
+    "pce": ["beetle-pce-fast", "beetle-pce"],
+    "sgx": ["beetle-supergrafx"],
+    "wswan": ["mednafen_wswan"],
+    "makecode": ["makecode_arcade"],
+}
+for sys_name, cores in CORE_MAP.items():
+    el = by_name.get(sys_name)
+    if el is None:
+        continue
+    emus = el.find("emulators")
+    if emus is None:
+        continue
+    for e in emus.findall("emulator"):
+        if e.get("name") == "retroarch":
+            cs = e.find("cores")
+            if cs is None:
+                cs = ET.SubElement(e, "cores")
+            have = {c.text for c in cs.findall("core")}
+            for c in cores:
+                if c not in have:
+                    ET.SubElement(cs, "core").text = c
+
+ET.indent(tree, space="	")
+tree.write(path, encoding="utf-8", xml_declaration=True)
+PYEMUS
 
 # 会在手机上闯祸的命令：换成直接拒绝的桩
 for cmd in installtointernal rocknix-update updateabl; do
@@ -449,7 +531,12 @@ check_not() {
 has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
 es_cfg_has_default_theme() { $SUDO grep -q "<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />" "$ES_CFG"; }
-nx_720p_is_first() { $SUDO grep -n 'subset="systemview"' "$THEMES_DIR/$DEFAULT_THEME/config.xml" | head -1 | grep -q 'name="HD 720p"'; }
+switch_theme_ok() {
+  [ -f "$THEMES_DIR/Switch/theme.xml" ] && [ -f "$THEMES_DIR/Switch-Dark/theme.xml" ] && \
+  [ -f "$SYS/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf" ] && \
+  grep -q 'Switch-Dark' "$THEMES_DIR/v168-theme-sets.txt" && \
+  $SUDO grep -q '<string name="Language" value="zh_CN" />' "$ES_CFG"
+}
 overlay_images_present() {
   local img
   $SUDO grep -o 'img/[A-Za-z0-9_.-]*[.]png' "$SYS/usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg" | sort -u | \
@@ -511,6 +598,7 @@ check "squashfs 里有中文字体 NotoSansCJKsc-Regular.otf" grep -q "noto-cjk/
 check "squashfs 里有 usr/config/retroarch/retroarch.cfg" grep -q "usr/config/retroarch/retroarch.cfg$" "$LIST"
 check "retroarch.cfg 已改成简体中文" ra_cfg_is_chinese
 # 主题：Art Book Next 已内置，而且语言是 zh 时换成中文字体（主题的 fonts.xml 里有 lang="zh" 一段）
+check "squashfs 里有 ArkOS Flycast / DraStic 与启动脚本及纯 RNDIS 服务" sh -c 'grep -q "usr/lib/v168-emulators/flycast/flycast$" "$1" && grep -q "usr/lib/v168-emulators/drastic/drastic$" "$1" && grep -q "usr/bin/start_v168_flycast.sh$" "$1" && grep -q "usr/bin/start_v168_drastic.sh$" "$1" && grep -q "systemd/system/v168-rndis.service$" "$1" && grep -q "systemd/system/v168-audio-defaults.service$" "$1" && grep -q "usr/share/alsa/ucm2/conf.d/mt6735-mt6328/mt6735-mt6328.conf$" "$1"' _ "$LIST"
 check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-theme-art-book-next/theme.xml$" "$LIST"
 $SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
   || die "主题 fonts.xml 里没有 lang=\"zh\" 的字体设置（上游变了？）"
@@ -530,7 +618,7 @@ if [ -n "$THEMES_SRC" ]; then
   done
   check "squashfs 里有内置主题清单 usr/share/themes/v168-theme-sets.txt" grep -q "themes/v168-theme-sets.txt$" "$LIST"
   check "es_settings.cfg 的默认主题是 $DEFAULT_THEME" es_cfg_has_default_theme
-  check "Alekfull-NX 的系统画面资源默认用 720p（config.xml 里排在第一）" nx_720p_is_first
+  check "Switch 浅色/深色主题与中文字体就位，默认语言 zh_CN" switch_theme_ok
 fi
 # Port 游戏：PortMaster 的安装包和工具都在镜像里（端口游戏本身要从网络下载）
 check "squashfs 里有 PortMaster 安装包 usr/config/PortMaster/release/PortMaster.zip" \
@@ -559,7 +647,7 @@ PY
   echo "dt_model=$DT_MODEL"
 [ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + 日志写 cache 分区（/cache/v168/boot.log）+ initramfs USB 串口 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
 echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
-if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（系统画面资源默认 720p）"; fi
+if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（另附 Switch-Dark，Switch 主题带中文字体）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"
   echo "kernel_cmdline=boot=FOLDER=LABEL=$PART_LABEL disk=FOLDER=LABEL=$PART_LABEL ..."
   for f in initramfs.cpio.gz SYSTEM v168-rocknix-rootfs.simg; do

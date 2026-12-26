@@ -1,0 +1,12 @@
+[Unit]
+Description=V168: 设置扬声器默认音量（温和）并确保扬声器混音通路开启
+After=pipewire.service wireplumber.service pipewire-pulse.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/v168-audio-defaults.sh
+RemainAfterExit=yes
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target
