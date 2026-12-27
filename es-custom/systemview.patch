@@ -56,7 +56,7 @@
 +	int mSoftSleepSavedBright;
 +	void v168SoftSleepEnter();
 +	void v168SoftSleepWake();
-+	void onScreenSaverActivate() override;
++
 +	int mSleepJoyBase;
 +	int mSleepPollMs;
 +
