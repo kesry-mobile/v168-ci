@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `687830b7dfa9e9e3c1d4cbd85aef55c2e5388eda04bbc522b8e8a33437877db1`（2026-12-27 触屏修复 + 摇杆 + 选中样式版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `2813663f84af05fc97cf99724a0a38d9d7612a098f8fc6f63458ec151a3e1af8`（2026-12-27 手柄入口/搜索修复版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色 / 手柄页没有蓝牙开关 / 搜索无响应））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -641,3 +641,10 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **摇杆**：自定义首页与底栏的方向判断由 `isMappedTo("left"/"right"/"up"/"down")` 改为 `isMappedLike(...)`，左/右摇杆（`leftanalog*` / `rightanalog*`）与十字键都能操作（与设置菜单一致）。真机用 uinput 虚拟手柄（id 与 `es_input.cfg` 的 Xbox 360 条目 GUID `030000005e0400008e02000010010000` 一致）验证：摇杆下→进底栏、右→切 Wi-Fi、上→回卡片排。
 - **选中样式**：底栏选中不再把圆底反白/图标变深（底色保持 `0x3B3F47`、图标原色），只用青色高亮圈标识；卡片选中不再提亮底色（保持 `0x2A2D34`），只留青色边框。
 - **CI 产物（run `52065894584`，v168-ci 提交 `064fa31`，全绿）**：artifact `v168-rocknix`（ID `17959400487`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `68487104639f9c592f26073808f78bc6d32453a2aea0f6088e859894867c87c4`；`v168-rocknix-rootfs.simg` 2,250,614,768 B sha256 `9a7ae8576c67a277491628d9c5197154d6eba894da289b955d50d1db1c9501c4`。
+
+
+### 11.6 2026-12-27 手柄入口、搜索与合集
+
+- **手柄入口**：底栏「手柄」图标由 `GuiBluetoothDevices`（蓝牙设备列表）改为 `GuiControllersSettings::openControllersSettings(mWindow)`（手柄和蓝牙设置：启用蓝牙开关、自动/手动配对、蓝牙设备列表、玩家分配）。
+- **搜索**：`showQuickSearch()` 依赖 `SystemData::getSystem("all")`，需要 `CollectionSystemsAuto` 含 `all`；本机无实体键盘需要 `UseOSK=true` 才会弹出屏幕键盘。默认值已写进 `build-rootfs.sh` 的 es_settings.cfg；首页展开合集时跳过 `all` 避免游戏重复。验证：底栏搜索 → 屏幕键盘 → 输入 → 过滤后的「所有游戏」列表。
+- **CI 产物（run `52075255228`，v168-ci 提交 `2c59dce`，全绿）**：artifact `v168-rocknix`（ID `17962512955`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `9747a702354ee89a8405b3eaa937d6062ef22631d99502a943a79313c87e862d`；`v168-rocknix-rootfs.simg` 2,250,618,864 B sha256 `1e03ac05caebe334c4456216959a85ee7cff36587086c286e251ea99b40749b6`。
