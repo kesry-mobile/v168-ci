@@ -307,7 +307,7 @@
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1527,6 +1692,12 @@
+@@ -1532,6 +1697,12 @@
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -320,7 +320,7 @@
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1716,65 @@
+@@ -1550,6 +1721,65 @@
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -386,7 +386,7 @@
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1636,3 +1866,704 @@
+@@ -1641,3 +1871,697 @@
  {
  	return mCarousel.getObjects();
  }
@@ -785,13 +785,6 @@
 +	}
 +}
 +
-+
-+void SystemView::onScreenSaverActivate()
-+{
-+	// 自动息屏（屏保计时到点）直接走与手动休眠相同的软休眠
-+	if (mSwitchHome && !mSoftSleep)
-+		v168SoftSleepEnter();
-+}
 +
 +static std::string v168_trimLine(std::string s)
 +{
