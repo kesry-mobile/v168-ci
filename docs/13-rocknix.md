@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `1e724dedd2273abf463bf9008dd1bcbdb804e970ed5f09a596c3f7a169ef26eb`（2026-12-27 电源菜单无框化 + 全屏菜单边距修正版；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `3ddc5bfe688ac23adc85739ff8051f41257dc3c20a7e8c0e558e2fdb0984272e`（2026-12-27 自动息屏软休眠与低功耗 + 收藏修复版；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -671,3 +671,11 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **全屏菜单边距与底部间距**：`MenuComponent::onSizeChanged` 在全屏分支让 `mBackground` 铺满全屏（去掉原 `-32` 内缩造成的左右黑边），`mGrid` 左右各留 `3%` 边距、第 3 行（按钮区）高度额外加 `10px`（列表与「返回」不重叠）；非全屏分支保持原样。
 - **无框电源菜单**：电源菜单不再画灰色矩形面板，改为全屏半透明遮罩 + 4 个 `0x585A62` 圆图标 + 青圈高亮与青色标签文字。
 - **CI 产物（run `52107340781`，v168-ci 提交 `8fb2160`，全绿）**：artifact `v168-rocknix`（ID `17976240577`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `dc303048a5bfebd33904dc24249d3814e5127f614f50548d5c9876b267588c72`；`v168-rocknix-rootfs.simg` 2,250,782,704 B sha256 `eab79fe0ff304693ce8fb4022448440407279395fe74e999888b480f96ddd5bc`。
+
+
+### 11.10 2026-12-27 自动息屏软休眠化、CPU/Wi-Fi 低功耗与收藏崩溃修复
+
+- **自动息屏 = 手动软休眠**：`SystemView::onScreenSaverActivate()` 在 Switch 首页直接调用 `v168SoftSleepEnter()`，`update` 在软休眠期间持续 `cancelScreenSaver()`，标记被守护清除后同步清内存休眠标志。`main.cpp` 对 `SDL_JOYDEVICEADDED` 调 `window.cancelScreenSaver()`，手柄接入也退出屏保。
+- **休眠低功耗与恢复**：休眠保存并切换全部 CPU `scaling_governor` 为 `powersave`（最低 299MHz），`iw dev wlan0 set power_save on`（保持 Wi-Fi 关联不断网）。按键/触摸唤醒（`v168SoftSleepWake`）与手柄回连唤醒脚本三路幂等恢复原 governor（`ondemand`）和 Wi-Fi `power_save off`。蓝牙保持开启用于手柄回连唤醒（非可发现模式），GPS 模块未加载处于断电空闲。
+- **收藏 SIGSEGV 修复**：根因为自动收藏合集 `SystemData::getTheme()` 为 nullptr（gdb 现场抓到 `ThemeData::hasView` 空指针调用）。跳转前补 `loadTheme()`，列表使用 `basic` 视图且 `playViewTransition` 尊重 `forceImmediate` 立即定位 `(0,0)` 显示，点收藏不再崩溃黑屏重启。
+- **CI 产物（run `52121198057`，v168-ci 提交 `ade79aa`，全绿）**：artifact `v168-rocknix`（ID `17981487885`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `57f1a71e2b807c1a2d88be744bfe87b5b9f2258934494808b30621738b206605`；`v168-rocknix-rootfs.simg` 2,250,782,704 B sha256 `ce4475edf3b8cba93e9b7e39ccc04d13c29c1dc93cba9de1702593769f0f569c`。
