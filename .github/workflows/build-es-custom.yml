@@ -1,0 +1,76 @@
+name: build-es-custom
+
+on:
+  push:
+    branches: [es-custom]
+  workflow_dispatch:
+
+concurrency:
+  group: es-custom-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      DEVICE: H700
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 下载 EmulationStation 精确版本源码并打补丁
+        run: |
+          set -euo pipefail
+          git clone https://github.com/ROCKNIX/emulationstation-next.git es-src
+          cd es-src
+          git checkout dbeda55f43e124463ee61246563dfdfa67a87423
+          git submodule update --init --recursive
+          git apply ../es-custom/systemview.patch
+          echo "patch applied OK"
+
+      - name: 安装编译依赖
+        run: |
+          set -euo pipefail
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+            cmake ninja-build g++ pkg-config ca-certificates \
+            libboost-filesystem-dev libboost-system-dev libsdl2-dev libsdl2-mixer-dev libfreetype6-dev \
+            libcurl4-openssl-dev libfreeimage-dev libvlc-dev libpulse-dev \
+            libasound2-dev libudev-dev libgles2-mesa-dev libgles-dev libegl1-mesa-dev \
+            rapidjson-dev gettext locales
+
+      - name: CMake 配置并编译 emulationstation
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/es-custom/build-env.sh"
+          cmake -S es-src -B es-src/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
+            -DROCKNIX=1 \
+            -DDISABLE_KODI=1 \
+            -DENABLE_FILEMANAGER=0 \
+            -DCEC=0 \
+            -DENABLE_PULSE=1 \
+            -DUSE_SYSTEM_PUGIXML=0 \
+            -DGLES3=1
+          cmake --build es-src/build --target emulationstation -j "$(nproc)" 2>&1 | tee es-build.log
+
+      - name: 整理产物并核对依赖与哈希
+        run: |
+          set -euo pipefail
+          mkdir -p out-bin
+          BIN=$(find es-src -maxdepth 3 -type f -name emulationstation -perm -111 -not -path "*/CMakeFiles/*" -print -quit)
+          echo "binary=$BIN"
+          cp "$BIN" out-bin/emulationstation
+          strip --strip-unneeded out-bin/emulationstation
+          chmod 755 out-bin/emulationstation
+          sha256sum out-bin/emulationstation | tee out-bin/sha256.txt
+          ldd out-bin/emulationstation | tee out-bin/ldd.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: es-custom-bin
+          path: out-bin/
+          if-no-files-found: error

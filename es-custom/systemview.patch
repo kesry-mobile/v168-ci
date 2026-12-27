@@ -1,0 +1,1189 @@
+--- a/es-app/src/views/SystemView.h
++++ b/es-app/src/views/SystemView.h
+@@ -4,6 +4,7 @@
+ 
+ #include "components/IList.h"
+ #include "components/TextComponent.h"
++#include "components/ImageComponent.h"
+ #include "resources/Font.h"
+ #include "GuiComponent.h"
+ #include "MultiStateInput.h"
+@@ -21,6 +22,7 @@
+ 
+ class AnimatedImageComponent;
+ class SystemData;
++class FileData;
+ class VideoVlcComponent;
+ 
+ struct SystemViewData
+@@ -137,6 +139,63 @@
+ 	std::string		mExtraTransitionType;
+ 	float			mExtraTransitionSpeed;
+ 	bool			mExtraTransitionHorizontal;
++
++	// V168 Switch Home (custom card row + focusable bottom control bar)
++	struct SwitchHomeTile
++	{
++		std::string label;
++		std::string iconPath;
++		FileData* game;
++		SystemData* sys;
++		bool isMore;
++	};
++
++	bool mSwitchHome;
++	int mHomeCursor;
++	bool mBarFocus;
++	int mBarIndex;
++
++	std::vector<SwitchHomeTile> mHomeTiles;
++	std::vector<std::shared_ptr<ImageComponent>> mTileCardBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mTileCardFrames;
++	std::vector<std::shared_ptr<ImageComponent>> mTileIcons;
++	std::vector<std::shared_ptr<TextComponent>> mTileLabels;
++	std::shared_ptr<TextComponent> mHomeTitle;
++
++	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
++	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
++	std::vector<std::shared_ptr<TextComponent>> mBarLabels;
++
++	void buildSwitchHome();
++	void renderSwitchHome(const Transform4x4f& parentTrans);
++	void activateSwitchBar(int index);
++
++	bool mSoftSleep;
++	int mSoftSleepSavedBright;
++	void v168SoftSleepEnter();
++	void v168SoftSleepWake();
++	int mSleepJoyBase;
++	int mSleepPollMs;
++
++	bool mPowerMenuOpen;
++	int mPowerMenuCursor;
++	int mPowerConfirmAction;
++	std::shared_ptr<ImageComponent> mPmDim;
++	std::shared_ptr<ImageComponent> mPmPanelBorder;
++	std::shared_ptr<ImageComponent> mPmPanel;
++	std::shared_ptr<TextComponent> mPmTitle;
++	std::shared_ptr<TextComponent> mPmHint;
++	std::vector<std::shared_ptr<ImageComponent>> mPmRings;
++	std::vector<std::shared_ptr<ImageComponent>> mPmBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mPmIcons;
++	std::vector<std::shared_ptr<TextComponent>> mPmLabels;
++	void v168OpenPowerMenu();
++	void v168RunPowerAction(int index);
++	void v168RenderPowerMenu();
++	void v168UpdatePowerMenu(int deltaTime);
++	bool v168HandlePowerMenuInput(InputConfig* config, Input input);
++	bool v168HandlePowerMenuClick(int button, bool pressed, int x, int y);
+ };
+ 
+ #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -28,11 +28,38 @@
+ #include "BindingManager.h"
+ #include "guis/GuiRetroAchievements.h"
+ #include "components/CarouselComponent.h"
++#include "guis/GuiBluetoothDevices.h"
++#include "guis/GuiWifi.h"
++#include "guis/GuiControllersSettings.h"
++#include "Sound.h"
++#include "guis/GuiSettings.h"
++#include "utils/Platform.h"
++#include "FileData.h"
++#include "utils/FileSystemUtil.h"
++#include <cctype>
++#include <fcntl.h>
++#include <unistd.h>
++
++#include <cstdio>
++#include <cstdlib>
++
++static void v168_playSound(const char* name);
+ 
+ SystemView::SystemView(Window* window) : GuiComponent(window),
+ 	mViewNeedsReload(true),
+ 	mSystemInfo(window, _("SYSTEM INFO"), Font::get(FONT_SIZE_SMALL), 0x33333300, ALIGN_CENTER), mYButton("y")
+ {
++	mSwitchHome = false;
++	mHomeCursor = 0;
++	mBarFocus = false;
++	mBarIndex = 0;
++	mSoftSleep = false;
++	mSoftSleepSavedBright = -1;
++	mSleepJoyBase = 0;
++	mSleepPollMs = 0;
++	mPowerMenuOpen = false;
++	mPowerMenuCursor = 2;
++	mPowerConfirmAction = -1;
+ 	mExtraTransitionSpeed = 500.0f;
+ 	mExtraTransitionHorizontal = false;
+ 
+@@ -249,6 +276,22 @@
+ 	auto grid = mCarousel.asGrid();
+ 	if (grid)
+ 		grid->preloadTiles();
++
++	mSwitchHome = false;
++	for (auto sys : SystemData::sSystemVector)
++	{
++		if (sys && sys->getTheme() && sys->getTheme()->getElement("system", "swbar1", "image") != nullptr)
++		{
++			mSwitchHome = true;
++			break;
++		}
++	}
++	if (mSwitchHome)
++	{
++		buildSwitchHome();
++		mHomeCursor = 0;
++		mBarFocus = false;
++	}
+ }
+ 
+ void SystemView::goToSystem(SystemData* system, bool animate)
+@@ -375,6 +418,83 @@
+ 
+ bool SystemView::input(InputConfig* config, Input input)
+ {
++	if (mSoftSleep)
++	{
++		if (!Utils::FileSystem::exists("/tmp/v168-sleep-on")) { mSoftSleep = false; mWindow->setAllowSleep(true); }
++		else if (input.value != 0) { v168SoftSleepWake(); return true; }
++	}
++	if (mPowerMenuOpen)
++		return v168HandlePowerMenuInput(config, input);
++	if (mSwitchHome && input.value != 0)
++	{
++		if (mBarFocus)
++		{
++			if (config->isMappedLike("left", input))
++			{
++				mBarIndex = (mBarIndex + 6) % 7;
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedLike("right", input))
++			{
++				mBarIndex = (mBarIndex + 1) % 7;
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedLike("up", input) || config->isMappedTo(BUTTON_BACK, input))
++			{
++				mBarFocus = false;
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedTo(BUTTON_OK, input))
++			{
++				v168_playSound("select");
++				activateSwitchBar(mBarIndex);
++				return true;
++			}
++			// 其余键（如 START / select 主菜单）继续交给原逻辑
++		}
++		else
++		{
++			if (config->isMappedLike("left", input))
++			{
++				if (!mHomeTiles.empty())
++					mHomeCursor = (mHomeCursor + (int)mHomeTiles.size() - 1) % (int)mHomeTiles.size();
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedLike("right", input))
++			{
++				if (!mHomeTiles.empty())
++					mHomeCursor = (mHomeCursor + 1) % (int)mHomeTiles.size();
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedLike("down", input))
++			{
++				mBarFocus = true;
++				v168_playSound("move");
++				return true;
++			}
++			if (config->isMappedTo(BUTTON_BACK, input))
++				return true; // 首页按返回不做任何事（避免弹出原版「跳转至制造商」侧栏）
++			if (config->isMappedTo(BUTTON_OK, input))
++			{
++				v168_playSound("select");
++				if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size())
++				{
++					const auto& t = mHomeTiles[mHomeCursor];
++					if (!t.isMore && t.game != nullptr)
++						ViewController::get()->launch(t.game);
++					else if (t.sys != nullptr)
++						ViewController::get()->goToGameList(t.sys, false);
++				}
++				return true;
++			}
++		}
++	}
++
+ 	if (mYButton.isShortPressed(config, input))
+ 	{
+ 		showQuickSearch();
+@@ -603,6 +723,25 @@
+ 
+ void SystemView::update(int deltaTime)
+ {
++	if (mSoftSleep && !Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	{
++		mSoftSleep = false;
++		mWindow->setAllowSleep(true);
++	}
++	if (mSwitchHome)
++	{
++		if (mHomeTitle) mHomeTitle->update(deltaTime);
++		for (auto& x : mTileCardBgs) x->update(deltaTime);
++		for (auto& x : mTileCardFrames) x->update(deltaTime);
++		for (auto& x : mTileIcons) x->update(deltaTime);
++		for (auto& x : mTileLabels) x->update(deltaTime);
++		for (auto& x : mBarRings) x->update(deltaTime);
++		for (auto& x : mBarBgs) x->update(deltaTime);
++		for (auto& x : mBarIcons) x->update(deltaTime);
++		for (auto& x : mBarLabels) x->update(deltaTime);
++		v168UpdatePowerMenu(deltaTime);
++	}
++
+ 	mCarousel.update(deltaTime);
+ 	mSystemInfo.update(deltaTime);
+ 
+@@ -872,6 +1011,21 @@
+ 	for (auto sb : mStaticBackgrounds)
+ 		sb->render(trans);
+ 
++	if (mSwitchHome)
++	{
++		// 先渲染主题里的 static 附加元素（顶栏头像、电量、时间等），跳过原卡片轮播与信息条
++		if (mCarousel.getCursorIndex() >= 0 && mCarousel.getCursorIndex() < (int)mEntries.size())
++		{
++			for (auto extra : mEntries.at(mCarousel.getCursorIndex()).backgroundExtras)
++			{
++				if (extra->isStaticExtra())
++					extra->render(Transform4x4f::Identity());
++			}
++		}
++		renderSwitchHome(Transform4x4f::Identity());
++		return;
++	}
++
+ 	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
+ 		renderInfoBar(trans);	
+ 	else
+@@ -889,6 +1043,8 @@
+ 
+ std::vector<HelpPrompt> SystemView::getHelpPrompts()
+ {
++	if (mSwitchHome)
++		return {};
+ 	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
+ 
+ 	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
+@@ -1428,6 +1584,7 @@
+ 
+ void SystemView::onShow()
+ {
++	if (mSwitchHome && mBarBgs.empty()) buildSwitchHome();
+ 	GuiComponent::onShow();
+ 
+ 	mCarousel.onShow();
+@@ -1527,6 +1684,12 @@
+ 
+ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
+ {
++	if (mSwitchHome)
++	{
++		if (pResult)
++			pResult->push_back(this);
++		return true;
++	}
+ 	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
+ 
+ 	int mCursor = mCarousel.getCursorIndex();
+@@ -1545,6 +1708,65 @@
+ 
+ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+ {
++	if (mSwitchHome)
++	{
++		if (mSoftSleep)
++		{
++			if (!Utils::FileSystem::exists("/tmp/v168-sleep-on")) { mSoftSleep = false; mWindow->setAllowSleep(true); }
++			else { if (button == 1 && pressed) v168SoftSleepWake(); return true; }
++		}
++		if (mWindow->cancelScreenSaver())
++			return true;
++		if (mPowerMenuOpen)
++			return v168HandlePowerMenuClick(button, pressed, x, y);
++		if (button == 1 && pressed)
++		{
++			const float W = (float)Renderer::getScreenWidth();
++			const float H = (float)Renderer::getScreenHeight();
++			const float dia = W * 0.056f;
++			const float gap = W * 0.092f;
++			const int nBar = 7;
++			const float totalW = gap * (nBar - 1);
++			const float startCx = W * 0.5f - totalW * 0.5f;
++			const float cy = H * 0.76f;
++			if (y >= cy - dia * 0.6f && y <= cy + dia * 2.0f)
++			{
++				for (int i = 0; i < nBar; i++)
++				{
++					const float center = startCx + i * gap;
++					if (x >= center - gap * 0.5f && x <= center + gap * 0.5f)
++					{
++						mBarFocus = true;
++						mBarIndex = i;
++						v168_playSound("select");
++						activateSwitchBar(i);
++						return true;
++					}
++				}
++			}
++			const float cardW = W * 0.165f;
++			const float cardH = H * 0.28f;
++			const float step = cardW + W * 0.018f;
++			const float baseX = W * 0.06f;
++			const float rowY = H * 0.235f;
++			if (y >= rowY - H * 0.02f && y <= rowY + cardH + H * 0.10f)
++			{
++				int idx = mHomeCursor + (int)Math::round((double)(x - baseX - cardW * 0.5f) / (double)step);
++				if (idx >= 0 && idx < (int)mHomeTiles.size())
++				{
++					mHomeCursor = idx;
++					mBarFocus = false;
++					v168_playSound("select");
++					const auto& t = mHomeTiles[idx];
++					if (!t.isMore && t.game != nullptr)
++						ViewController::get()->launch(t.game);
++					else if (t.sys != nullptr)
++						ViewController::get()->goToGameList(t.sys, false);
++				}
++			}
++		}
++		return true;
++	}
+ 	if (mCarousel.onMouseClick(button, pressed, x, y))
+ 		return true;
+ 
+@@ -1636,3 +1858,649 @@
+ {
+ 	return mCarousel.getObjects();
+ }
++
++
++
++static std::string v168_first_existing(const std::vector<std::string>& paths)
++{
++	for (const auto& p : paths)
++	{
++		if (!p.empty() && Utils::FileSystem::exists(p) && Utils::FileSystem::getFileSize(p) > 64)
++			return p;
++	}
++	return "";
++}
++
++static std::string v168_lower(std::string s)
++{
++	for (auto& c : s) c = (char)std::tolower((unsigned char)c);
++	return s;
++}
++
++// V168：首页/底栏切换时播放主题自带的 Switch 风格音效（clique 或 bolha，默认 clique）
++static void v168_playSound(const char* name)
++{
++	static std::string base;
++	if (base.empty())
++	{
++		base = "/usr/share/themes/New-Switch2";
++		if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/sounds/clique/move.wav"))
++			base = "/storage/.config/emulationstation/themes/New-Switch2";
++	}
++	std::string p = base + "/_inc/sounds/clique/" + name + ".wav";
++	if (Utils::FileSystem::exists(p))
++		Sound::get(p)->play();
++}
++
++static const int V168_BAR_COUNT = 7;
++
++void SystemView::buildSwitchHome()
++{
++	mHomeTiles.clear();
++	mTileCardBgs.clear();
++	mTileCardFrames.clear();
++	mTileIcons.clear();
++	mTileLabels.clear();
++
++	std::string themeDir = "/usr/share/themes/New-Switch2";
++	if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png"))
++		themeDir = "/storage/.config/emulationstation/themes/New-Switch2";
++	const std::string cardSprite = themeDir + "/_inc/ui/tile-card.png";
++	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
++
++	auto addTile = [&](const std::string& label, const std::string& icon, FileData* g, SystemData* s, bool more)
++	{
++		SwitchHomeTile t;
++		t.label = label;
++		t.iconPath = icon;
++		t.game = g;
++		t.sys = s;
++		t.isMore = more;
++		mHomeTiles.push_back(t);
++
++		auto frame = std::make_shared<ImageComponent>(mWindow, true, false);
++		frame->onShow();
++		frame->setImage(cardSprite);
++		frame->setColor(0x00E5CCFF);
++		mTileCardFrames.push_back(frame);
++
++		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
++		bg->onShow();
++		bg->setImage(cardSprite);
++		bg->setColor(0x2E3139FF);
++		mTileCardBgs.push_back(bg);
++
++		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
++		ic->onShow();
++		if (!icon.empty())
++			ic->setImage(icon);
++		mTileIcons.push_back(ic);
++
++		auto lb = std::make_shared<TextComponent>(mWindow, label, Font::get(FONT_SIZE_MINI, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xECEEF2FF, ALIGN_CENTER);
++		lb->setMultiLine(TextComponent::MULTILINE);
++		mTileLabels.push_back(lb);
++	};
++
++	// 通用展开规则：<=5 全摆游戏；>5 摆前 4 个游戏 + 一个带图标的“更多”（点更多进对应列表）
++	auto addGameEntries = [&](std::vector<FileData*> games, const std::string& labelSuffix, SystemData* targetSys, const std::string& moreIcon)
++	{
++		std::sort(games.begin(), games.end(), [](FileData* a, FileData* b) { return Utils::String::toLower(a->getName()) < Utils::String::toLower(b->getName()); });
++		const int total = (int)games.size();
++		if (total == 0 || targetSys == nullptr)
++			return;
++		const int showCount = (total > 5) ? 4 : total;
++		for (int i = 0; i < showCount; i++)
++		{
++			FileData* g = games[i];
++			std::string ic = v168_first_existing({ g->getThumbnailPath(false), g->getImagePath(), g->getMarqueePath(), defaultGameCover });
++			std::string lbl = labelSuffix.empty() ? g->getName() : (g->getName() + std::string(1, (char)10) + "（" + labelSuffix + "）");
++			addTile(lbl, ic, g, targetSys, false);
++		}
++		if (total > 5)
++			addTile("更多", v168_first_existing({ moreIcon, defaultGameCover }), nullptr, targetSys, true);
++	};
++
++	// 1) 中间一行直接放游戏：
++	//    a) 非工具类的真实游戏系统（如 ports 里的星露谷）直接摆游戏（不摆机种分类卡；跳过工具/音乐/看图等非游戏系统）
++	for (auto sys : SystemData::sSystemVector)
++	{
++		if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
++			continue;
++		std::string nm = v168_lower(sys->getName());
++		if (nm == "tools" || nm == "music" || nm == "musicplayer" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8")
++			continue;
++		std::vector<FileData*> games;
++		std::unordered_set<std::string> seen;
++		auto all = sys->getRootFolder()->getFilesRecursive(GAME);
++		for (auto f : all)
++			if (f != nullptr && f->getType() == GAME && seen.insert(f->getFullPath()).second)
++				games.push_back(f);
++		std::string sysLogo = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString(), defaultGameCover });
++		addGameEntries(games, "", sys, sysLogo);
++	}
++
++	//    b) 启用的非收藏游戏合集展开成游戏（名字后缀合集名）
++	auto addCollectionTiles = [&](SystemData* sys, bool autoPop, CollectionSystemData* autoData)
++	{
++		if (!sys || !sys->isCollection() || sys->getRootFolder() == nullptr)
++			return;
++		if (autoPop && autoData && !autoData->isPopulated)
++			CollectionSystemManager::get()->populateAutoCollection(autoData);
++		std::string nm = v168_lower(sys->getName()) + " " + v168_lower(sys->getFullName());
++		if (sys->getName() == "favorites" || nm.find("fav") != std::string::npos || nm.find("收藏") != std::string::npos)
++			return;
++		if (v168_lower(sys->getName()) == "all")
++			return; // 搜索用的“所有游戏”合集不占首页卡片（否则游戏会在首页重复一遍）
++		std::vector<FileData*> games;
++		std::unordered_set<std::string> seen;
++		auto all = sys->getRootFolder()->getFilesRecursive(GAME);
++		for (auto f : all)
++			if (f != nullptr && f->getType() == GAME && seen.insert(f->getFullPath()).second)
++				games.push_back(f);
++		std::string colName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
++		std::string colIcon = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString(), sys->getProperty("image").toString(), themeDir + "/_inc/logos/custom-collections.png" });
++		addGameEntries(games, colName, sys, colIcon);
++	};
++
++	auto& autoCols = CollectionSystemManager::get()->getAutoCollectionSystems();
++	for (auto& it : autoCols)
++		if (it.second.isEnabled)
++			addCollectionTiles(it.second.system, true, &it.second);
++
++	auto customCols = CollectionSystemManager::get()->getCustomCollectionSystems();
++	for (auto it : customCols)
++		if (it.second.isEnabled)
++			addCollectionTiles(it.second.system, false, nullptr);
++
++	// 2) 底部 Switch 风格控制条（7 个圆图标）：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具Tools、设置、电源
++	const char* barFiles[V168_BAR_COUNT] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
++	const char* barNames[V168_BAR_COUNT] = { "收藏", "Wi-Fi", "手柄", "搜索", "工具", "设置", "电源" };
++	const std::string circleSprite = themeDir + "/_inc/bar/circle.png";
++	const std::string barDir = themeDir + "/_inc/bar/";
++
++	mBarRings.clear(); mBarBgs.clear(); mBarIcons.clear(); mBarLabels.clear();
++	for (int i = 0; i < V168_BAR_COUNT; i++)
++	{
++		auto ring = std::make_shared<ImageComponent>(mWindow, true, false);
++		ring->onShow();
++		ring->setImage(circleSprite);
++		ring->setColor(0x00E5CCFF);
++		mBarRings.push_back(ring);
++
++		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
++		bg->onShow();
++		bg->setImage(circleSprite);
++		bg->setColor(0x3C4048FF);
++		mBarBgs.push_back(bg);
++
++		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
++		ic->onShow();
++		ic->setImage(barDir + barFiles[i]);
++		ic->setColor(0xFFFFFFFF);
++		mBarIcons.push_back(ic);
++
++		auto lb = std::make_shared<TextComponent>(mWindow, barNames[i], Font::get(FONT_SIZE_SMALL, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xD8DCE4FF, ALIGN_CENTER);
++		mBarLabels.push_back(lb);
++	}
++
++	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(FONT_SIZE_MEDIUM, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xF2F4F8FF, ALIGN_LEFT);
++
++	for (auto& x : mTileCardBgs) x->setAllowFading(false);
++	for (auto& x : mTileCardFrames) x->setAllowFading(false);
++	for (auto& x : mTileIcons) x->setAllowFading(false);
++	for (auto& x : mBarRings) x->setAllowFading(false);
++	for (auto& x : mBarBgs) x->setAllowFading(false);
++	for (auto& x : mBarIcons) x->setAllowFading(false);
++
++	const std::string fontPath = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
++	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
++	auto mkImg = [&](const std::string& path, unsigned int col) {
++		auto im = std::make_shared<ImageComponent>(mWindow, true, false);
++		im->onShow();
++		im->setImage(path);
++		im->setColor(col);
++		im->setAllowFading(false);
++		return im;
++	};
++	mPmDim = mkImg(whiteTex, 0x000000B8);
++	mPmPanelBorder = mkImg(whiteTex, 0x3A404BFF);
++	mPmPanel = mkImg(whiteTex, 0x252932FF);
++	mPmTitle = std::make_shared<TextComponent>(mWindow, "电源", Font::get(FONT_SIZE_MEDIUM, fontPath), 0xECEEF2FF, ALIGN_CENTER);
++	mPmHint = std::make_shared<TextComponent>(mWindow, "", Font::get(FONT_SIZE_SMALL, fontPath), 0xA8B0BCFF, ALIGN_CENTER);
++
++	const char* pmIcons[4] = { "pm-restart-es.png", "pm-reboot.png", "pm-sleep.png", "pm-poweroff.png" };
++	const char* pmNames[4] = { "重启桌面", "重启", "休眠", "关机" };
++	mPmRings.clear(); mPmBgs.clear(); mPmIcons.clear(); mPmLabels.clear();
++	for (int i = 0; i < 4; i++)
++	{
++		mPmRings.push_back(mkImg(circleSprite, 0x00E5CCFF));
++		mPmBgs.push_back(mkImg(circleSprite, 0x3B3F47FF));
++		mPmIcons.push_back(mkImg(barDir + pmIcons[i], 0xFFFFFFFF));
++		auto lb = std::make_shared<TextComponent>(mWindow, pmNames[i], Font::get(FONT_SIZE_SMALL, fontPath), 0xECEEF2FF, ALIGN_CENTER);
++		mPmLabels.push_back(lb);
++	}
++}
++
++void SystemView::renderSwitchHome(const Transform4x4f& parentTrans)
++{
++	if (mBarBgs.empty())
++		buildSwitchHome();
++	Transform4x4f trans = Transform4x4f::Identity();
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++
++	// 顶部标题行（选中游戏名或底栏提示）
++	const float cardW = W * 0.165f;
++	const float cardH = H * 0.28f;
++	const float step = cardW + W * 0.018f;
++	const float baseX = W * 0.06f;
++	const float rowY = H * 0.235f;
++
++	int n = (int)mHomeTiles.size();
++	if (mHomeCursor < 0) mHomeCursor = 0;
++	if (mHomeCursor >= n && n > 0) mHomeCursor = n - 1;
++
++	if (mHomeTitle)
++	{
++		if (mBarFocus)
++			mHomeTitle->setText(std::string("快捷功能：") + mBarLabels[mBarIndex]->getText());
++		else if (n > 0 && mHomeCursor < n)
++		{
++			std::string title = mHomeTiles[mHomeCursor].label;
++			for (auto& ch : title) if (ch == (char)10) ch = ' ';
++			mHomeTitle->setText(title);
++		}
++		else
++			mHomeTitle->setText("");
++		mHomeTitle->setSize(W * 0.86f, H * 0.055f);
++		mHomeTitle->setPosition(baseX, H * 0.15f);
++		mHomeTitle->render(trans);
++	}
++
++	for (int i = 0; i < n; i++)
++	{
++		const float x = baseX + (float)(i - mHomeCursor) * step;
++		if (x + cardW < 0 || x > W)
++			continue;
++
++		const bool sel = (!mBarFocus && i == mHomeCursor);
++		const float framePad = sel ? W * 0.004f : 0.0f;
++
++		auto frame = mTileCardFrames[i];
++		frame->setVisible(sel);
++		if (sel)
++		{
++			frame->setSize(cardW + framePad * 2, cardH + framePad * 2);
++			frame->setPosition(x - framePad, rowY - framePad);
++			frame->render(trans);
++		}
++
++		auto bg = mTileCardBgs[i];
++		bg->setColor(0x2A2D34FF); // 选中不改底色，靠青色边框圈标识
++		bg->setSize(cardW, cardH);
++		bg->setPosition(x, rowY);
++		bg->render(trans);
++
++		const auto& t = mHomeTiles[i];
++		bool hasIcon = !t.iconPath.empty();
++		if (hasIcon)
++		{
++			auto ic = mTileIcons[i];
++			const float iconH = cardH * 0.78f;
++			const float iconW = iconH;
++			ic->setSize(iconW, iconH);
++			ic->setPosition(x + (cardW - iconW) * 0.5f, rowY + cardH * 0.09f);
++			ic->render(trans);
++
++			mTileLabels[i]->setSize(cardW * 1.10f, H * 0.11f);
++			mTileLabels[i]->setPosition(x - cardW * 0.05f, rowY + cardH + H * 0.006f);
++			mTileLabels[i]->render(trans);
++		}
++		else
++		{
++			mTileLabels[i]->setSize(cardW * 0.94f, cardH * 0.5f);
++			mTileLabels[i]->setPosition(x + cardW * 0.03f, rowY + cardH * 0.25f);
++			mTileLabels[i]->render(trans);
++		}
++	}
++
++	// 底部控制条（7 个图标均匀居中排布，上方避开卡片，下方远离屏幕底边）
++	const float dia = W * 0.056f;
++	const float gap = W * 0.092f;
++	const float totalW = gap * (V168_BAR_COUNT - 1);
++	const float startCx = W * 0.5f - totalW * 0.5f;
++	const float cy = H * 0.76f;
++
++	for (int i = 0; i < V168_BAR_COUNT; i++)
++	{
++		const float cx = startCx + i * gap - dia * 0.5f;
++		const bool cur = (mBarFocus && i == mBarIndex);
++		const float ringPad = dia * 0.11f;
++
++		auto ring = mBarRings[i];
++		if (cur)
++		{
++			ring->setSize(dia + ringPad * 2, dia + ringPad * 2);
++			ring->setPosition(cx - ringPad, cy - ringPad);
++			ring->render(trans);
++		}
++
++		auto bg = mBarBgs[i];
++		bg->setColor(0x3B3F47FF); // 选中不改底色（不做反色），靠青色圈标识
++		bg->setSize(dia, dia);
++		bg->setPosition(cx, cy);
++		bg->render(trans);
++
++		const float gd = dia * 0.56f;
++		auto ic = mBarIcons[i];
++		if (i == 0)
++			ic->setColor(cur ? 0xE5334AFF : 0xFF4D6AFF);
++		else
++			ic->setColor(0xFFFFFFFF);
++		ic->setSize(gd, gd);
++		ic->setPosition(cx + (dia - gd) * 0.5f, cy + (dia - gd) * 0.5f);
++		ic->render(trans);
++
++		auto lb = mBarLabels[i];
++		lb->setSize(dia * 2.2f, H * 0.05f);
++		lb->setPosition(cx - dia * 0.6f, cy + dia + H * 0.008f);
++		lb->render(trans);
++	}
++
++	if (mPowerMenuOpen)
++		v168RenderPowerMenu();
++}
++
++void SystemView::activateSwitchBar(int index)
++{
++	switch (index)
++	{
++		case 0: // 爱心：收藏夹合集
++		{
++			SystemData* fav = nullptr;
++			auto& autos = CollectionSystemManager::get()->getAutoCollectionSystems();
++			auto it = autos.find("favorites");
++			if (it != autos.end() && it->second.system != nullptr)
++			{
++				fav = it->second.system;
++				if (!it->second.isPopulated)
++					CollectionSystemManager::get()->populateAutoCollection(&it->second);
++			}
++			if (fav != nullptr)
++				ViewController::get()->goToGameList(fav, false);
++			else
++				ViewController::get()->goToGameList("favorites", false);
++			break;
++		}
++		case 1: // Wi-Fi 网络设置
++			mWindow->pushGui(new GuiWifi(mWindow, _("WI-FI NETWORKS")));
++			break;
++		case 2: // 手柄和蓝牙设置（启用蓝牙开关、配对、设备列表、玩家分配）
++			GuiControllersSettings::openControllersSettings(mWindow);
++			break;
++		case 3: // 快速搜索游戏
++			showQuickSearch();
++			break;
++		case 4: // 工具（Tools 列表，含 PortMaster 等，Ports 设置从这里进）
++			ViewController::get()->goToGameList(std::string("tools"), false);
++			break;
++		case 5: // 主菜单（设置）
++			mWindow->pushGui(new GuiMenu(mWindow, true));
++			break;
++		case 6: // Switch 风格圆图标电源菜单
++			v168OpenPowerMenu();
++			break;
++	}
++}
++
++
++void SystemView::v168SoftSleepEnter()
++{
++	if (mSoftSleep)
++		return;
++
++	const std::string bp = "/sys/class/backlight/backlight/brightness";
++	const std::string dirp = "/tmp/v168-sleep-bright";
++	const std::string flagp = "/tmp/v168-sleep-on";
++	const std::string hp = "/tmp/v168-sleep-wake.sh";
++
++	std::string cur = Utils::FileSystem::readAllText(bp);
++	int v = atoi(cur.c_str());
++	if (v > 0)
++		mSoftSleepSavedBright = v;
++	else if (mSoftSleepSavedBright < 1)
++		mSoftSleepSavedBright = 7;
++
++	// 只统计蓝牙 HID（uhid）设备数：休眠期间的最小值一旦因新接入/回连被超过就恢复亮度，连续 2 次确认防抖动
++	const std::string script = R"(#!/bin/sh
++ON=/tmp/v168-sleep-on
++B=/tmp/v168-sleep-bright
++base=$(grep '^S: Sysfs=' /proc/bus/input/devices | grep -c uhid)
++streak=0
++while [ -f "$ON" ]; do
++  now=$(grep '^S: Sysfs=' /proc/bus/input/devices | grep -c uhid)
++  if [ "$now" -lt "$base" ]; then base=$now; fi
++  if [ "$now" -gt "$base" ]; then
++    streak=$((streak + 1))
++    if [ "$streak" -ge 2 ]; then
++      if [ -f "$ON" ]; then
++        rm -f "$ON"
++        nb=$(cat "$B" 2>/dev/null || echo 7)
++        echo "$nb" > /sys/class/backlight/backlight/brightness
++      fi
++      exit 0
++    fi
++  else
++    streak=0
++  fi
++  /usr/bin/usleep 250000 2>/dev/null || sleep 1
++done
++exit 0
++)";
++	Utils::FileSystem::writeAllText(hp, script);
++	Utils::FileSystem::writeAllText(dirp, std::to_string(mSoftSleepSavedBright));
++	Utils::FileSystem::writeAllText(flagp, "1");
++
++	std::string cmd = "chmod 755 " + hp + " && nohup " + hp + " >/dev/null 2>&1 &";
++	(void)system(cmd.c_str());
++
++	Utils::FileSystem::writeAllText(bp, std::string("0") + std::string(1, (char)10));
++	mSoftSleep = true;
++	mBarFocus = false;
++	mWindow->setAllowSleep(false);
++	mWindow->cancelScreenSaver();
++}
++
++void SystemView::v168SoftSleepWake()
++{
++	const std::string bp = "/sys/class/backlight/backlight/brightness";
++	remove("/tmp/v168-sleep-on");
++	int save = (mSoftSleepSavedBright >= 1) ? mSoftSleepSavedBright : 7;
++	Utils::FileSystem::writeAllText(bp, std::to_string(save) + std::string(1, (char)10));
++	mSoftSleep = false;
++	mSoftSleepSavedBright = -1;
++	mWindow->setAllowSleep(true);
++}
++
++void SystemView::v168OpenPowerMenu()
++{
++	mBarFocus = false;
++	mPowerMenuOpen = true;
++	mPowerMenuCursor = 2; // 默认停在“休眠”，避免连按误触关机
++	mPowerConfirmAction = -1;
++	v168_playSound("select");
++}
++
++void SystemView::v168RunPowerAction(int index)
++{
++	if (index == 2)
++	{
++		// 休眠：直接息屏（无需二次确认），任意键或触摸立即唤醒
++		mPowerMenuOpen = false;
++		mPowerConfirmAction = -1;
++		v168_playSound("select");
++		v168SoftSleepEnter();
++		return;
++	}
++
++	if (mPowerConfirmAction == index)
++	{
++		mPowerMenuOpen = false;
++		mPowerConfirmAction = -1;
++		v168_playSound("select");
++		if (index == 0)
++			Utils::Platform::quitES(Utils::Platform::QuitMode::QUIT);          // 重启桌面
++		else if (index == 1)
++			Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT);         // 重启
++		else if (index == 3)
++			Utils::Platform::quitES(Utils::Platform::QuitMode::SHUTDOWN);       // 关机
++	}
++	else
++	{
++		// 第一次选择显示确认提示，再按一次才执行
++		mPowerConfirmAction = index;
++		mPowerMenuCursor = index;
++		v168_playSound("move");
++	}
++}
++
++void SystemView::v168UpdatePowerMenu(int deltaTime)
++{
++	if (mPmTitle) mPmTitle->update(deltaTime);
++	if (mPmHint) mPmHint->update(deltaTime);
++	if (mPmDim) mPmDim->update(deltaTime);
++	if (mPmPanelBorder) mPmPanelBorder->update(deltaTime);
++	if (mPmPanel) mPmPanel->update(deltaTime);
++	for (auto& x : mPmRings) x->update(deltaTime);
++	for (auto& x : mPmBgs) x->update(deltaTime);
++	for (auto& x : mPmIcons) x->update(deltaTime);
++	for (auto& x : mPmLabels) x->update(deltaTime);
++}
++
++void SystemView::v168RenderPowerMenu()
++{
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	Transform4x4f trans = Transform4x4f::Identity();
++
++	mPmDim->setColor(0x000000C8);
++	mPmDim->setSize(W, H);
++	mPmDim->setPosition(0, 0);
++	mPmDim->render(trans);
++
++	mPmTitle->setSize(W * 0.8f, H * 0.07f);
++	mPmTitle->setPosition(W * 0.1f, H * 0.22f);
++	mPmTitle->render(trans);
++
++	const float dia = W * 0.088f;
++	const float gap = W * 0.175f;
++	const float cy = H * 0.43f;
++	for (int i = 0; i < 4; i++)
++	{
++		const float center = W * 0.5f + (i - 1.5f) * gap;
++		const float cx = center - dia * 0.5f;
++		const bool cur = (i == mPowerMenuCursor);
++		const float ringPad = dia * 0.11f;
++
++		if (cur)
++		{
++			mPmRings[i]->setSize(dia + ringPad * 2, dia + ringPad * 2);
++			mPmRings[i]->setPosition(cx - ringPad, cy - ringPad);
++			mPmRings[i]->render(trans);
++		}
++		mPmBgs[i]->setColor(0x585A62FF);
++		mPmBgs[i]->setSize(dia, dia);
++		mPmBgs[i]->setPosition(cx, cy);
++		mPmBgs[i]->render(trans);
++
++		const float gd = dia * 0.52f;
++		mPmIcons[i]->setColor(0xFFFFFFFF);
++		mPmIcons[i]->setSize(gd, gd);
++		mPmIcons[i]->setPosition(cx + (dia - gd) * 0.5f, cy + (dia - gd) * 0.5f);
++		mPmIcons[i]->render(trans);
++
++		mPmLabels[i]->setColor(cur ? 0x00E5CCFF : 0xF2F3F5FF);
++		mPmLabels[i]->setSize(dia * 2.5f, H * 0.05f);
++		mPmLabels[i]->setPosition(center - dia * 1.25f, cy + dia + H * 0.03f);
++		mPmLabels[i]->render(trans);
++	}
++
++	if (mPowerConfirmAction >= 0 && mPowerConfirmAction < 4)
++	{
++		mPmHint->setText("确认「" + mPmLabels[mPowerConfirmAction]->getText() + "」？再按一次执行，按返回取消");
++		mPmHint->setColor(0x00E5CCFF);
++	}
++	else
++	{
++		mPmHint->setText("休眠立即生效 · 任意键或触摸唤醒 · 按返回关闭");
++		mPmHint->setColor(0xA8B0BCFF);
++	}
++	mPmHint->setSize(W * 0.9f, H * 0.05f);
++	mPmHint->setPosition(W * 0.05f, H * 0.73f);
++	mPmHint->render(trans);
++}
++
++bool SystemView::v168HandlePowerMenuInput(InputConfig* config, Input input)
++{
++	if (input.value == 0)
++		return true;
++
++	if (config->isMappedLike("left", input))
++	{
++		mPowerMenuCursor = (mPowerMenuCursor + 3) % 4;
++		mPowerConfirmAction = -1;
++		v168_playSound("move");
++		return true;
++	}
++	if (config->isMappedLike("right", input))
++	{
++		mPowerMenuCursor = (mPowerMenuCursor + 1) % 4;
++		mPowerConfirmAction = -1;
++		v168_playSound("move");
++		return true;
++	}
++	if (config->isMappedLike("up", input) || config->isMappedLike("down", input) || config->isMappedTo(BUTTON_BACK, input))
++	{
++		mPowerMenuOpen = false;
++		mPowerConfirmAction = -1;
++		v168_playSound("move");
++		return true;
++	}
++	if (config->isMappedTo(BUTTON_OK, input))
++	{
++		v168RunPowerAction(mPowerMenuCursor);
++		return true;
++	}
++	return true;
++}
++
++bool SystemView::v168HandlePowerMenuClick(int button, bool pressed, int x, int y)
++{
++	if (button != 1 || !pressed)
++		return true;
++
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	const float dia = W * 0.088f;
++	const float gap = W * 0.175f;
++	const float cy = H * 0.43f;
++
++	if (y >= cy - dia * 0.7f && y <= cy + dia + H * 0.09f)
++	{
++		for (int i = 0; i < 4; i++)
++		{
++			const float center = W * 0.5f + (i - 1.5f) * gap;
++			if (x >= center - gap * 0.5f && x <= center + gap * 0.5f)
++			{
++				mPowerMenuCursor = i;
++				v168RunPowerAction(i);
++				return true;
++			}
++		}
++	}
++
++	mPowerMenuOpen = false;
++	mPowerConfirmAction = -1;
++	return true;
++}
++
+--- a/es-core/src/utils/StringUtil.cpp
++++ b/es-core/src/utils/StringUtil.cpp
+@@ -3,6 +3,9 @@
+ #include <algorithm>
+ #include <stdarg.h>
+ #include <cstring>
++#include <fstream>
++#include <map>
++#include <cstdlib>
+ 
+ #if defined(_WIN32)
+ #include <Windows.h>
+@@ -743,16 +746,51 @@
+ 			return (it != _string.end());
+ 		}
+ 		
++		// V168：整段拼音表（每行 “十六进制码位 拼音”，由 pinyin-data 的 kMandarin 去掉声调生成）
++		static const std::map<int, std::string>& v168PinyinTable()
++		{
++			static std::map<int, std::string> tbl;
++			static bool loaded = false;
++			if (!loaded)
++			{
++				loaded = true;
++				const char* paths[] = {
++					"/usr/share/emulationstation/pinyin.txt",
++					"/storage/.config/emulationstation/pinyin.txt"
++				};
++				for (const char* path : paths)
++				{
++					std::ifstream f(path);
++					if (!f.is_open()) continue;
++					std::string line;
++					while (std::getline(f, line))
++					{
++						auto sp = line.find(' ');
++						if (sp == std::string::npos) continue;
++						int code = (int)strtol(line.substr(0, sp).c_str(), nullptr, 16);
++						std::string py = line.substr(sp + 1);
++						while (!py.empty() && (py.back() == (char)13 || py.back() == ' ')) py.pop_back();
++						if (code > 0 && !py.empty()) tbl[code] = py;
++					}
++					if (!tbl.empty()) break;
++				}
++			}
++			return tbl;
++		}
++
+ 		bool containsIgnoreCasePinyin(const std::string & _string, const std::string & _what)
+ 		{
+ 			std::vector<const char*> vpinyin;
++			std::vector<int> v168codes;
+ 			size_t len = _string.size();
+ 			size_t idx = 0;
+ 			bool ret = false;
+ 
+ 			vpinyin.reserve(len);
++			v168codes.reserve(len);
+ 			while(idx < len) {
+ 				int code = chars2Unicode(_string, idx);
++				v168codes.push_back(code);
+ 				if (code < 0x80) {
+ 					vpinyin.push_back( s_tblpinyin[_string[idx-1]] );
+ 				} else {
+@@ -767,6 +805,34 @@
+ 			}
+ 			if (!ret) return false; // all chars < 0x80
+ 
++			// V168：整段拼音连写（xinglu / xinglugu）与首字母串（xl / xlgyw）的子串匹配
++			const auto& v168tbl = v168PinyinTable();
++			std::string v168initials;
++			std::string v168full;
++			for (size_t i = 0; i < v168codes.size(); i++)
++			{
++				std::string py;
++				auto itf = v168tbl.find(v168codes[i]);
++				if (itf != v168tbl.end())
++					py = itf->second;
++				else if (vpinyin[i] && *vpinyin[i])
++					py = vpinyin[i];
++
++				if (py.empty()) { v168initials.push_back(' '); v168full.push_back(' '); continue; }
++				v168initials.push_back((char)tolower((unsigned char)py[0]));
++				for (char c : py)
++					v168full.push_back((char)tolower((unsigned char)c));
++			}
++			std::string v168filter;
++			for (size_t i = 0; i < _what.size(); i++)
++			{
++				unsigned char ch = (unsigned char)_what[i];
++				if (ch == ' ') continue;
++				v168filter.push_back((char)tolower(ch));
++			}
++			if (!v168filter.empty() && (v168initials.find(v168filter) != std::string::npos || v168full.find(v168filter) != std::string::npos))
++				return true;
++
+ 			auto it = std::search(
+ 				vpinyin.begin(), vpinyin.end(),
+ 				_what.begin(), _what.end(),
+--- a/es-core/src/utils/FileSystemUtil.cpp
++++ b/es-core/src/utils/FileSystemUtil.cpp
+@@ -1372,9 +1372,10 @@
+ 				return;
+ 
+ 			char bom[3];
+-			if (file.read(bom, 3) && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')			
++			if (file.read(bom, 3).gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')
+ 				return;
+-			
++
++			file.clear(); // V168：不足 3 字节的文件（如背光 "8\n"）read 会置 failbit，不 clear 直接 seekg 无效导致读回空串
+ 			file.seekg(0);
+ 		}
+ 
+--- a/es-core/src/components/MenuComponent.cpp
++++ b/es-core/src/components/MenuComponent.cpp
+@@ -424,11 +424,14 @@
+ {
+ 	GuiComponent::onSizeChanged();
+ 
+-	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
++	if (Renderer::ScreenSettings::fullScreenMenus())
++		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(0, 0));
++	else
++		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
+ 
+ 	// update grid row/col sizes
+ 	mGrid.setRowHeight(0, TITLE_HEIGHT, false);
+-	mGrid.setRowHeight(3, getButtonGridHeight(), false);
++	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 10.0f : 0.0f), false);
+ 
+ 	if (mTabs == nullptr || mTabs->size() == 0)
+ 		mGrid.setRowHeight(1, 0.00001f);
+@@ -438,7 +441,17 @@
+ 		mGrid.setRowHeight(1, titleHeight * 2);
+ 	}
+ 
+-	mGrid.setSize(mSize);
++	if (Renderer::ScreenSettings::fullScreenMenus())
++	{
++		const float marginX = mSize.x() * 0.03f;
++		mGrid.setPosition(marginX, 0.0f);
++		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y());
++	}
++	else
++	{
++		mGrid.setPosition(0.0f, 0.0f);
++		mGrid.setSize(mSize);
++	}
+ 
+ 	// Fix size if the Title Image replaces the title
+ 	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+--- a/es-app/src/main.cpp
++++ b/es-app/src/main.cpp
+@@ -779,6 +779,10 @@
+ 			    continue;
+ #endif
+ 
++				// V168: gamepad connect/reconnect wakes screensaver and mSleeping
++				if (event.type == SDL_JOYDEVICEADDED)
++					window.cancelScreenSaver();
++
+ 				TRYCATCH("InputManager::parseEvent", InputManager::getInstance()->parseEvent(event, &window));
+ 
+ 				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))

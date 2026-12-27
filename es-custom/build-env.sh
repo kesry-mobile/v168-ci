@@ -1,0 +1,3 @@
+#!/bin/bash
+export SCREENSCRAPER_DEV_LOGIN="devid=jelos&devpassword=6SL1d8O8cSp"
+export GAMESDB_APIKEY="00000000000000000000000000000000"
