@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `2fb8ea7c976bbd51e9e91fb1d48cb463a99c536a00bcadb64f32b1bc32b24291`（2026-12-27 触屏修复版；上一版 `671c8407…` 有触控命中列表 bug））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `687830b7dfa9e9e3c1d4cbd85aef55c2e5388eda04bbc522b8e8a33437877db1`（2026-12-27 触屏修复 + 摇杆 + 选中样式版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -634,3 +634,10 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **修复**：`hitTest` 在 `mSwitchHome` 时 `pResult->push_back(this)`；并在底栏未聚焦时吞掉 `BUTTON_BACK`（首页按返回不再弹「跳转至制造商」侧栏）。新二进制 sha256 `2fb8ea7c976bbd51e9e91fb1d48cb463a99c536a00bcadb64f32b1bc32b24291`。
 - **真机验证**（uinput 虚拟触摸屏，abs 范围与真实 Goodix 一致 0..719×0..1279，走 Sway wl_touch → SDL 触摸→鼠标合成，与手指同一链路）：点 Wi-Fi/工具图标打开对应窗口、点游戏卡片真正启动游戏、点「更多」进入合集列表、首页按 B 无反应。
 - **CI 产物（run `52061368516`，v168-ci 提交 `8afce0b`，全绿）**：artifact `v168-rocknix`（ID `17957515747`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `5eb97dfd5d0fc53beee630925ac196824ae4b4a8f03997c55151f27d24fea11f`；`v168-rocknix-rootfs.simg` 2,250,618,864 B sha256 `b5142e47fc9a5afb2bb0c391c14e9ee5e107507d188c90b8e80c82182e3e6197`。
+
+
+### 11.5 2026-12-27 摇杆操作与选中样式调整
+
+- **摇杆**：自定义首页与底栏的方向判断由 `isMappedTo("left"/"right"/"up"/"down")` 改为 `isMappedLike(...)`，左/右摇杆（`leftanalog*` / `rightanalog*`）与十字键都能操作（与设置菜单一致）。真机用 uinput 虚拟手柄（id 与 `es_input.cfg` 的 Xbox 360 条目 GUID `030000005e0400008e02000010010000` 一致）验证：摇杆下→进底栏、右→切 Wi-Fi、上→回卡片排。
+- **选中样式**：底栏选中不再把圆底反白/图标变深（底色保持 `0x3B3F47`、图标原色），只用青色高亮圈标识；卡片选中不再提亮底色（保持 `0x2A2D34`），只留青色边框。
+- **CI 产物（run `52065894584`，v168-ci 提交 `064fa31`，全绿）**：artifact `v168-rocknix`（ID `17959400487`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `68487104639f9c592f26073808f78bc6d32453a2aea0f6088e859894867c87c4`；`v168-rocknix-rootfs.simg` 2,250,614,768 B sha256 `9a7ae8576c67a277491628d9c5197154d6eba894da289b955d50d1db1c9501c4`。
