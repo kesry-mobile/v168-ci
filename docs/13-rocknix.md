@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `ad3891ddd455a1fbae695c637a2e722bce32021d557f3cad7a2f6290d7d0d5bc`（2026-12-27 拼音搜索+导航音效版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色 / 手柄页没有蓝牙开关 / 搜索无响应 / 拼音只认首字母 / 无导航音效））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `cf8dce44d8e2b432113de7818670cf2fd1c385634694bd1befd0cffa01a47d5e`（2026-12-27 亮度回读修复 + Switch 电源菜单 + 软休眠 + 蓝牙回连唤醒版；`rocknix/prebuilt/emulationstation` 最新值以仓库为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -655,3 +655,11 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **整段拼音搜索**：ES 原 `containsIgnoreCasePinyin` 用的 `es-core/src/utils/han.h` 只存拼音首字母；新增 `usr/share/emulationstation/pinyin.txt`（整段拼音表，44,355 字，由 pinyin-data kMandarin 去声调生成）并改 `containsIgnoreCasePinyin`，支持 xinglu / xinglugu / xlgyw 等子串匹配。真机验证 `xinglu` → 星露谷物语。
 - **导航音效**：`EnableSounds=true` 默认开启；首页/底栏导航（键盘、摇杆、触屏）调用 `Sound::get(主题 _inc/sounds/clique/{move,select}.wav)->play()`。
 - **CI 产物（run `52081069734`，v168-ci 提交 `677bae8`，全绿）**：artifact `v168-rocknix`（ID `17965635704`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `08e40d22c80b9260d722fc80735b5d929d64bfde49a6cdd2f785a1e9be567125`；`v168-rocknix-rootfs.simg` 2,250,766,320 B sha256 `05721ca2f2b67eaea4093acd25fe40395c3df585118c0b4b3d31c3f2c56b4a70`。
+
+
+### 11.8 2026-12-27 亮度滑条回读修复、Switch 电源菜单、软休眠与蓝牙回连唤醒
+
+- **亮度滑条显示 5%**：`FileSystemUtil::skipUtf8Bom` 在不足 3 字节的 sysfs 文件（如背光值 1~9 的 `"8\n"`）上 `read(bom,3)` 触发 failbit 导致 `seekg(0)` 失败、`readAllText` 返回空。修复 `file.clear()` 后 `seekg(0)`。真机验证 54% → 59% → 退出重开 62% 正常回读。
+- **Switch 风格电源菜单**：首页自绘 4 大圆图标面板（重启桌面 / 重启 / 休眠 / 关机），默认光标在休眠，选中仅青圈高亮，A/触摸确认（重启桌面/重启/关机二次确认），B/点外部关闭；触摸先 `cancelScreenSaver` 避免屏保黑屏遮挡菜单。
+- **软休眠与回连唤醒**：休眠仅将背光写 0（不用 `rocknix-fake-suspend`，其会抓按键且本机白名单不含 `mtk-pmic-keys`）；任意键/触摸立即恢复亮度。同时后台临时脚本监测 `/proc/bus/input/devices` 中 `uhid`（蓝牙 HID）设备数最小值增长，蓝牙手柄回连约 0.75~1.6 秒自动唤醒亮屏。用 `/dev/uhid` 创建真实蓝牙 HID 设备实测验证。
+- **CI 产物（run `52101316693`，v168-ci 提交 `0d20283`，全绿）**：artifact `v168-rocknix`（ID `17973167438`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `d1a3edace796200a7380ba5f0e09964f90728daea852114217385029364f6b7b`；`v168-rocknix-rootfs.simg` 2,250,782,704 B sha256 `c3753214a2239988547630264b9a588072288b0152ee01d55a99dc5d5fc8d66b`。
