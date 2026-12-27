@@ -308,7 +308,19 @@
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1532,6 +1698,12 @@
+@@ -1455,6 +1621,11 @@
+ 
+ void SystemView::onScreenSaverActivate()
+ {
++	if (mSwitchHome && !mSoftSleep)
++	{
++		v168SoftSleepEnter();
++		return;
++	}
+ 	mScreensaverActive = true;
+ 	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
+ 
+@@ -1527,6 +1698,12 @@
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -321,7 +333,7 @@
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1550,6 +1722,66 @@
+@@ -1545,6 +1722,66 @@
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -388,7 +400,7 @@
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1641,3 +1873,702 @@
+@@ -1636,3 +1873,702 @@
  {
  	return mCarousel.getObjects();
  }
