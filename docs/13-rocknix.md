@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `2813663f84af05fc97cf99724a0a38d9d7612a098f8fc6f63458ec151a3e1af8`（2026-12-27 手柄入口/搜索修复版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色 / 手柄页没有蓝牙开关 / 搜索无响应））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `ad3891ddd455a1fbae695c637a2e722bce32021d557f3cad7a2f6290d7d0d5bc`（2026-12-27 拼音搜索+导航音效版；更早版本分别有触控命中列表 bug / 首页不认摇杆 / 选中反色 / 手柄页没有蓝牙开关 / 搜索无响应 / 拼音只认首字母 / 无导航音效））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -648,3 +648,10 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **手柄入口**：底栏「手柄」图标由 `GuiBluetoothDevices`（蓝牙设备列表）改为 `GuiControllersSettings::openControllersSettings(mWindow)`（手柄和蓝牙设置：启用蓝牙开关、自动/手动配对、蓝牙设备列表、玩家分配）。
 - **搜索**：`showQuickSearch()` 依赖 `SystemData::getSystem("all")`，需要 `CollectionSystemsAuto` 含 `all`；本机无实体键盘需要 `UseOSK=true` 才会弹出屏幕键盘。默认值已写进 `build-rootfs.sh` 的 es_settings.cfg；首页展开合集时跳过 `all` 避免游戏重复。验证：底栏搜索 → 屏幕键盘 → 输入 → 过滤后的「所有游戏」列表。
 - **CI 产物（run `52075255228`，v168-ci 提交 `2c59dce`，全绿）**：artifact `v168-rocknix`（ID `17962512955`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `9747a702354ee89a8405b3eaa937d6062ef22631d99502a943a79313c87e862d`；`v168-rocknix-rootfs.simg` 2,250,618,864 B sha256 `1e03ac05caebe334c4456216959a85ee7cff36587086c286e251ea99b40749b6`。
+
+
+### 11.7 2026-12-27 整段拼音搜索与导航音效
+
+- **整段拼音搜索**：ES 原 `containsIgnoreCasePinyin` 用的 `es-core/src/utils/han.h` 只存拼音首字母；新增 `usr/share/emulationstation/pinyin.txt`（整段拼音表，44,355 字，由 pinyin-data kMandarin 去声调生成）并改 `containsIgnoreCasePinyin`，支持 xinglu / xinglugu / xlgyw 等子串匹配。真机验证 `xinglu` → 星露谷物语。
+- **导航音效**：`EnableSounds=true` 默认开启；首页/底栏导航（键盘、摇杆、触屏）调用 `Sound::get(主题 _inc/sounds/clique/{move,select}.wav)->play()`。
+- **CI 产物（run `52081069734`，v168-ci 提交 `677bae8`，全绿）**：artifact `v168-rocknix`（ID `17965635704`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `08e40d22c80b9260d722fc80735b5d929d64bfde49a6cdd2f785a1e9be567125`；`v168-rocknix-rootfs.simg` 2,250,766,320 B sha256 `05721ca2f2b67eaea4093acd25fe40395c3df585118c0b4b3d31c3f2c56b4a70`。
