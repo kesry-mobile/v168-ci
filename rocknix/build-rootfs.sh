@@ -155,7 +155,7 @@ $SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
 $SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
 $SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
 # V168 定制 EmulationStation（原生 Switch 首页控制条 + 合集游戏展开），二进制已在真机验收
-PATCHED_ES_SHA256="671c8407826dfcd065c61a2ca6d0c9a797c8bb4d6342968248a283c1e834065a"
+PATCHED_ES_SHA256="2fb8ea7c976bbd51e9e91fb1d48cb463a99c536a00bcadb64f32b1bc32b24291"
 [ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
 $SUDO install -m 0755 "${SCRIPT_DIR}/prebuilt/emulationstation" "$SYS/usr/bin/emulationstation"
 [ "$(sha256sum "$SYS/usr/bin/emulationstation" | cut -d' ' -f1)" = "$PATCHED_ES_SHA256" ] || die "usr/bin/emulationstation sha256 与已验收的定制 ES 不一致"
