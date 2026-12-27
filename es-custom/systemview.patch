@@ -1270,7 +1270,28 @@
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 --- a/es-app/src/views/ViewController.cpp
 +++ b/es-app/src/views/ViewController.cpp
-@@ -729,6 +729,8 @@
+@@ -350,6 +350,20 @@
+ 	if (mCurrentView)
+ 		mCurrentView->onShow();
+ 
++	if (forceImmediate)
++	{
++		// V168: 立即显示目标列表（不走相机动画，避免自绘首页相机偏移导致列表落到屏幕外）
++		cancelAnimation(0);
++		mFadeOpacity = 0.0f;
++		if (mCurrentView)
++		{
++			mCurrentView->setPosition(0.0f, 0.0f);
++			mCamera.translation() = Vector3f::Zero();
++		}
++		updateHelpPrompts();
++		return;
++	}
++
+ 	Vector3f target(Vector3f::Zero());
+ 	if(mCurrentView)
+ 		target = mCurrentView->getPosition();
+@@ -729,6 +743,8 @@
  		}
  	}
  
