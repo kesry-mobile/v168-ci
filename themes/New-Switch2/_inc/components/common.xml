@@ -178,6 +178,15 @@
         </image>
     </view>
 
+    <view name="basic">
+        <textlist name="textlist">
+            <fontSize>0.033</fontSize>
+            <selectorColor>00E5CC38</selectorColor>
+            <selectorColorEnd>00E5CC38</selectorColorEnd>
+            <selectedColor>00E5CCFF</selectedColor>
+        </textlist>
+    </view>
+
     <!-- ===== Menu do Batocera (START) no estilo Switch 2 ===== -->
     <view name="menu">
         <menuBackground name="menubg">
