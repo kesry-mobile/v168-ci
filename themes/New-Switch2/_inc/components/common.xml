@@ -181,40 +181,41 @@
     <!-- ===== Menu do Batocera (START) no estilo Switch 2 ===== -->
     <view name="menu">
         <menuBackground name="menubg">
-            <color>${menuBgColor}</color>
-            <cornerSize>28 28</cornerSize>
-            <scrollbarColor>${accentColor}</scrollbarColor>
+            <color>1B1E24FF</color>
+            <cornerSize>0 0</cornerSize>
+            <scrollbarColor>00E5CCFF</scrollbarColor>
         </menuBackground>
         <menuText name="menutitle">
             <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
-            <fontSize>0.036</fontSize>
-            <color>${textColor}</color>
+            <fontSize>0.042</fontSize>
+            <color>F2F3F5FF</color>
         </menuText>
         <menuGroup name="menugroup">
             <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
-            <fontSize>0.028</fontSize>
-            <color>${accentColor}</color>
-            <separatorColor>${lineColor}</separatorColor>
+            <fontSize>0.026</fontSize>
+            <color>00E5CCFF</color>
+            <separatorColor>2B2D35FF</separatorColor>
             <backgroundColor>00000000</backgroundColor>
             <lineSpacing>2</lineSpacing>
         </menuGroup>
         <menuText name="menutext">
             <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
-            <fontSize>0.03</fontSize>
-            <color>${textColor}</color>
-            <separatorColor>${lineColor}</separatorColor>
-            <selectorColor>${accentColor}</selectorColor>
-            <selectedColor>101820</selectedColor>
+            <fontSize>0.032</fontSize>
+            <color>F2F3F5FF</color>
+            <separatorColor>2B2D35FF</separatorColor>
+            <selectorColor>00E5CC38</selectorColor>
+            <selectorColorEnd>00E5CC38</selectorColorEnd>
+            <selectedColor>00E5CCFF</selectedColor>
         </menuText>
         <menuTextSmall name="menutextsmall">
             <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
-            <fontSize>0.023</fontSize>
-            <color>${text2Color}</color>
+            <fontSize>0.024</fontSize>
+            <color>A3A6AEFF</color>
         </menuTextSmall>
         <menuText name="menufooter">
             <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
-            <fontSize>0.022</fontSize>
-            <color>${text2Color}</color>
+            <fontSize>0.023</fontSize>
+            <color>A3A6AEFF</color>
         </menuText>
         <menuTextEdit name="menutextedit">
             <inactive>${themePath}/_inc/icons/menu-textinput.png</inactive>
