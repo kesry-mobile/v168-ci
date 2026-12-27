@@ -606,7 +606,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `cf8dce44d8e2b432113de7818670cf2fd1c385634694bd1befd0cffa01a47d5e`（2026-12-27 亮度回读修复 + Switch 电源菜单 + 软休眠 + 蓝牙回连唤醒版；`rocknix/prebuilt/emulationstation` 最新值以仓库为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,295,664 B，sha256 `1e724dedd2273abf463bf9008dd1bcbdb804e970ed5f09a596c3f7a169ef26eb`（2026-12-27 电源菜单无框化 + 全屏菜单边距修正版；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、充电守护启用链接做自检。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -663,3 +663,11 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 - **Switch 风格电源菜单**：首页自绘 4 大圆图标面板（重启桌面 / 重启 / 休眠 / 关机），默认光标在休眠，选中仅青圈高亮，A/触摸确认（重启桌面/重启/关机二次确认），B/点外部关闭；触摸先 `cancelScreenSaver` 避免屏保黑屏遮挡菜单。
 - **软休眠与回连唤醒**：休眠仅将背光写 0（不用 `rocknix-fake-suspend`，其会抓按键且本机白名单不含 `mtk-pmic-keys`）；任意键/触摸立即恢复亮度。同时后台临时脚本监测 `/proc/bus/input/devices` 中 `uhid`（蓝牙 HID）设备数最小值增长，蓝牙手柄回连约 0.75~1.6 秒自动唤醒亮屏。用 `/dev/uhid` 创建真实蓝牙 HID 设备实测验证。
 - **CI 产物（run `52101316693`，v168-ci 提交 `0d20283`，全绿）**：artifact `v168-rocknix`（ID `17973167438`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `d1a3edace796200a7380ba5f0e09964f90728daea852114217385029364f6b7b`；`v168-rocknix-rootfs.simg` 2,250,782,704 B sha256 `c3753214a2239988547630264b9a588072288b0152ee01d55a99dc5d5fc8d66b`。
+
+
+### 11.9 2026-12-27 Switch 设置菜单风格与左右边界修正、无框电源菜单
+
+- **Switch 菜单配色与全屏**：`common.xml` `<view name="menu">` 改为深灰 `1B1E24FF`、文字 `F2F3F5FF`、分组/选中字 `00E5CCFF`、选中底 `00E5CC38`（柔青半透明，非纯亮青）、分隔线 `2B2D35FF`；默认 `FullScreenMenu=true`（写入 `build-rootfs.sh` 与真机 `es_settings.cfg`）。
+- **全屏菜单边距与底部间距**：`MenuComponent::onSizeChanged` 在全屏分支让 `mBackground` 铺满全屏（去掉原 `-32` 内缩造成的左右黑边），`mGrid` 左右各留 `3%` 边距、第 3 行（按钮区）高度额外加 `10px`（列表与「返回」不重叠）；非全屏分支保持原样。
+- **无框电源菜单**：电源菜单不再画灰色矩形面板，改为全屏半透明遮罩 + 4 个 `0x585A62` 圆图标 + 青圈高亮与青色标签文字。
+- **CI 产物（run `52107340781`，v168-ci 提交 `8fb2160`，全绿）**：artifact `v168-rocknix`（ID `17976240577`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `dc303048a5bfebd33904dc24249d3814e5127f614f50548d5c9876b267588c72`；`v168-rocknix-rootfs.simg` 2,250,782,704 B sha256 `eab79fe0ff304693ce8fb4022448440407279395fe74e999888b480f96ddd5bc`。
