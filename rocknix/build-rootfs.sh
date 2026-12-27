@@ -155,7 +155,7 @@ $SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
 $SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
 $SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
 # V168 定制 EmulationStation（原生 Switch 首页控制条 + 合集游戏展开），二进制已在真机验收
-PATCHED_ES_SHA256="687830b7dfa9e9e3c1d4cbd85aef55c2e5388eda04bbc522b8e8a33437877db1"
+PATCHED_ES_SHA256="2813663f84af05fc97cf99724a0a38d9d7612a098f8fc6f63458ec151a3e1af8"
 [ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
 $SUDO install -m 0755 "${SCRIPT_DIR}/prebuilt/emulationstation" "$SYS/usr/bin/emulationstation"
 [ "$(sha256sum "$SYS/usr/bin/emulationstation" | cut -d' ' -f1)" = "$PATCHED_ES_SHA256" ] || die "usr/bin/emulationstation sha256 与已验收的定制 ES 不一致"
@@ -271,10 +271,11 @@ fi
 [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
-$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d' "$ES_CFG"
+$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d; /name="CollectionSystemsAuto"/d; /name="UseOSK"/d' "$ES_CFG"
 # 元数据抓取：国内网络下 TheGamesDB/ArcadeDB 不可达、IGDB 需用户自填 OAuth 密钥，默认只用 ScreenScraper；
 # 区域留 AUTO（配合 system.language=zh_CN 自动按中文简介和 cn 国行封面查找）；默认不拉视频和 PDF 说明书避免大文件卡死
-$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n</config>|" "$ES_CFG"
+# CollectionSystemsAuto=all：ES 的快捷搜索走 SystemData::getSystem("all")，不启用这个合集搜索点了没反应；UseOSK=true：本机没有实体键盘，搜索/输入必须用屏幕键盘
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n\t<string name=\"CollectionSystemsAuto\" value=\"all\" />\n\t<bool name=\"UseOSK\" value=\"true\" />\n</config>|" "$ES_CFG"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
