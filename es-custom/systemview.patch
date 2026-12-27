@@ -400,7 +400,7 @@
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1636,3 +1873,702 @@
+@@ -1636,3 +1873,711 @@
  {
  	return mCarousel.getObjects();
  }
@@ -827,13 +827,11 @@
 +static void v168SleepPowerSaveEnter()
 +{
 +	const std::string govFile = "/tmp/v168-cpu-gov";
-+	if (!Utils::FileSystem::exists(govFile))
-+	{
-+		std::string g = v168_trimLine(Utils::FileSystem::readAllText("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
-+		if (g.empty())
-+			g = "ondemand";
-+		Utils::FileSystem::writeAllText(govFile, g);
-+	}
++	std::string g = v168_trimLine(Utils::FileSystem::readAllText("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
++	if (g.empty() || g == "powersave")
++		g = "ondemand";
++	// 每次真实进入休眠都覆盖写新鲜保存的 governor，杜绝残留旧文件污染
++	Utils::FileSystem::writeAllText(govFile, g);
 +	v168WriteCpuGov("powersave");
 +	(void)system("iw dev wlan0 set power_save on >/dev/null 2>&1");
 +}
@@ -884,6 +882,17 @@
 +        rm -f "$ON"
 +        nb=$(cat "$B" 2>/dev/null || echo 7)
 +        echo "$nb" > /sys/class/backlight/backlight/brightness
++        gf=/tmp/v168-cpu-gov
++        if [ -f "$gf" ]; then
++          g=$(cat "$gf" 2>/dev/null)
++          rm -f "$gf"
++          [ -z "$g" ] && g=ondemand
++          [ "$g" = "powersave" ] && g=ondemand
++          for c in /sys/devices/system/cpu/cpu[0-7]/cpufreq/scaling_governor; do
++            [ -w "$c" ] && echo "$g" > "$c"
++          done
++        fi
++        iw dev wlan0 set power_save off >/dev/null 2>&1
 +      fi
 +      exit 0
 +    fi
