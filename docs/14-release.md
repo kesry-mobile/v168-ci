@@ -162,9 +162,8 @@ fastboot boot rescue-boot-v168.img
 
 ## 7. 已知限制 / 待确认
 
-1. **ROCKNIX rootfs 超过 2 GiB**：当前按 1900 MiB 分卷上传（`.part01` / `.part02`），用户需要先
-   `cat` 合并。若不想分卷，可选：精简 ROCKNIX 镜像（例如去掉部分社区主题）、换外部存储/其他发布渠道。
-   需要用户确认是否接受分卷。
+1. **ROCKNIX rootfs 超过 2 GiB（已确认）**：当前按 1900 MiB 分卷上传（`.part01` / `.part02`），用户需要先
+   `cat` 合并。**2026-12-28 用户确认可以分卷**，不再走精简镜像 / 外部存储方案。
 2. **系统名**：当前用 `debian13`、`rocknix`（与现有 `v168-debian13-rootfs.simg` 等命名一致）。
    如果希望用 `debian` 或带发行版版本号的其他写法，改 `tools/release-assets.sh` 的映射即可。
 3. **来源选择**：默认取 `main` 上最近一次成功的构建；发版前请确认三条线的构建都是想发的那一版
