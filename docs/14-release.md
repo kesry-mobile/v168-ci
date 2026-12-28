@@ -170,8 +170,8 @@ fastboot boot rescue-boot-v168.img
    如果希望用 `debian` 或带发行版版本号的其他写法，改 `tools/release-assets.sh` 的映射即可。
 3. **来源选择**：默认取 `main` 上最近一次成功的构建；发版前请确认三条线的构建都是想发的那一版
    （可用 run id 固定来源）。release 工作流不会重新编译内核 / rootfs。
-4. **首次实跑**：已用 `workflow_dispatch` + `dry_run=true` 试跑通过（run `52211870018`，自动版本
-   `20261228-1`，来源 run `51798924400` / `51602897968` / `52121198057`）：资产命名、`gzip -dc`、
-   `simg2img`、分卷（ROCKNIX simg 2,250,782,704 B、raw 2,565,865,472 B 各 2 卷）、`SHA256SUMS`（14 项）
-   与 `release-summary` artifact 全部符合预期；`发布 Release` 步骤按 dry_run 跳过，**尚未正式发布**。
-   正式发版推 `20261228-1` tag 或再 dispatch 一次 `dry_run=false` 即可。
+4. **首发已完成**：2026-12-28 正式发布 **`20261228-1`**（release run `52214729952`，tag 指向 `2d306f7`，
+   https://github.com/kesry-mobile/v168-ci/releases/tag/20261228-1），15 个附件全部 uploaded。此前
+   `dry_run` 为 run `52211870018`（来源 run `51798924400` / `51602897968` / `52121198057`），资产命名、
+   `gzip -dc`、`simg2img`、分卷（ROCKNIX simg 2,250,782,704 B、raw 2,565,865,472 B 各 2 卷）、
+   `SHA256SUMS`（14 项）均符合预期。后续按 `YYYYMMDD-N` 继续发版。
