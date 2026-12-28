@@ -169,5 +169,8 @@ fastboot boot rescue-boot-v168.img
    如果希望用 `debian` 或带发行版版本号的其他写法，改 `tools/release-assets.sh` 的映射即可。
 3. **来源选择**：默认取 `main` 上最近一次成功的构建；发版前请确认三条线的构建都是想发的那一版
    （可用 run id 固定来源）。release 工作流不会重新编译内核 / rootfs。
-4. **首次实跑**：工作流加入后建议先用 `workflow_dispatch` + `dry_run=true` 试跑一遍，确认资产命名、
-   分卷与 `SHA256SUMS`；再推 tag 或再跑一次正式发布。
+4. **首次实跑**：已用 `workflow_dispatch` + `dry_run=true` 试跑通过（run `52211870018`，自动版本
+   `20261228-1`，来源 run `51798924400` / `51602897968` / `52121198057`）：资产命名、`gzip -dc`、
+   `simg2img`、分卷（ROCKNIX simg 2,250,782,704 B、raw 2,565,865,472 B 各 2 卷）、`SHA256SUMS`（14 项）
+   与 `release-summary` artifact 全部符合预期；`发布 Release` 步骤按 dry_run 跳过，**尚未正式发布**。
+   正式发版推 `20261228-1` tag 或再 dispatch 一次 `dry_run=false` 即可。
