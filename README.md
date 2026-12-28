@@ -109,7 +109,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - **2 GiB 限制**：ROCKNIX rootfs（simg ≈ 2.10 GiB、raw img ≈ 2.39 GiB）超过 GitHub Release 单附件
   2 GiB 上限，自动按 1900 MiB 分卷为 `.part01` / `.part02`，下载后 `cat <原名>.part* > <原名>` 合并；
   其余资产按原名上传。`SHA256SUMS` 覆盖全部附件（含分卷），`release-info.txt` 记录来源 run / 内核提交。
-- **试跑**：dispatch 勾 `dry_run` 只整理资产并上传 `release-summary` artifact（`release-info.txt` / `SHA256SUMS` / `release-notes.md`），不创建 Release。
+- **试跑**：dispatch 勾 `dry_run` 只整理资产并上传 `release-summary` artifact（`release-info.txt` / `SHA256SUMS` / `release-notes.md`），不创建 Release。**2026-12-28 已 dry_run 试跑通过**（run `52211870018`，自动版本 `20261228-1`，来源 run `51798924400` / `51602897968` / `52121198057`；尚未正式发布）。
 - 整理逻辑在 `tools/release-assets.sh`（`prepare` / `finalize` / `notes`），命名映射与校验见 `docs/14-release.md`。
 
 ## 文档约定
