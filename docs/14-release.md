@@ -23,6 +23,8 @@
   （simg 2,250,782,704 B ≈ 2.10 GiB，raw img 约 2,565,865,472 B ≈ 2.39 GiB）超过上限，工作流自动按
   1900 MiB 分卷为 `<原名>.part01`、`<原名>.part02`；其余资产按原名直接上传。下载后
   `cat <原名>.part* > <原名>` 合并。（实现用保守阈值 `2,000,000,000 B`：超过就分卷，留足余量。）
+  **分卷只发生在 `release.yml`（`tools/release-assets.sh finalize`）**；`build.yml` /
+  `build-7.3.9.yml` / `rocknix.yml` 的 Actions artifact 仍是完整文件，不拆卷。
 
 ## 2. 资产清单
 
