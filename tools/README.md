@@ -20,6 +20,7 @@
 | `lk-info.sh` | 解析 `lk.img` 头部与关键字符串，判定平台与是否含 K64 分支 | 待写 |
 | `partition-check.sh` | 校验 `android/` 备份的完整性与分区大小 | 待写 |
 | `split-push.py` | 大提交（如整棵内核源码）拆分成分批提交并逐批推送，绕开代理对大 pack 的 413 | ✅ 已完成，`v168-7.3.9` 即由它分批推送 |
+| `release-assets.sh` | 发版资产整理：把三条线的 CI 产物改成 `boot-<系统>-<内核版本号>.img` / `rootfs-<系统>-<内核版本号>.{simg,img}`，生成 raw img、按 GitHub Release 2 GiB 上限分卷、汇总 `SHA256SUMS` / `release-info.txt` / `release-notes.md` | ✅ 已完成（只在 `release.yml` 里调用；本地可用假产物试跑，见 [docs/14-release.md](../docs/14-release.md)） |
 
 ## 用法示例
 
@@ -36,6 +37,9 @@ python3 tools/bootimg.py pack out/boot out/boot.repack.img \
 
 # dtb 反编译
 python3 tools/dtb2dts.py out/boot/dtb/dtb0.dtb -o out/boot/dtb/dtb0.dts
+
+# 发版资产整理（prepare / finalize / notes，细节见 docs/14-release.md）
+tools/release-assets.sh --help
 ```
 
 ## 关联文档

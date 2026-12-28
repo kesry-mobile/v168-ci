@@ -81,6 +81,8 @@ git diff-tree -r --stat <上游 tree> origin/v168-7.0.10                     # �
   只回退到同一标签的前缀；`build.yml` 也去掉了通配前缀回退。两条内核线的缓存互不恢复、互不混用。
 - artifact：`v168-build-7.3.9`、`v168-modules-7.3.9`、（可选）`v168-rootfs-7.3.9`；
   镜像文件名 `rescue-boot-v168-7.3.9.img`、`boot-linux-v168-7.3.9.img`。
+- 正式发版（`release.yml`）里的文件名：`boot-debian13-7.3.9.img`、`rootfs-debian13-7.3.9.simg`、
+  `rootfs-debian13-7.3.9.img`，rescue 仍单独保留 `rescue-boot-v168-7.3.9.img`；见 [14-release.md](14-release.md)。
 - 内核用普通 `make` 编译，与 `build.yml` 相同（首轮排错期的 `make -k` 已去掉）。
 - initramfs 里的模块目录是 `/lib/modules/7.3.9/`（`initfs/build-prod.sh --kver`；`init` 按 `/lib/modules/*/` 找模块，不再写死版本号）。
 - Debian 13 rootfs 一起出：`rootfs` job 依赖 `build`，artifact `v168-rootfs-7.3.9`（模块是 7.3.9 的，基础 chroot 缓存与 7.0.10 线共用——那份缓存与内核无关）。

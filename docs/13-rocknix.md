@@ -285,7 +285,10 @@ disk=FOLDER=LABEL=rocknix`），扩容脚本按 `/storage` 的挂载来源找设
 
 `rocknix.yml`：手动触发，或 push 到 `main` 且改了 `rocknix/**`、`zimage64/**`、`wmt/**`、固件目录时自动触发。
 
-产物大小：`v168-rocknix-rootfs.simg` 约 1.96 GB（1.82 GiB），刷写比不带社区主题时慢一倍左右。
+产物大小：`v168-rocknix-rootfs.simg` 当前约 2.25 GB（2.10 GiB；2026-12-27 run `52121198057` 为
+2,250,782,704 B），刷写比不带社区主题时慢一倍左右。正式发版（`release.yml`）里的文件名为
+`boot-rocknix-7.0.10.img`、`rootfs-rocknix-7.0.10.simg`、`rootfs-rocknix-7.0.10.img`；
+后两者超过 GitHub Release 单附件 2 GiB 上限，会按 1900 MiB 分卷（见 [14-release.md](14-release.md)）。
 
 | job | artifact | 内容 |
 | --- | --- | --- |

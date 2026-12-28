@@ -1,0 +1,322 @@
+# V168 正式发版工作流：把三条线最近一次成功的构建产物，按统一命名发布到 GitHub Release。
+#
+# 版本号（2026-12-28 与用户确认）：
+#   `YYYYMMDD-N`，北京时间当天第 N 次发版，例如 `20261228-1`、`20261228-2`。
+#   推 tag（`20261228-1`）触发时直接用 tag 名；手动 workflow_dispatch 留空版本号时，
+#   自动取北京时间当天 + 已有 tag 的下一个序号。
+#
+# 触发：
+#   * push tag：`[0-9]{8}-*`（例如 `git tag 20261228-1 && git push origin 20261228-1`）
+#   * workflow_dispatch：可指定版本号、来源 run、预发布、dry_run（只整理资产不建 Release）
+#
+# 发布内容（edk2 暂不入发版；UEFI 仍由 edk2.yml 的 `v168-uefi-release` 单独提供）：
+#   Debian 13 + 7.0.10：boot-debian13-7.0.10.img、rootfs-debian13-7.0.10.simg、
+#                       rootfs-debian13-7.0.10.img、rescue-boot-v168.img（单独保留）
+#   Debian 13 + 7.3.9 ：boot-debian13-7.3.9.img、rootfs-debian13-7.3.9.simg、
+#                       rootfs-debian13-7.3.9.img、rescue-boot-v168-7.3.9.img（单独保留）
+#   ROCKNIX  + 7.0.10：boot-rocknix-7.0.10.img、rootfs-rocknix-7.0.10.simg、
+#                       rootfs-rocknix-7.0.10.img
+#   rescue boot 不套 `boot-<系统>-<内核版本号>.img` 的命名，单独保留原名。
+#
+# 资产来源：默认取 `build.yml` / `build-7.3.9.yml` / `rocknix.yml` 在 main 上最近一次成功的 run；
+#   手动 dispatch 可以传 run id 固定来源。三条线必须都成功、产物里的内核分支 / 模块版本要匹配，
+#   否则直接失败（见 tools/release-assets.sh 的断言）。
+#
+# GitHub Release 单附件上限 2 GiB：ROCKNIX 的 rootfs（simg 约 2.25 GB、raw img 约 2.57 GB / 2.39 GiB）
+#   会超过上限，tools/release-assets.sh 自动按 1900 MiB 分卷为 `<原名>.part01`、`.part02`…；
+#   Release 说明和 docs/14-release.md 里写明合并命令（`cat <原名>.part* > <原名>`）。
+
+name: release
+
+on:
+  push:
+    tags:
+      - '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号（YYYYMMDD-N，如 20261228-1；留空 = 北京时间当天自动取下一个序号）'
+        required: false
+        default: ''
+      prerelease:
+        description: '标记为预发布（Prerelease）'
+        type: boolean
+        default: false
+      dry_run:
+        description: '只整理资产并上传 artifact，不创建 Release（试跑用）'
+        type: boolean
+        default: false
+      build_7010_run:
+        description: 'Debian 13 + 7.0.10 的来源 run id（build.yml；留空取 main 最近一次成功）'
+        required: false
+        default: ''
+      build_739_run:
+        description: 'Debian 13 + 7.3.9 的来源 run id（build-7.3.9.yml；留空取 main 最近一次成功）'
+        required: false
+        default: ''
+      rocknix_run:
+        description: 'ROCKNIX + 7.0.10 的来源 run id（rocknix.yml；留空取 main 最近一次成功）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: 解析版本号与来源 run
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      dry_run: ${{ steps.version.outputs.dry_run }}
+      run_7010: ${{ steps.runs.outputs.run_7010 }}
+      run_739: ${{ steps.runs.outputs.run_739 }}
+      run_rocknix: ${{ steps.runs.outputs.run_rocknix }}
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 确定版本号（YYYYMMDD-N）
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          TODAY=$(TZ=Asia/Shanghai date +%Y%m%d)
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            VERSION="${GITHUB_REF_NAME}"
+            PRERELEASE=false
+            DRY_RUN=false
+            echo "由 tag 触发：$VERSION"
+          else
+            VERSION="${INPUT_VERSION:-}"
+            PRERELEASE="${INPUT_PRERELEASE:-false}"
+            DRY_RUN="${INPUT_DRY_RUN:-false}"
+            if [ -z "$VERSION" ]; then
+              # 已有当天 tag（20261228-1、20261228-2…）里取最大序号 +1
+              EXISTING=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${TODAY}-" \
+                --jq '.[].ref' 2>/dev/null | sed 's#^refs/tags/##' \
+                | sed -n "s/^${TODAY}-\([0-9][0-9]*\)$/\1/p" | sort -n | tail -1 || true)
+              NEXT=$(( ${EXISTING:-0} + 1 ))
+              VERSION="${TODAY}-${NEXT}"
+              echo "自动版本号：$VERSION（北京时间 $TODAY，已有最大序号：${EXISTING:-无}）"
+            fi
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]{8}-[0-9]+$'; then
+            echo "::error::版本号必须是 YYYYMMDD-N（如 20261228-1），实际：$VERSION"
+            exit 1
+          fi
+          DATE_PART="${VERSION%%-*}"
+          if [ "$DATE_PART" != "$TODAY" ]; then
+            echo "::warning::版本日期 $DATE_PART 不是今天（北京时间 $TODAY）"
+          fi
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] \
+            && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
+            echo "::warning::tag $VERSION 已存在；将更新该 tag 对应的 Release（覆盖同名附件）"
+          fi
+          {
+            echo "version=$VERSION"
+            echo "prerelease=$PRERELEASE"
+            echo "dry_run=$DRY_RUN"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 解析三条线的来源 run
+        id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE_7010: ${{ inputs.build_7010_run }}
+          OVERRIDE_739: ${{ inputs.build_739_run }}
+          OVERRIDE_ROCKNIX: ${{ inputs.rocknix_run }}
+        run: |
+          set -euo pipefail
+          latest_run() {
+            local wf="$1"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty' 2>/dev/null || true
+          }
+          check_artifact() {
+            local run="$1" art="$2" found
+            found=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"${art}\" and .expired == false) | .name" \
+              2>/dev/null | head -1 || true)
+            [ "$found" = "$art" ] || { echo "::error::run $run 里没有可用的 artifact $art" >&2; return 1; }
+          }
+          resolve() {
+            local label="$1" wf="$2" override="$3" arts="$4" run a
+            run="$override"
+            if [ -z "$run" ]; then
+              run=$(latest_run "$wf")
+            fi
+            [ -n "$run" ] || { echo "::error::$label：找不到 $wf 在 main 上最近一次成功运行，请手动指定 run id" >&2; return 1; }
+            echo "$label 来源 run：$run（$wf）" >&2
+            for a in $arts; do check_artifact "$run" "$a"; done
+            printf '%s\n' "$run"
+          }
+          R7010=$(resolve "Debian 13 + 7.0.10" build.yml "$OVERRIDE_7010" "v168-build v168-rootfs")
+          R739=$(resolve "Debian 13 + 7.3.9" build-7.3.9.yml "$OVERRIDE_739" "v168-build-7.3.9 v168-rootfs-7.3.9")
+          RRK=$(resolve "ROCKNIX + 7.0.10" rocknix.yml "$OVERRIDE_ROCKNIX" "v168-rocknix")
+          {
+            echo "run_7010=$R7010"
+            echo "run_739=$R739"
+            echo "run_rocknix=$RRK"
+          } >> "$GITHUB_OUTPUT"
+
+  release:
+    name: 下载产物、整理资产并发布 Release
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # gh release 命令靠 GH_REPO 定位仓库（这个 job 没有 git checkout 之外的 remote 上下文）
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 检出 v168-ci
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装依赖（simg2img：ROCKNIX 的 simg → raw img）
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends android-sdk-libsparse-utils
+          command -v simg2img
+          simg2img 2>&1 | head -2 || true
+
+      - name: 下载三条线产物并整理
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_7010: ${{ needs.plan.outputs.run_7010 }}
+          RUN_739: ${{ needs.plan.outputs.run_739 }}
+          RUN_ROCKNIX: ${{ needs.plan.outputs.run_rocknix }}
+        run: |
+          set -euo pipefail
+          mkdir -p dl dist
+          prep() {
+            local line="$1" run="$2" build_art="$3" rootfs_art="$4"
+            echo "::group::下载 $line（run $run）"
+            mkdir -p "dl/$line/build" "dl/$line/rootfs"
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$build_art" -D "dl/$line/build"
+            if [ -n "$rootfs_art" ]; then
+              gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$rootfs_art" -D "dl/$line/rootfs"
+            fi
+            echo "::endgroup::"
+            bash tools/release-assets.sh prepare \
+              --line "$line" \
+              --build-dir "dl/$line/build" \
+              --rootfs-dir "dl/$line/rootfs" \
+              --out dist \
+              --source-run "$run"
+            # 产物已经整理进 dist，下载目录立即删掉（ROCKNIX 的 rootfs 很大，节省 runner 磁盘）
+            rm -rf "dl/$line"
+          }
+          prep debian-7.0.10 "$RUN_7010" v168-build v168-rootfs
+          prep debian-7.3.9 "$RUN_739" v168-build-7.3.9 v168-rootfs-7.3.9
+          prep rocknix-7.0.10 "$RUN_ROCKNIX" v168-rocknix ""
+          rm -rf dl
+          echo "== 发布资产（整理后，尚未分卷）=="
+          ls -lh dist
+          df -h . || true
+
+      - name: 汇总 release-info.txt、分卷与 SHA256SUMS
+        run: |
+          set -euo pipefail
+          bash tools/release-assets.sh finalize --dir dist --version "${{ needs.plan.outputs.version }}"
+
+      - name: 生成 Release 说明
+        run: |
+          set -euo pipefail
+          bash tools/release-assets.sh notes \
+            --dir dist --version "${{ needs.plan.outputs.version }}" --out dist/release-notes.md
+          sed -n '1,90p' dist/release-notes.md
+
+      - name: 上传试跑摘要（dry_run）
+        if: needs.plan.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-summary
+          path: |
+            dist/release-info.txt
+            dist/SHA256SUMS
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 发布 Release
+        if: needs.plan.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          UPLOAD=()
+          for f in dist/*; do
+            [ "$(basename "$f")" = "release-notes.md" ] && continue
+            UPLOAD+=("$f")
+          done
+          [ "${#UPLOAD[@]}" -gt 0 ] || { echo "::error::没有可上传的资产"; exit 1; }
+          NOTES=dist/release-notes.md
+          [ -f "$NOTES" ] || { echo "::error::没有 release-notes.md"; exit 1; }
+          echo "将发布 $VERSION，共 ${#UPLOAD[@]} 个附件："
+          ls -lh "${UPLOAD[@]}"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION 已存在：更新说明并覆盖同名附件"
+            if [ "$PRERELEASE" = "true" ]; then
+              gh release edit "$VERSION" --title "$VERSION" --notes-file "$NOTES" --prerelease
+            else
+              gh release edit "$VERSION" --title "$VERSION" --notes-file "$NOTES" --prerelease=false
+            fi
+            # 同名附件 --clobber 覆盖；资产集合变化时（例如分卷数变了）删掉旧的多余附件
+            EXISTING=$(gh release view "$VERSION" --json assets --jq '.assets[].name' 2>/dev/null || true)
+            for old in $EXISTING; do
+              keep=false
+              for f in "${UPLOAD[@]}"; do
+                if [ "$old" = "$(basename "$f")" ]; then keep=true; break; fi
+              done
+              if [ "$keep" = false ]; then
+                echo "删除旧附件 $old"
+                gh release delete-asset "$VERSION" "$old" --yes
+              fi
+            done
+            gh release upload "$VERSION" "${UPLOAD[@]}" --clobber
+          else
+            echo "创建 Release $VERSION"
+            ARGS=(--title "$VERSION" --notes-file "$NOTES")
+            if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
+            # tag 已存在（tag 触发 / 更新已有 tag）时直接用它；不存在时把 tag 打到当前提交
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
+              gh release create "$VERSION" "${ARGS[@]}" "${UPLOAD[@]}"
+            else
+              gh release create "$VERSION" "${ARGS[@]}" --target "$TARGET_SHA" "${UPLOAD[@]}"
+            fi
+          fi
+
+      - name: 写入 job summary
+        if: always()
+        run: |
+          {
+            echo "## V168 release ${{ needs.plan.outputs.version }}"
+            echo "- 来源 run：7.0.10=\`${{ needs.plan.outputs.run_7010 }}\`，7.3.9=\`${{ needs.plan.outputs.run_739 }}\`，ROCKNIX=\`${{ needs.plan.outputs.run_rocknix }}\`"
+            echo "- dry_run：\`${{ needs.plan.outputs.dry_run }}\`；prerelease：\`${{ needs.plan.outputs.prerelease }}\`；状态：${{ job.status }}"
+            echo "- Release：https://github.com/${{ github.repository }}/releases/tag/${{ needs.plan.outputs.version }}"
+            echo '```'
+            [ -f dist/release-info.txt ] && cat dist/release-info.txt || echo "（没有 release-info.txt）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

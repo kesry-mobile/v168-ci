@@ -34,7 +34,8 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：`build.yml`（7.0.10 内核：内核 + zimage64 shim + initramfs + boot.img + Debian 13 rootfs，
                   artifact `v168-build` / `v168-modules` / `v168-rootfs`）、`build-7.3.9.yml`（7.3.9 内核，
                   同一套步骤，artifact 名字带 `-7.3.9`）、`rocknix.yml`（内核分支 `v168-rocknix-7.0.10` +
-                  官方 ROCKNIX 用户态 → `boot-rocknix-v168.img` + `v168-rocknix-rootfs.simg`）、`edk2.yml`（UEFI）。
+                  官方 ROCKNIX 用户态 → `boot-rocknix-v168.img` + `v168-rocknix-rootfs.simg`）、`edk2.yml`（UEFI）、
+                  `release.yml`（正式发版：三条线按 `YYYYMMDD-N` 发布统一命名的 boot/rootfs）。
                   不再出 LK 产物；原厂 LK 不改，
                   `lk/patch_stock_lk.py` 留在仓库里备用
 ```
@@ -89,7 +90,27 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - Port 游戏：ROCKNIX 自带 PortMaster 和 box64 / box86 转译层，端口游戏本身要在 PortMaster 界面里联网下载；内核为此把 `FUSE_FS` 改成内置；
 - 社区主题：按 Batocera 主题列表的 GitHub 星数内置 5 个（`rocknix/themes.list`，固定提交 + sha256），默认 Switch 风格的 Alekfull NX；
 - 触摸：本机没有游戏按键。界面靠触摸（sway、EmulationStation 都把触摸当鼠标），RetroArch 游戏里用屏幕上的虚拟手柄（`usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg`，边框装饰因此默认关闭），RetroArch 菜单换成可触摸的 materialui；
-- 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**产物还没有上过真机。**
+- 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**已在真机跑通**（主界面 GPU 显示、游戏/声音/手柄/Wi-Fi/蓝牙均已验证，见 docs/13 第 11 节）。
+
+### 发版（release，2026-12-28 起）
+
+正式发版由 `.github/workflows/release.yml` 统一完成，文档见 [docs/14-release.md](docs/14-release.md)。
+
+- **版本号**：`YYYYMMDD-N`（北京时间当天第 N 次发版，如 `20261228-1`）。推同名 tag 触发；也可以手动
+  `Run workflow`（版本号留空自动取下一个序号）。
+- **发布内容**：Debian 13 + 7.0.10、Debian 13 + 7.3.9、ROCKNIX + 7.0.10 三条线；**EDK2 暂不入发版**
+  （UEFI 仍由 `edk2.yml` 的 `v168-uefi-release` 单独提供）。
+- **命名**：
+  - `boot-<系统>-<内核版本号>.img`（`boot-debian13-7.0.10.img` / `boot-debian13-7.3.9.img` / `boot-rocknix-7.0.10.img`）
+  - `rootfs-<系统>-<内核版本号>.simg`（fastboot 线刷）和 `rootfs-<系统>-<内核版本号>.img`（raw / dd）
+  - `rescue-boot-v168.img` / `rescue-boot-v168-7.3.9.img`：不套上面的命名，**单独保留**
+- **来源**：默认取 `build.yml` / `build-7.3.9.yml` / `rocknix.yml` 在 `main` 上最近一次成功的 run；
+  dispatch 可传 run id 固定来源。工作流会核对内核分支 / rootfs 模块版本，不匹配就失败。
+- **2 GiB 限制**：ROCKNIX rootfs（simg ≈ 2.10 GiB、raw img ≈ 2.39 GiB）超过 GitHub Release 单附件
+  2 GiB 上限，自动按 1900 MiB 分卷为 `.part01` / `.part02`，下载后 `cat <原名>.part* > <原名>` 合并；
+  其余资产按原名上传。`SHA256SUMS` 覆盖全部附件（含分卷），`release-info.txt` 记录来源 run / 内核提交。
+- **试跑**：dispatch 勾 `dry_run` 只整理资产并上传 `release-summary` artifact（`release-info.txt` / `SHA256SUMS` / `release-notes.md`），不创建 Release。
+- 整理逻辑在 `tools/release-assets.sh`（`prepare` / `finalize` / `notes`），命名映射与校验见 `docs/14-release.md`。
 
 ## 文档约定
 
@@ -99,6 +120,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - 2026-12-23 起追加：[10-edk2-port.md](docs/10-edk2-port.md)（EDK2 移植设计）、[11-uefi-install.md](docs/11-uefi-install.md)（安装 UEFI 并引导 Debian 13）。
 - 2026-12-24 追加：[12-kernel-7.3.9-rebuild.md](docs/12-kernel-7.3.9-rebuild.md)（内核换代：按 v168-7.0.10 相对上游的差异重建 v168-7.3.9——差异基准、重建步骤、7.0.10 → 7.3.9 的冲突与接口适配清单、`build-7.3.9.yml`）。
 - 2026-12-24 追加：[13-rocknix.md](docs/13-rocknix.md)（ROCKNIX 移植：启动链、分区布局、内核分支 `v168-rocknix-7.0.10`、对官方 SYSTEM 的改动、刷机、已知限制）。
+- 2026-12-28 追加：[14-release.md](docs/14-release.md)（发版：`release.yml`、版本号 `YYYYMMDD-N`、boot/rootfs 命名、rescue boot 单独保留、edk2 暂不入发版、2 GiB 分卷）。
 
 ## 工具约定
 

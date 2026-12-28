@@ -61,6 +61,8 @@ on:
       - 'rootfs/initramfs/**'
       - 'tools/**'
       - '!tools/mkrelease.py'   # 只给 edk2 工作流用，改它不用重建内核
+      - '!tools/release-assets.sh'   # 只给 release 工作流用，改它不用重建内核
+      - '!tools/README.md'   # tools 的说明文档，改它不用重建内核
       - 'artifacts/boot/header.json'
       - 'artifacts/tools/**'
       - 'artifacts/busyboxconfig'
