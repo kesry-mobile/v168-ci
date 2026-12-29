@@ -288,6 +288,52 @@ $SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
+# 手柄模拟摇杆导航映射补齐 + ShanWan Q34 精确 GUID 映射块（升级后的 /storage 由 v168-ui-prefs 补同样的内容）
+ES_INPUT="$SYS/usr/config/emulationstation/es_input.cfg"
+[ -f "$ES_INPUT" ] || die "缺少 $ES_INPUT"
+$SUDO python3 - "$ES_INPUT" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+root = ET.fromstring(t)
+
+ref = None
+for c in root.findall("inputConfig"):
+    if c.attrib.get("deviceGUID") == "030000005e0400008e02000010010000":
+        ref = c
+        break
+
+# 检查是否已有精确 1101 块
+if ref is not None and 'deviceGUID="030000005e0400008e02000011010000"' not in t:
+    lines = []
+    for e in ref.findall("input"):
+        a = e.attrib
+        nm = "hotkey" if a["name"] == "hotkeyenable" else a["name"]
+        lines.append('\t\t<input name="%s" type="%s" id="%s" value="%s" />' % (nm, a["type"], a["id"], a["value"]))
+    block = ('\t<inputConfig type="joystick" deviceName="Microsoft X-Box 360 pad" '
+             'deviceGUID="030000005e0400008e02000011010000">\n'
+             + "\n".join(lines) + "\n\t</inputConfig>\n")
+    t = t.replace("</inputList>", block + "</inputList>", 1)
+
+import re
+def patch_ms(m):
+    b = m.group(0)
+    if "leftanalogleft" in b:
+        return b
+    return b.replace("</inputConfig>",
+                     '\t\t<input name="leftanalogleft" type="axis" id="0" value="-1" />\n'
+                     '\t\t<input name="leftanalogright" type="axis" id="0" value="1" />\n'
+                     '\t\t<input name="leftanalogup" type="axis" id="1" value="-1" />\n'
+                     '\t\t<input name="leftanalogdown" type="axis" id="1" value="1" />\n'
+                     '\t</inputConfig>', 1)
+
+t = re.sub(r'<inputConfig[^>]*deviceName="Microsoft X-Box 360 pad"[^>]*>.*?</inputConfig>', patch_ms, t, flags=re.S)
+ET.fromstring(t)
+open(p, "w", encoding="utf-8").write(t)
+PYEOF
+
 # ---------------------------------------------------------------- 6c. 触摸手柄（RetroArch 的屏幕覆盖层）
 # V168 没有 ABXY 和方向键，复古游戏靠 RetroArch 的屏幕覆盖层当虚拟手柄：common-overlays 里的
 # gamepads/gba_easy_touch 是按触摸设计的一套（方向键和四个斜角、A/B、L/R/L2/R2、开始、选择、快进、
@@ -571,8 +617,22 @@ has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v 
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
 es_cfg_has_default_theme() { $SUDO grep -q "<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />" "$ES_CFG"; }
 es_cfg_invert_buttons_false() {
-  $SUDO grep -q '<bool name="InvertButtons" value="false" />' "$ES_CFG" && \
-  ! grep -q "es_input.cfg" "$SYS/usr/config/autostart/v168-ui-prefs"
+  $SUDO python3 - "$ES_CFG" "$SYS/usr/config/emulationstation/es_input.cfg" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+
+s = ET.parse(sys.argv[1]).getroot()
+inv = [e.attrib.get("value") for e in s.findall("bool") if e.attrib.get("name") == "InvertButtons"]
+assert inv == ["false"], ("InvertButtons", inv)
+
+r = ET.parse(sys.argv[2]).getroot()
+guids = {c.attrib.get("deviceGUID"): c for c in r.findall("inputConfig")}
+assert "030000005e0400008e02000011010000" in guids
+for g in ("030000005e0400008e02000011010000", "030000005e0400008e02000014010000"):
+    names = {e.attrib["name"] for e in guids[g].findall("input")}
+    for req in ("leftanalogleft", "leftanalogright", "leftanalogup", "leftanalogdown"):
+        assert req in names, (g, req)
+PYEOF
 }
 switch_theme_ok() {
   [ -f "$THEMES_DIR/New-Switch2/theme.xml" ] && [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] && \

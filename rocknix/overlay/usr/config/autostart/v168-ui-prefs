@@ -1,23 +1,29 @@
 #!/bin/sh
-# V168：EmulationStation 手柄 A/B 确认返回默认值。
+# V168：手柄确认/返回与摇杆导航默认配置。
 #
-# 背景：上游 es_input.cfg 对 Xbox 手柄写的是 a->button 1（物理 B/East）、b->button 0（物理 A/South），
-# 而 ES 在 InvertButtons=true 时 BUTTON_OK="a"、BUTTON_BACK="b"，结果变成「物理 A 返回、物理 B 确认」。
-# 把 InvertButtons 设为 false 后 BUTTON_OK="b"（物理 A 确认）、BUTTON_BACK="a"（物理 B 返回）。
-# 真机已用同 VID/PID（045e:028e）的虚拟手柄实测：code 304（A）触发确认、code 305（B）触发返回。
+# 1) es_settings.cfg 设 InvertButtons=false：配合上游 es_input.cfg（a->button 1 物理 B、b->button 0 物理 A）
+#    实现物理 A 确认（BUTTON_OK）、物理 B 返回（BUTTON_BACK）。旧默认 true 会把它变成 A 返回 / B 确认。
+# 2) es_input.cfg：补齐手柄模拟摇杆导航所需的 leftanalogleft/right/up/down。
+#    部分配置块（如 deviceName="Microsoft X-Box 360 pad" GUID ...14010000）只写了老式 joystick1left/up，
+#    而 ES 的 isMappedLike("left") 只查 left 或 leftanalogleft，导致十字键能动、左模拟摇杆推不动菜单。
+#    另给 ShanWan Q34（精确 GUID ...11010000）补一份完整 XInput 映射块（仅在该块不存在时添加）。
 #
-# 通过 v3 标记只写一次（兼容旧版本已留下 v2 标记或 es_settings.cfg 未写 InvertButtons 的情况），
-# 之后用户在界面里手动修改不会被覆盖。
-# 注意：不要改 es_input.cfg 的键码 id（旧版 v2 脚本里那段改 id 的逻辑是错的，已移除）。
-MARK=/storage/.cache/.v168-ui-prefs-v3
+# 通过 v4 标记只执行一次（兼容旧版本已留下 v2/v3 标记或从未写入过上述项的情况），
+# 之后用户在 ES 里手动修改不会再被覆盖。
+MARK=/storage/.cache/.v168-ui-prefs-v4
 [ -f "$MARK" ] && exit 0
 
 mkdir -p /storage/.cache /storage/.config/emulationstation
 python3 - <<'PYEOF'
 import os
 import re
+import xml.etree.ElementTree as ET
 
-cfg = "/storage/.config/emulationstation/es_settings.cfg"
+es_dir = "/storage/.config/emulationstation"
+cfg = os.path.join(es_dir, "es_settings.cfg")
+inp = os.path.join(es_dir, "es_input.cfg")
+
+# ---- es_settings.cfg: InvertButtons=false ----
 if os.path.isfile(cfg):
     s = open(cfg, encoding="utf-8").read()
 else:
@@ -32,11 +38,71 @@ else:
     s = s.rstrip() + "\n\t" + entry + "\n</config>\n"
 
 open(cfg, "w", encoding="utf-8").write(s)
+
+# ---- es_input.cfg: 只补缺，不覆盖用户已有的配置块 ----
+if os.path.isfile(inp):
+    t = open(inp, encoding="utf-8").read()
+    try:
+        root = ET.parse(inp).getroot()
+    except Exception:
+        root = None
+    if root is not None:
+        ref = None
+        has_1101 = False
+        for c in root.findall("inputConfig"):
+            g = c.attrib.get("deviceGUID", "")
+            if g == "030000005e0400008e02000010010000":
+                ref = c
+            if g == "030000005e0400008e02000011010000":
+                has_1101 = True
+
+        lines = []
+        if ref is not None and not has_1101:
+            for e in ref.findall("input"):
+                a = e.attrib
+                nm = "hotkey" if a["name"] == "hotkeyenable" else a["name"]
+                lines.append('\t\t<input name="%s" type="%s" id="%s" value="%s" />' % (
+                    nm, a["type"], a["id"], a["value"]))
+            block = ('\t<inputConfig type="joystick" deviceName="Microsoft X-Box 360 pad" '
+                     'deviceGUID="030000005e0400008e02000011010000">\n'
+                     + "\n".join(lines) + "\n\t</inputConfig>\n")
+            if "</inputList>" in t:
+                t = t.replace("</inputList>", block + "</inputList>", 1)
+
+        def add_leftanalog(m):
+            b = m.group(0)
+            if "leftanalogleft" in b:
+                return b
+            add = (
+                '\t\t<input name="leftanalogleft" type="axis" id="0" value="-1" />\n'
+                '\t\t<input name="leftanalogright" type="axis" id="0" value="1" />\n'
+                '\t\t<input name="leftanalogup" type="axis" id="1" value="-1" />\n'
+                '\t\t<input name="leftanalogdown" type="axis" id="1" value="1" />\n'
+            )
+            return b.replace("\t</inputConfig>", add + "\t</inputConfig>", 1)
+
+        # 对所有带 deviceName="Microsoft X-Box 360 pad" 且没有 leftanalogleft 的块补齐
+        def patch_ms(m):
+            b = m.group(0)
+            if "leftanalogleft" in b:
+                return b
+            return b.replace("</inputConfig>",
+                             '\t\t<input name="leftanalogleft" type="axis" id="0" value="-1" />\n'
+                             '\t\t<input name="leftanalogright" type="axis" id="0" value="1" />\n'
+                             '\t\t<input name="leftanalogup" type="axis" id="1" value="-1" />\n'
+                             '\t\t<input name="leftanalogdown" type="axis" id="1" value="1" />\n'
+                             '\t</inputConfig>', 1)
+
+        t = re.sub(r'<inputConfig[^>]*deviceName="Microsoft X-Box 360 pad"[^>]*>.*?</inputConfig>',
+                   patch_ms, t, flags=re.S)
+        # 语法校验通过后再落盘
+        ET.fromstring(t)
+        open(inp, "w", encoding="utf-8").write(t)
 PYEOF
 
 rc=$?
 if [ "$rc" -eq 0 ]; then
   touch "$MARK"
-  echo "v168: set InvertButtons=false (physical A=confirm, B=back)" >/dev/kmsg
+  echo "v168: applied ui input prefs v4 (InvertButtons=false, analog stick nav mapping)" >/dev/kmsg
 fi
 exit 0
