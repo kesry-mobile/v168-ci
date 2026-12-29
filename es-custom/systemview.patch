@@ -744,10 +744,10 @@ index 0000000..b6a7ca5
 +#endif
 diff --git a/es-app/src/guis/GuiV168Otg.cpp b/es-app/src/guis/GuiV168Otg.cpp
 new file mode 100644
-index 0000000..0f3c33a
+index 0000000..a06b68c
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Otg.cpp
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,388 @@
 +#include "guis/GuiV168Otg.h"
 +
 +#include "Window.h"
@@ -759,8 +759,6 @@ index 0000000..0f3c33a
 +#include "guis/GuiSettings.h"
 +#include "utils/FileSystemUtil.h"
 +#include "utils/StringUtil.h"
-+
-+#include <algorithm>
 +
 +namespace
 +{
@@ -779,14 +777,19 @@ index 0000000..0f3c33a
 +		return "/usr/share/themes/New-Switch2";
 +	}
 +
-+	bool v168OtgStateOn()
++	bool v168OtgManualOn()
 +	{
++		/* 后台脚本尚未消费完请求时优先读请求文件，重进页面不会闪回旧状态 */
++		std::string req = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_REQ_FILE));
++		if (req == "on")
++			return true;
++		if (req == "off")
++			return false;
++
 +		std::string state = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_STATE_FILE));
 +		if (!state.empty())
 +			return state == "1";
-+
-+		std::string cfg = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_CFG_FILE));
-+		return cfg == "1";
++		return Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_CFG_FILE)) == "1";
 +	}
 +
 +	void v168OtgRequest(bool on)
@@ -794,67 +797,142 @@ index 0000000..0f3c33a
 +		Utils::FileSystem::writeAllText(V168_OTG_REQ_FILE, on ? "on" : "off");
 +	}
 +
-+	std::string v168OtgStatusText()
++	std::string v168RoleNow()
 +	{
-+		if (v168OtgStateOn())
-+			return "手动 OTG 模式（输出 5V）";
-+
-+		std::string role;
 +		for (const auto& entry : Utils::FileSystem::getDirContent("/sys/class/usb_role", false, true))
 +		{
 +			if (entry.size() > 5 && entry.compare(entry.size() - 5, 5, "/role") == 0)
 +			{
-+				role = Utils::String::trim(Utils::FileSystem::readAllText(entry));
++				std::string role = Utils::String::trim(Utils::FileSystem::readAllText(entry));
 +				if (!role.empty())
-+					break;
++					return role;
 +			}
++		}
++		return "";
++	}
++
++	std::string v168StatusText()
++	{
++		const std::string role = v168RoleNow();
++		const bool manual = v168OtgManualOn();
++
++		if (manual)
++		{
++			if (role == "host")
++				return "手动主机 · 输出 5V";
++			return "手动主机（切换中…）";
 +		}
 +
 +		if (role == "host")
-+			return "自动模式：OTG 主机（已连接 OTG 设备）";
++			return "自动主机 · OTG 已连接";
 +		if (role == "device")
-+			return "自动模式：设备模式";
-+		return "自动模式";
++			return "设备模式 · 可充电";
++		return "自动识别（空闲）";
 +	}
 +
 +	bool v168RectContains(const float rect[4], int x, int y)
 +	{
 +		return x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
 +	}
++
++	/* 两行极简设置页：第 1 行 USB OTG 开关，第 2 行实时状态（不加多余分组/说明条目） */
++	class GuiV168OtgPage : public GuiSettings
++	{
++	public:
++		explicit GuiV168OtgPage(Window* window)
++			: GuiSettings(window, "USB OTG 模式"), mTickMs(0)
++		{
++			mGuard = std::make_shared<bool>(false);
++			mDialogOpen = std::make_shared<bool>(false);
++
++			mSwitch = std::make_shared<SwitchComponent>(window);
++			/* 上游 SwitchComponent(bool) 构造函数写死 off 图标；在绑回调前先 setState 刷对图标 */
++			mSwitch->setState(v168OtgManualOn());
++
++			addWithDescription("USB OTG 模式",
++				"开：主机模式，输出 5V；关：自动识别（插 OTG 适配器自动主机，平时为设备充电）",
++				mSwitch);
++
++			mStatusText = std::make_shared<TextComponent>(window, v168StatusText(),
++				Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT), 0x00E5CCFF, ALIGN_RIGHT);
++			mStatusText->setVerticalAlignment(ALIGN_CENTER);
++			addWithLabel("当前状态", mStatusText);
++
++			std::weak_ptr<SwitchComponent> weakSw(mSwitch);
++			auto guard = mGuard;
++			auto dialogOpen = mDialogOpen;
++			Window* win = window;
++
++			mSwitch->setOnChangedCallback([weakSw, guard, dialogOpen, win]()
++			{
++				if (*guard)
++					return;
++				auto sw = weakSw.lock();
++				if (!sw)
++					return;
++
++				if (!sw->getState())
++				{
++					/* 手动关闭：直接回自动模式，不弹窗 */
++					v168OtgRequest(false);
++					return;
++				}
++
++				/* 手动打开：先复位开关为关，弹 5V 确认框；确认后才写 on 请求 */
++				*guard = true;
++				sw->setState(false);
++				*guard = false;
++
++				if (*dialogOpen)
++					return;
++				*dialogOpen = true;
++
++				win->pushGui(new GuiV168OtgConfirm(win,
++					[dialogOpen]() { v168OtgRequest(true); *dialogOpen = false; },
++					[dialogOpen]() { *dialogOpen = false; }));
++			});
++		}
++
++		void update(int deltaTime) override
++		{
++			GuiSettings::update(deltaTime);
++			mTickMs += deltaTime;
++			if (mTickMs < 200)
++				return;
++			mTickMs = 0;
++
++			/* 弹窗关闭后按后端真实状态同步开关（setState 带 guard，不会重复发请求） */
++			if (!*mDialogOpen && mSwitch)
++			{
++				const bool want = v168OtgManualOn();
++				if (mSwitch->getState() != want)
++				{
++					*mGuard = true;
++					mSwitch->setState(want);
++					*mGuard = false;
++				}
++			}
++
++			if (mStatusText)
++			{
++				const std::string s = v168StatusText();
++				if (mStatusText->getText() != s)
++					mStatusText->setText(s);
++			}
++		}
++
++	private:
++		std::shared_ptr<SwitchComponent> mSwitch;
++		std::shared_ptr<TextComponent> mStatusText;
++		std::shared_ptr<bool> mGuard;
++		std::shared_ptr<bool> mDialogOpen;
++		int mTickMs;
++	};
 +}
 +
 +void v168OpenOtgSettings(Window* window)
 +{
-+	auto settings = new GuiSettings(window, "USB OTG 模式");
-+	settings->addGroup("USB");
-+
-+	auto sw = std::make_shared<SwitchComponent>(window, v168OtgStateOn());
-+	auto guard = std::make_shared<bool>(false);
-+
-+	sw->setOnChangedCallback([window, sw, guard]()
-+	{
-+		if (*guard)
-+			return;
-+
-+		if (sw->getState())
-+		{
-+			*guard = true;
-+			window->pushGui(new GuiV168OtgConfirm(window,
-+				[sw, guard]() { v168OtgRequest(true); *guard = false; },
-+				[sw, guard]() { *guard = true; sw->setState(false); *guard = false; }));
-+		}
-+		else
-+		{
-+			v168OtgRequest(false);
-+		}
-+	});
-+
-+	settings->addWithDescription("手动 OTG 模式",
-+		"开启后 USB 口作为主机输出 5V 供电（可接 U 盘、键盘等）；关闭时自动识别 OTG 设备。", sw);
-+	settings->addEntry("当前状态：" + v168OtgStatusText(), false, nullptr);
-+	settings->addEntry("自动识别 OTG 设备不弹窗；手动开启 OTG 模式前会确认 5V 输出。", false, nullptr);
-+
-+	window->pushGui(settings);
++	window->pushGui(new GuiV168OtgPage(window));
 +}
 +
 +GuiV168OtgConfirm::GuiV168OtgConfirm(Window* window,
