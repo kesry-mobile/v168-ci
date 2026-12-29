@@ -1,9 +1,9 @@
 # 13 · ROCKNIX（复古游戏系统）移植到 V168
 
 - 日期：2026-12-24
-- 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `ab4eaf8d2`）
+- 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `f0449f22d`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、Xbox 蓝牙手柄已在真机验证可用；当前镜像是 run `52434427047`（artifact `v168-rocknix`，内核 `ab4eaf8d2`），含此前全部功能与 **USB 改 OTG 角色管理**（2026-12-29：去掉 RNDIS 网络和 CDC-ACM 串口；默认 device，插入 OTG 适配器自动 host、拔出回 device；设置里新增「USB OTG 模式」手动开关，开启前弹 Switch 风格确认框告知输出 5V；见第 11.11 节）。**USB 这一版尚未上真机验证**（手机构建时不在线）
+- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、蓝牙手柄、声音、PortMaster 等已在真机验证可用；最新全绿 CI 为 run `52555260085`（v168-ci `8000d85`，内核 `f0449f22d`，见第 11.14 节：修复 auto 模式角色漂移卡 host 自纠、手动 OTG 拔出回 device、手柄 A/B 与摇杆导航默认映射），**11.14 这一版尚未上真机验证**（2026-12-29 深夜用户未测）
 
 ## 1. 结论
 
@@ -905,3 +905,92 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 - **刷写**：内核未变，只刷 `fastboot flash linux v168-rocknix-rootfs.simg` 即可（不清 `/storage` 用户数据）。
 - **上真机验收**：系统设置 →「手柄检测」进入；按任意键对应示意图点亮、推摇杆圆点移动、按扳机显示行程百分比；
   按 B 不退出；触摸右上「返回」或同时按 BACK+START 退出；连两只手柄时按哪只键切换哪只；咪咕手柄同样可按 Xbox 布局测试。
+
+### 11.14 auto 模式角色漂移卡 host 自纠、手动 OTG 拔出回 device 与手柄 A/B/摇杆映射修复（2026-12-29）
+
+#### 问题与现场根因
+
+在 2026-12-29 晚间真机上复现并定位了三个问题：
+
+1. **自动模式角色卡 `host` 不恢复**（本次用户点名优先修复）：
+   - 现象：手机插着普通充电线充电（NCP1854 `online=1`、`Charging`），`id_level=1`（ID 脚为高，没有 OTG 适配器）、
+     `force_role=auto`、手动 OTG 配置 `CFG=0`，但 `/sys/class/usb_role/*/role` 实际是 **`host`**。
+   - 后果：USB 停在 host 时切掉充电器的 VIN 充电通路或持续输出 5V 耗电（历史「越充越少」现象复现）。
+   - 当场验证：手动往 `/sys/class/usb_role/*/role` 写一次 `device` 后，角色立刻变 `device`、`DevCtl` 变为正常 B 设备态
+     `0x99`、电池持续 `Charging` 并保持稳定。
+   - 代码层根因（多处状态缓存漂移互不纠正）：
+     - `usb-conn-gpio.c` 只看自己的 `info->last_role`，相同就早退，**不核对 `usb_role_switch_get_role()` 的实际角色**；
+     - 更严重的是原代码 `usb_role_switch_set_role()` 返回非零错误时**照样把 `last_role` 更新成期望值**并返回，之后永远不再重试；
+     - `mediatek.c` `mtk_otg_switch_set()` 只看 `role == glue->role` 就早退，不核对硬件 `DevCtl.HM` 和 `host_work` 是否挂起：
+       例如 host 角色已记账但 `host_work` 多次重试仍未锁存 `HM`（现场日志曾出现 `host mode not latched yet (devctl=0x99), retrying`）时，硬件与记账状态就长期分离。
+2. **手动 OTG 模式下拔出不自动回 `device` 且残留僵尸 USB 节点**：
+   - MUSB 从 host 切走或物理线拔出时，旧 `1-1`（如 `ShanWan Q34` 手柄）的 sysfs 目录、`xpad` 绑定和 `/dev/input/js0` 有时残留在系统里，
+     导致原来「看 `/sys/bus/usb/devices` 还有没有目录判断有没有拔设备」的逻辑误判设备还在，不退出手动 OTG。
+3. **手柄 A 变返回 / B 变确认、左模拟摇杆推不动菜单**：
+   - 上游 `es_input.cfg` 对 Xbox 布局写的是 `a`→button 1（物理 B/East）、`b`→button 0（物理 A/South），配合默认 `InvertButtons=true` 时
+     变成「物理 A 返回、物理 B 确认」。真机用同 VID/PID/版本号的虚拟手柄实测 `InvertButtons=false` 后：**code 304（A）触发确认、code 305（B）触发返回**。
+   - `Microsoft X-Box 360 pad`（GUID 尾段 `14010000`）配置块只写了老式 `joystick1left/up`，缺 ES 菜单 `isMappedLike("left")` 认的
+     `leftanalogleft/right/up/down`，导致十字键（hat）能动菜单、左模拟摇杆推不动。补齐后用同 GUID 虚拟手柄实测左摇杆下推/右推能正常移动底栏高亮。
+   - 附带清理：旧 `v168-ui-prefs`（v2 标记）内嵌 Python 有引号转义语法错误却照样写了标记文件，且留着一段错误的改 `a/b` 键码 id 逻辑；已全部重写干净。
+4. **有线手柄「能枚举但中断数据为 0」现象（留观察，未在本轮定性）**：
+   - 真机出现过部分 OTG host 会话里手柄枚举成功（`xpad` 绑定、`event`/`js0` 在、ES 弹出「手柄已连接」），但 `/dev/input/event3` 与裸 USB 中断 IN
+     均长时间 0 数据（EP0 控制读描述符与中断 OUT 发灯包均正常）；同线同手柄在 PC 上测试正常（灯闪为其正常充电指示）。
+   - 与 MUSB host 中断调度/角色重入有关；本次未用破坏性驱动解绑复现（之前解绑 `musb-mtk` 平台驱动导致 probe 死锁并引发关机卡在 NCP1854
+     `post-OTG converge` 的教训已记录：**禁止在运行中的 ROCKNIX 上对 `musb-mtk` / `11200000.usb` 做 unbind 测试**）。
+   - 上述角色幂等与用户态自纠修复消除了因角色卡死/反复重切导致的 host 状态异常诱因，重插 OTG 后是否还偶发中断无数据待下次上机观察。
+
+#### 修复内容（内核 `v168-rocknix-7.0.10` 头 `f0449f22d` + rootfs `v168-ci` 提交 `8000d85`）
+
+- **内核 `drivers/usb/common/usb-conn-gpio.c`**：
+  - 重复角色早退前同时比较 `usb_role_switch_get_role(info->role_sw)`，与 `last_role` 或期望值不一致就不早退、重新下发角色；
+  - `usb_role_switch_set_role()` 失败时不更新 `last_role`，并用 `usb_conn_queue_dwork(..., 250ms)` 最多重试 5 次；手动 `force_role` 改动时清零重试计数。
+- **内核 `drivers/usb/musb/mediatek.c`（`mtk_otg_switch_set`）**：
+  - `leaving_host` 改为 `glue->role == USB_ROLE_HOST || (devctl & MUSB_DEVCTL_HM)`（硬件实际还在 host 也按离开 host 处理，触发完整核心复位与 device session 重武装）；
+  - 幂等早退增强：`role == glue->role == HOST` 时只有 `host_work` 挂起或硬件 `HM` 已置位才早退，否则打印 `host role cached without HM, restarting host work` 并重新调度 `host_work`；
+    `role == glue->role == DEVICE` 时若硬件 `HM` 仍置位则不早退（日志 `device role cached while HM set, re-applying device switch`），真正执行切到 device。
+- **rootfs `v168-usb-mode.sh`**：
+  - `auto`（`manual=0`）模式下：每 1 秒核对 `id_level`（0→期望 `host`，1→期望 `device`）与实际角色 `/sys/class/usb_role/*/role`，**连续 3 秒不一致**才写角色开关自纠
+    （避开正常插拔 20ms 去抖与几百毫秒锁存窗口；写 `device` 后顺带清理残留 host 设备节点）；每 5 秒检查 `force_role` 是否为 `auto`，不一致恢复为 `auto`。
+  - `手动 OTG` 模式下：① OTG 适配器拔下（`id_level` 从 `0→1`）立即退出手动模式回 `auto/device`；② udev `remove` 计数增加后等 2 秒，若无新 `add` 计数增加
+    （无新设备重新枚举，不受残留 sysfs 空目录误导）自动退出手动模式回 `auto/device`（2 秒内换插新设备 `add` 计数增加则保持手动 host）。
+  - udev 事件改为 `/run/v168-usb-add-seq` 与 `/run/v168-usb-remove-seq` 独立计数文件（原子写入递增，避免 add/remove 覆盖同一文件丢事件）；
+    `cleanup_stale_host_usb` 仅在角色已为 `device` 时对仍绑着 `usb` 驱动的设备做 `unbind` 清理僵尸 `js0`/接口，绝不影响 host 在线设备。
+- **rootfs 手柄默认配置**：
+  - `build-rootfs.sh`：默认 `/usr/config/emulationstation/es_settings.cfg` 写入 `<bool name="InvertButtons" value="false" />`；
+    `/usr/config/emulationstation/es_input.cfg` 补 ShanWan `...11010000` 完整映射块与 `Microsoft X-Box 360 pad` 各块 `leftanalog` 摇杆项。
+  - `overlay/usr/config/autostart/v168-ui-prefs` 重写为 **`v4` 标记**（在 `/storage` 的旧升级设备上首次开机只执行一次）：写入 `InvertButtons=false`、
+    补齐 `es_input.cfg` 缺失的 `leftanalog` 和 `1101` 映射块（**不改动已有配置块**，带 XML 合法性校验，成功才写标记）；之后用户在 ES 里手动修改不会被覆盖。
+- **离线验证（已通过）**：`bash -n`/`sh -n` 语法检查、`build-rootfs.sh` 的 `es_input.cfg` 修改与自检在真实上游文件上运行通过、`v168-ui-prefs` 沙箱幂等测试、
+  `v168-usb-mode.sh` 6 组状态机沙箱测试（auto 漂移卡 host 自纠、正常插 OTG 不误判、手动非 OTG 保持 host、手动拔 OTG 回 device、remove 无新设备退出、
+  `force_role` 漂移恢复 auto）全部通过。
+- **自检说明**：CI 日志里自检标题仍显示旧文案 `ES 手柄映射默认 InvertButtons=false（物理 A 确认、物理 B 返回）且不改 es_input.cfg`，
+  这是 `build-rootfs.sh` 里保留的旧 `check` 描述字符串；实际自检函数已改为 Python XML 解析断言 `InvertButtons=false` 且 `es_input.cfg` 的 `1101`/`1401` 块含完整 `leftanalog` 映射
+  （v4 脚本本来就负责补映射，并非不改 `es_input.cfg`）。
+
+#### CI 全绿产物（run `52555260085`，v168-ci 提交 `8000d85`，内核 `f0449f22d`）
+
+- 工作流：`rocknix` run **`52555260085`** **completed / success**，内核 job 与 rootfs job 均 success，全部自检 OK。
+- artifact：`v168-rocknix`，ID **`18158858833`**（`https://github.com/kesry-mobile/v168-ci/actions/runs/52555260085/artifacts/18158858833`）；
+  内含 ES 二进制 sha256 `565ee05c9a2eded2ae8be9789333aa51ac9377d06cc223d362c856ff6bf14b70`（含 USB OTG 模式页/5V 确认弹窗、咪咕手柄与手柄检测页）。
+- 文件精确大小与 sha256：
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `334f31decedd7df063dd9218e0fd727089bc9ef8534e7b4c6f7ba6acf309f0b2`
+  - `v168-rocknix-rootfs.simg`：**2,250,852,336 B**，sha256 `e41d4b4922e488df7e33ea65d3efd5066c52fdf69b9da9ecfe6570e071f1149a`
+  - `SYSTEM`（squashfs）：2,231,152,640 B，sha256 `82f2d06a48ad418124dd9025a52f6c271017d28321c7fe775bfd0251bf16e940`
+  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`
+- **刷写（内核已变，boot 与 linux 两个分区都必须刷）**：
+  ```
+  fastboot flash boot boot-rocknix-v168.img
+  fastboot flash linux v168-rocknix-rootfs.simg
+  ```
+  刷 `linux` 不会清除 `/storage` 用户数据与已存手柄/OTG 配置；旧 `/storage` 上缺的 `InvertButtons=false` 和摇杆映射会在首次开机由 `v168-ui-prefs`（v4）自动补齐。
+- **真机验证状态：本版尚未上机验证**（用户当晚不测，设备在刷机前已手动置于休眠充电状态：背光 0、CPU `powersave`、Wi-Fi 省电、USB 角色已手动纠正为 `device` 充电中）。
+
+#### 下次上机验证清单
+
+1. 不插 OTG 只插普通充电线：`cat /sys/class/usb_role/*/role` 应为 `device`、`id_level`=`1`、`force_role`=`auto`，`cat /sys/class/power_supply/battery/status`=`Charging`；
+   若人为写 `echo host > /sys/class/usb_role/*/role` 制造漂移，约 3 秒内脚本应自动改回 `device`（`kmsg`/`journalctl -u v168-usb-mode` 有 `role mismatch ... re-assert device` 日志）。
+2. 插 OTG 适配器（ID 拉低）：约 1–2 秒内自动切 `host`、`force_role`=`auto`、5V 输出、U 盘/手柄枚举，不弹窗；拔掉 OTG 适配器后自动回 `device` 且 `js0`/残留 `1-1` 被清掉。
+3. 设置 →「USB OTG 模式」手动开启：弹 Switch 风格 5V 确认弹窗；开启后插普通设备供电；拔掉 OTG 适配器或 USB 设备（2 秒无换插）自动退出手动模式回 `auto/device`，
+   `/run/v168-usb-otg` 变 `0`、`/storage/.config/v168-usb-otg` 变 `0`。
+4. 有线手柄：进入 ES 后按物理 A 应为确认、物理 B 应为返回（`/storage/.config/emulationstation/es_settings.cfg` 含 `InvertButtons` `false`）；推左模拟摇杆能移动菜单/底栏高亮。
+5. 观察项：重复插拔 OTG 手柄（5–10 次）并试玩按键/摇杆，观察是否仍偶发「显示手柄已连接但 `event` 节点 0 事件」；若再现，用后台 `cat /dev/input/eventX` + `/proc/interrupts` 中 `musb-hdrc` IRQ 计数判断是否为 MUSB host 中断通道问题。
