@@ -86,7 +86,8 @@ cleanup_legacy() {
 		rm -f "/storage/.config/systemd/system/$u" 2>/dev/null
 		rm -f /storage/.config/systemd/system/*.wants/"$u" 2>/dev/null
 	done
-	rm -f /storage/.config/autostart/v168-usb-setup /storage/.config/autostart/v168-serial-getty 2>/dev/null
+	rm -f /storage/.config/autostart/v168-usb-setup /storage/.config/autostart/v168-serial-getty \
+		/storage/.config/autostart/v168-usb-network /storage/.config/autostart/v168-usb-role-guard 2>/dev/null
 	if [ -d /storage/.config/system.d ] || [ -d /storage/.config/systemd/system ]; then
 		timeout 5 systemctl daemon-reload >/dev/null 2>&1 || true
 		timeout 5 systemctl stop --no-block v168-rndis.service v168-usb-role-guard.service \
