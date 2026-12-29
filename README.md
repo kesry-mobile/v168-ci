@@ -89,6 +89,7 @@ workflows/       可执行的操作流程（刷机、构建、回滚）
 - 界面默认简体中文（EmulationStation 的 zh_CN 翻译 + RetroArch 中文菜单，字体用镜像自带的 Noto Sans CJK SC），内置主题 Art Book Next；
 - Port 游戏：ROCKNIX 自带 PortMaster 和 box64 / box86 转译层，端口游戏本身要在 PortMaster 界面里联网下载；内核为此把 `FUSE_FS` 改成内置；
 - 社区主题：按 Batocera 主题列表的 GitHub 星数内置 5 个（`rocknix/themes.list`，固定提交 + sha256），默认 Switch 风格的 Alekfull NX；
+- USB：2026-12-29 起改为 OTG 角色管理（不再提供 RNDIS 网络和 CDC-ACM 串口）——默认 device；插入 OTG 适配器由内核 `usb-conn-gpio` 的 ID 中断自动切 host 并输出 5V、拔出回 device；设置里新增「USB OTG 模式」手动开关（仅手动开启时弹 Switch 风格确认框告知输出 5V，自动识别不弹窗），手动模式下拔出 USB 设备自动回 device。内核参数 `force_role`（`/sys/module/usb_conn_gpio/parameters/force_role`）与 rootfs 的 `v168-usb-mode.service` / udev 规则配合，详见 [docs/13-rocknix.md](docs/13-rocknix.md) 第 11.11 节；
 - 触摸：本机没有游戏按键。界面靠触摸（sway、EmulationStation 都把触摸当鼠标），RetroArch 游戏里用屏幕上的虚拟手柄（`usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg`，边框装饰因此默认关闭），RetroArch 菜单换成可触摸的 materialui；
 - 原理、布局、改动清单和待验证项见 [docs/13-rocknix.md](docs/13-rocknix.md)。**已在真机跑通**（主界面 GPU 显示、游戏/声音/手柄/Wi-Fi/蓝牙均已验证，见 docs/13 第 11 节）。
 
