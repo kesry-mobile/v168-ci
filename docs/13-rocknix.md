@@ -3,7 +3,7 @@
 - 日期：2026-12-24
 - 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `f0449f22d`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、蓝牙手柄、声音、PortMaster 等已在真机验证可用；最新全绿 CI 为 run `52555260085`（v168-ci `8000d85`，内核 `f0449f22d`，见第 11.14 节：修复 auto 模式角色漂移卡 host 自纠、手动 OTG 拔出回 device、手柄 A/B 与摇杆导航默认映射），**11.14 这一版尚未上真机验证**（2026-12-29 深夜用户未测）
+- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、蓝牙手柄、声音、PortMaster 等已在真机验证可用；最新全绿 CI 为 run `52570287790`（v168-ci `54df0e2`，内核 `f0449f22d`，ES 含两行单开关 USB OTG 设置页，见第 11.15 节），**11.14–11.15 这一版尚未刷机验证（真机处于旧镜像 + 临时 bind-mount 调试态）**
 
 ## 1. 结论
 
@@ -598,7 +598,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `565ee05c9a2eded2ae8be9789333aa51ac9377d06cc223d362c856ff6bf14b70`（2026-12-29 新增设置里的「手柄检测」页；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；本版构建 run `52483115098`（`es-custom` 提交 `42c57fe`；上一版咪咕绑定页为 run `52477838931` / 补丁 `a9fddb5`）。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`（2026-12-30 USB OTG 两行单开关与图标修复版（run `52569432649`；前一手柄检测页版为 `565ee05c…14b70`）；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；当前最新构建 run `52569432649`（`es-custom` 提交 `7b3d154`；前一版含手柄检测页为 run `52483115098` / 提交 `42c57fe`）。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -994,3 +994,68 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
    `/run/v168-usb-otg` 变 `0`、`/storage/.config/v168-usb-otg` 变 `0`。
 4. 有线手柄：进入 ES 后按物理 A 应为确认、物理 B 应为返回（`/storage/.config/emulationstation/es_settings.cfg` 含 `InvertButtons` `false`）；推左模拟摇杆能移动菜单/底栏高亮。
 5. 观察项：重复插拔 OTG 手柄（5–10 次）并试玩按键/摇杆，观察是否仍偶发「显示手柄已连接但 `event` 节点 0 事件」；若再现，用后台 `cat /dev/input/eventX` + `/proc/interrupts` 中 `musb-hdrc` IRQ 计数判断是否为 MUSB host 中断通道问题。
+
+### 11.15 2026-12-30 USB OTG 设置页改安卓式两行单开关 + 修开关图标写死 off 导致反逻辑
+
+#### 用户反馈与实测根因（三个 UX 毛病全部定位）
+
+1. **开关图标是「关」、状态却是「开」，按 A 想打开反而把它关了**（根因在上游 `SwitchComponent.cpp`）：
+   - 上游构造函数 `SwitchComponent::SwitchComponent(Window* window, bool state, ...) : mState(state), ...` 里给 `mState` 赋了初值，
+     但下面 **`mImage.setImage(menuTheme->Icons.off)` 写死了 off 图标**，不调用 `onStateChanged()` 刷新图片。
+   - 真机截图实证：手动 OTG 开着时重进设置页，开关胶囊画成 OFF 图标，下一行却写「当前状态：手动 OTG 模式（输出 5V）」。此时用户按 A，`mState` 从 true 翻成 false，结果把 OTG 关了。
+   - 修法：创建 `SwitchComponent`（默认 off）后，**在 `setOnChangedCallback` 绑定之前**先调 `sw->setState(v168OtgManualOn())` 触发 `onStateChanged()` 刷对图标；页面 `update()` 每 200ms 用带 `guard` 的 `setState` 同步后端状态，图标、内部状态、文字三者一致。
+2. **「开过一次后，再次进入开关还是关闭的」（开关自己跳回关）**：
+   - 根因在后台 `v168-usb-mode.sh` 的 `leave_manual`「自动退出手动模式」规则：手动 OTG 下一旦 `id_level` 0→1 或 udev `remove` 后 2 秒无 `add` 就自动把手册写回 0。
+   - 而本机测试的 ShanWan 手柄 USB 连接极不稳定（反复断开/重枚举），后台不断把手柄重连误判为「拔除了设备」，偷偷把用户刚手动打开的 OTG 关成 0，重进页面自然显示关。
+   - 修法：**彻底删除 `leave_manual` 自动退出逻辑**。手动模式只能由用户在设置里手动拨关（发 `off` 请求）才会退出；后台在手动模式下只负责把漂移的 `force_role`/角色拉回 host。
+3. **「手动关闭，还切不回自动模式」与「二行为什么变三行」**：
+   - 关手动开关时脚本确实把 `force_role` 写回了 `auto`、`/run/v168-usb-otg=0`，但原 `auto` 规则是**只要 OTG 适配器还插着（`id_level=0`）`auto` 也是 `host`**，所以页面显示「自动模式：OTG 主机」让用户误以为没切回自动。
+   - 旧页面结构有 3 个条目加 1 个分组标题（`addGroup("USB")` + 开关 `addWithDescription` + 状态 `addEntry` + 说明 `addEntry`），所以看着是三行外加小标题。
+   - 另有一个时延问题：脚本轮询 1 秒才写状态文件，确认后 1 秒内退出重进会读到旧状态。
+
+#### 新方案：「默认自动识别 + 手动开关」（已与用户确认选型，Android 式单开关直觉）
+
+- **页面只有两行**（`GuiV168OtgPage : public GuiSettings`，去掉 `addGroup` 和所有额外 `addEntry`）：
+  - 第 1 行：「USB OTG 模式」开关（`addWithDescription`），描述写：
+    「开：主机模式，输出 5V；关：自动识别（插 OTG 适配器自动主机，平时为设备充电）」。
+  - 第 2 行：「当前状态」（`addWithLabel` + 右侧青色 `TextComponent`，`update()` 每 200ms 实时刷新），状态文字直白显示当前 USB 事实：
+    - 手动开时：`手动主机 · 输出 5V`（若还在切换显示 `手动主机（切换中…）`）；
+    - 自动模式（开关关）时：插着 OTG 适配器显示 `自动主机 · OTG 已连接`（即说明仍是主机的原因，拔掉即回设备）；普通线显示 `设备模式 · 可充电`；无设备空闲显示 `自动识别（空闲）`。
+- **交互规则**：
+  - 开关关 = 自动（`force_role=auto`）：平时为 `device` 充电，插 OTG 适配器（ID 低）内核自动切 `host` 输出 5V，不弹窗。
+  - 手动拨开：先复位开关视觉为关并弹出 Switch 5V 确认框（`GuiV168OtgConfirm`，默认焦点取消）；点「开启」才写 `/run/v168-usb-otg-req = on`（点取消/点外部不写），随后开关在 200ms 内同步显示为开（图标同步）。
+  - 手动拨回关：直接写 `/run/v168-usb-otg-req = off`（不弹窗），后台 0.2 秒内执行 `force_role=auto` 并清理 host 残留的 `usb` 设备节点。
+- **后端 `v168-usb-mode.sh` 同步修改**：
+  - 轮询间隔从 1 秒改为 **`0.2` 秒**，请求秒级内响应；
+  - `/run/v168-usb-otg` 与 `/storage/.config/v168-usb-otg` 改用 **`tmp` 文件 + `mv -f` 原子替换**，ES 永不读到半截空文件；
+  - ES 侧 `v168OtgManualOn()` 在请求文件 `/run/v168-usb-otg-req` 尚未被消费时优先读请求值，刚点完立刻重进也不闪旧值；
+  - auto 模式保留上一版的防漂移自纠（`id_level` 对应期望角色与实际角色连续约 3 秒不一致写角色开关；`force_role` 漂移恢复 `auto`）。
+
+#### 编译、CI 全绿产物与刷机（未真机刷机验证）
+
+- **ES 二进制**：`build-es-custom` run **`52569432649`**（`es-custom` 分支提交 `7b3d154`）全绿；
+  补丁只改动 `GuiV168Otg.cpp`（其余 14 个补丁段含咪咕、手柄检测页与 `es-custom` 上一版逐字节一致已校验）。
+  新 `emulationstation` **10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`，已进 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`。
+- **后端脚本离线沙箱测试通过**：手动 `on` 后模拟多轮 USB `remove` 与 `id_level` 反复变化 5 秒，开关始终保持 `1`（`CFG=1`、`force_role=host`）不偷关；重启脚本按 `CFG` 恢复 `1`；发 `off` 后 `state=0`、`CFG=0`、`force_role=auto`。
+- **整包 CI**：`rocknix` run **`52570287790`**（v168-ci 提交 `54df0e2`，内核 `f0449f22d`）**completed / success**，全部自检 OK。
+  artifact `v168-rocknix` ID **`18166713099`**（`https://github.com/kesry-mobile/v168-ci/actions/runs/52570287790/artifacts/18166713099`）：
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `247d72d971a08ba04ae44e4de8f04a749d5d2b095d0d5c429a4db7298a6cb7fa`
+  - `v168-rocknix-rootfs.simg`：**2,250,844,144 B**，sha256 `32069ed2b4b4c86a4262d8c2c7985d95f68930f763752910fc000f55c09acbe9`
+  - `SYSTEM`：2,231,144,448 B，sha256 `970f5aa48ce9240cf0996da46cc3843babf09c9bfd2ee4f28aece23127ac9b14`
+  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`
+- **刷写（内核与 11.14 相比未变，但相对用户当前机器旧内核 `ab4eaf8d2` 已变，建议 boot 与 linux 一起刷；不清 `/storage`）**：
+  ```
+  fastboot flash boot boot-rocknix-v168.img
+  fastboot flash linux v168-rocknix-rootfs.simg
+  ```
+- **上机验收点（当前未刷机验证）**：① 手动开启确认后重进页面开关为开（亮青 ON 图标）且不被手柄 USB 重连偷关；② 手动关闭后 `force_role` 立刻回 `auto`、`/run/v168-usb-otg` 为 0，页面状态如实显示当前角色及原因；③ 页面只有两行（开关行 + 实时状态行）；④ 插 OTG 适配器自动主机、拔适配器回设备充电、插普通充电线 3 秒内若卡 host 自动拉回 device。
+
+#### 附：ShanWan Q34 有线手柄「枚举成功但输入无反应」最新排障记录（仍未解决）
+
+- 进一步硬核证据：
+  - 直接通过 `/dev/mem` 单字节读取（避开宽拷贝总线突发）读 MUSB 硬件 RxEP7 寄存器：`RXMAXP=32`、`RXFUNCADDR=3`（与 `devnum=3` 一致）、`RXTYPE=0xb1`（全速中断、端点 1）、`RXINTERVAL=1`、`RXCSR=0x1020`（`REQPKT=1` 主机在请求 IN 包），`PKTRDY=0`、`RXCOUNT=0`、无 STALL/无错误位，`/proc/interrupts` 中 `musb-hdrc` IRQ 计数 0 增长。L1 中断掩码 `USB_L1INTM=0xf` 正常使能。
+  - NCP1854 芯片寄存器 `CTRL1=0x35`：`OTG_EN=1`（bit5）、`CHG_EN=0`（bit6）——5V OTG 升压芯片侧确实开着。
+  - 逐项排除上层软件：停掉 ES 后用 `evtest` 独占读 `event3` 仍 0 事件；`migupad` 1P/2P 未绑定、未创建任何 uinput 手柄（`/proc/bus/input/devices` 只有 4 个原生节点）、未打开任何输入设备或 `/dev/uinput`；无 `EVIOCGRAB` 拦截（`evtest` 直读内核也收不到）。
+  - 结论：**手机 USB 主机硬件与 `xpad` 链路都处于正常收发姿态，但手柄在端点 0x81 上对所有 IN 请求回 NAK（不吐报告）**。同线同手柄在 Windows PC（`gmpadtest.com`）完全正常（灯闪为充电指示）。
+- 下一步推荐：① 用普通 USB 键盘/鼠标（中断 HID）与 U 盘（bulk）在同 OTG 口对比，二分定位是 MUSB 中断通路通病还是 ShanWan 对 `xpad` 初始化/全速中断调度的兼容问题；② 需要时用 CI 打开 `CONFIG_USB_MON` 或试编 `xpad` 初始化补丁对比 PC 初始化序列。注意此前教训：**切勿在运行系统里 unbind `musb-mtk` 平台驱动 `11200000.usb`**（会卡 `device_driver_attach` 锁并让关机卡在 NCP1854 `post-OTG converge`，只能长按电源强制关机再开）。
+
