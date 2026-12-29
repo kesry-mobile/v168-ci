@@ -1,9 +1,9 @@
 # 13 · ROCKNIX（复古游戏系统）移植到 V168
 
 - 日期：2026-12-24
-- 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `1e3fc4576`）
+- 内核分支：kernel `v168-rocknix-7.0.10`（以 `v168-7.0.10` 为基准，头 `ab4eaf8d2`）
 - 工作流：v168-ci `.github/workflows/rocknix.yml`（独立于 Debian 线的 `build.yml`）
-- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、Xbox 蓝牙手柄已在真机验证可用；当前镜像是 run `52430868072`（artifact `v168-rocknix`，内核 `1e3fc4576`），含此前全部功能与 **USB 改 OTG 角色管理**（2026-12-29：去掉 RNDIS 网络和 CDC-ACM 串口；默认 device，插入 OTG 适配器自动 host、拔出回 device；设置里新增「USB OTG 模式」手动开关，开启前弹 Switch 风格确认框告知输出 5V；见第 11.11 节）。**USB 这一版尚未上真机验证**（手机构建时不在线）
+- 状态：主界面 GPU 渲染、横屏、2.4G Wi-Fi、Xbox 蓝牙手柄已在真机验证可用；当前镜像是 run `52434427047`（artifact `v168-rocknix`，内核 `ab4eaf8d2`），含此前全部功能与 **USB 改 OTG 角色管理**（2026-12-29：去掉 RNDIS 网络和 CDC-ACM 串口；默认 device，插入 OTG 适配器自动 host、拔出回 device；设置里新增「USB OTG 模式」手动开关，开启前弹 Switch 风格确认框告知输出 5V；见第 11.11 节）。**USB 这一版尚未上真机验证**（手机构建时不在线）
 
 ## 1. 结论
 
@@ -246,9 +246,6 @@ fastboot flash boot boot-rocknix-v168.img
    （第二次实机启动时屏幕上没有看到第一版的进度行，而这一段里唯一会清屏的是画图标那一步），内核以 `ignore_loglevel`、
    systemd 以 `log_target=kmsg` 运行，启动过程和报错都留在屏幕上。
    （由 `rocknix/patch-initramfs.py` 加到官方 initramfs 上。）
-2. **initramfs 里的 USB 串口**：init 一开始就起一个 CDC ACM 串口，主机连上后每 10 秒收到一次挂载表和内核日志末尾，
-   并有一个 shell。OTG 口切到设备模式靠内核里内置的 USB connector 驱动（kernel `363552692` 起 `USB_CONN_GPIO=y`）。
-   后面两条编号顺延。
 2. **屏幕诊断页**：`v168-boot-status.service` 在界面（EmulationStation）5 分钟内没有稳定运行时，停掉 sway，
    把这些信息打到屏幕上并保存到 `/storage/v168/`：没起来的服务、关键服务的状态、图形状态（`/dev/dri`、panfrost）、
    内核日志末尾、系统日志里的错误、sway 日志末尾。
@@ -683,8 +680,8 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
   - `v168-rndis.service` / `v168-rndis.sh`（纯 RNDIS 网络）、`v168-usb-role-guard.service` / `v168-usb-role-guard.sh`（每 3 秒强制 device）、设备 quirk `overlay/usr/lib/autostart/quirks/devices/V168 (minimal)/010-usb_network`（开机自动 `usbgadget network`）。
   - initramfs 的 USB 串口 gadget：`patch-initramfs.py` 去掉 `MARK_USB`（`v168ser`、`acm.gs0`→`/dev/ttyGS0`）、`usb-conn-gpio.ko` 注入和切换 systemd 前的 UDC 清理；`rocknix.yml` 去掉 `debug_boot` 输入、调试版 `boot-rocknix-v168-debug.img` 与 `v168-rocknix-debug` artifact（见 6.1）。
   - `usr/config/autostart/v168-usb-network` 保留为 `exit 0` 的占位脚本，用于覆盖旧版留在 `/storage/.config/autostart/` 的同名脚本；`v168-usb-mode.sh` 启动时还会删掉旧版可能留在 `/storage/.config/system.d`、`/storage/.config/systemd/system` 里的 `v168-rndis` / `v168-usb-role-guard` / `v168-usb-setup` / `v168-serial-getty` 单元和 `/storage/.config/autostart/v168-usb-setup`、`v168-serial-getty`，并解绑旧 configfs gadget（只解绑/删软链，不 rmdir）。
-- **内核（`v168-rocknix-7.0.10`，头 `1e3fc4576`）**：
-  - `drivers/usb/common/usb-conn-gpio.c` 新增模块参数 `force_role`（`auto` / `host` / `device`，0644；路径 `/sys/module/usb_conn_gpio/parameters/force_role`）与只读诊断参数 `id_level`（0444，1=普通线/设备，0=OTG 适配器）。`host` 强制 `USB_ROLE_HOST` 并由驱动 `regulator_enable(ncp1854_otg)` 打开 5V 升压；`device` 强制 `USB_ROLE_DEVICE` 并关闭升压；写参数时 `mod_delayed_work(..., 0)` 立即重算角色。
+- **内核（`v168-rocknix-7.0.10`，头 `ab4eaf8d2`）**：
+  - `drivers/usb/common/usb-conn-gpio.c` 新增模块参数 `force_role`（`auto` / `host` / `device`，0644；路径 `/sys/module/usb_conn_gpio/parameters/force_role`）与只读诊断参数 `id_level`（0444，1=普通线/设备，0=OTG 适配器）。`host` 强制 `USB_ROLE_HOST` 并由驱动 `regulator_enable(ncp1854_otg)` 打开 5V 升压；`device` 强制 `USB_ROLE_DEVICE` 并关闭升压；写参数时 `mod_delayed_work(..., 0)` 立即重算角色；值用 `sysfs_streq` 解析（sysfs 写入带结尾换行，`echo host > ...` 传进来是 `"host\n"`，用 `strcmp` 会误判 `-EINVAL`，第二次构建 `52434427047` 已修）。
   - **自动模式仍是事件驱动，不轮询 ID 脚**：插拔 OTG 适配器由 ID/VBUS GPIO 双边沿中断触发 `usb_conn_detect_cable()` 切角色 + 开关 5V（`usb_conn_detect_cable` 里原 `dev_warn("repeated role")` 改 `dev_dbg`）。
   - `mt6735-v168-min.dts` 修正开机首次读 ID 的时序：把 ID 脚 pinctrl（`bias-pull-up`）从 `&usb2` 拆成 `usb_otg_id_pins` 放到 `usb-connector` 节点（driver core 在 `usb-conn-gpio` probe 前应用），`&usb2` 只保留 `usb_otg_vbus_pins`（GPIO83 `USB_DRVVBUS`）。此前空闲时出现 `role=host` 的怀疑根因就是 probe 时上拉尚未生效；`id_level` 留给真机核对极性（若空闲读到 0，则要查 pinctrl 或 `GPIO_ACTIVE_LOW`）。
 - **用户态**：
@@ -693,7 +690,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
   - 手动 OTG 模式下收到 `remove` 且 `/sys/bus/usb/devices` 里已无 `[0-9]*-[0-9]*` 设备（等 1 秒再确认，避免 udev 早于 sysfs 消失）→ 自动退出手动模式，写 `force_role=auto`、状态 0；若 ID 高（普通线）即回 device，若 ID 低（OTG 适配器还插着）保持 host。旧内核没有 `force_role` 时回退写 `/sys/class/usb_role/*/role`（无 5V 升压，仅保证默认 device 能充电）。
   - `v168-cache-log.sh` 的 USB 段改为记录 `force_role` / `id_level` / `/run/v168-usb-otg` / `/sys/bus/usb/devices`，不再调用 `usbgadget`/`udhcpd`。
 - **ES（Switch 风格）**：`es-custom/systemview.patch` 新增 `es-app/src/guis/GuiV168Otg.h/.cpp`，`GuiMenu.cpp` 在「系统设置」后加一行「USB OTG 模式」（`iconSystem`，进 `GuiSettings` 全屏深色页）：一个「手动 OTG 模式」开关（`SwitchComponent`）+ 当前状态行（`/run/v168-usb-otg` 与 `/sys/class/usb_role/*/role`）。手动打开时 `pushGui` 一个 `GuiV168OtgConfirm`：深色圆角面板（主题 `_inc/ui/panel.png` + `pill.png`，配色 `1B1E24`/`252932`/`00E5CC`）、标题「开启 USB OTG 模式？」、正文说明输出 5V 并提醒确认外接设备支持、底部「取消」（默认焦点）/「开启」两个胶囊按钮、提示「A 确认 · B 取消 · 也可触摸」；点「取消」/B/面板外把开关拨回关；点「开启」/A 写 `/run/v168-usb-otg-req=on`。关闭开关直接写 `off` 不弹窗。自动识别 OTG 设备由内核完成，不弹窗。新 ES 二进制 `ba1feb98acc7ad929032920cb9861142de01454c8aff94b509ce9e43e60c42d2`（10,362,096 B），`build-es-custom` run `52430137605` 构建，已进 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`。
-- **CI 产物（run `52430868072`，v168-ci 提交 `b54a938`，内核 `1e3fc4576`，全绿）**：artifact `v168-rocknix`（ID `18108052088`）；`boot-rocknix-v168.img` 10,938,368 B sha256 `b984c3cb79798e205383146d077fd02dcccbcce8072b886f0c1c1733f2b2ab1a`；`v168-rocknix-rootfs.simg` 2,250,807,280 B sha256 `c8adbb6a765a37b845c47cf514fe1129f1d52822c2d5178f30b55ce5146e3a2f`；`initramfs.cpio.gz` 2,891,809 B sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`。rootfs 自检通过：新服务/启用链接/udev 规则在、旧的 `v168-rndis`/`v168-usb-role-guard`/`010-usb_network` 不在；`patch-initramfs.py` 断言 init 里不再有 `v168ser`/USB 串口。
+- **CI 产物（run `52434427047`，v168-ci 提交 `000fd8e`，内核 `ab4eaf8d2`，全绿）**：artifact `v168-rocknix`（ID `18108662654`）；`boot-rocknix-v168.img` 10,936,320 B sha256 `4479e50a36dbd2eb2b32b2032a51e562c1db0aea066f0ce43204fb5a497c690c`；`v168-rocknix-rootfs.simg` 2,250,799,088 B sha256 `6bc1fab68b69459b16ee14da2241fad7f5a5d15744888b357643ced53f75624b`；`SYSTEM` 2,231,103,488 B sha256 `edd2a83def447a871dd6d30669de67e8e1074a892a842c37659a2545928dabfc`；`initramfs.cpio.gz` 2,891,809 B sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`。rootfs 自检通过：新服务/启用链接/udev 规则在、旧的 `v168-rndis`/`v168-usb-role-guard`/`010-usb_network` 不在；`patch-initramfs.py` 断言 init 里不再有 `v168ser`/USB 串口。第一次构建 run `52430868072`（内核 `1e3fc4576`）之后又补了两处：`force_role` 用 `sysfs_streq` 容忍结尾换行；`v168-usb-mode.sh` 启动时也删掉旧 autostart 的 `v168-usb-network` / `v168-usb-role-guard`（防旧脚本在 rsync 覆盖前先启动 `usbgadget network`）。
 - **真机验证步骤（本版构建时手机不在线，待测）**：
   1. `fastboot flash boot boot-rocknix-v168.img` + `fastboot flash linux v168-rocknix-rootfs.simg`（**内核与 rootfs 必须同刷**：旧内核没有 `force_role`，手动 OTG 打不开 5V）。
   2. 不插线开机：`cat /sys/class/usb_role/*/role` 应为 `device`，`cat /sys/module/usb_conn_gpio/parameters/id_level` 应为 `1`，`force_role`=`auto`，`/run/v168-usb-otg`=`0`，充电正常。若 `id_level` 空闲为 `0`，先查 ID 极性/pinctrl 再继续。
