@@ -1,54 +1,59 @@
 diff --git a/es-app/CMakeLists.txt b/es-app/CMakeLists.txt
-index 218e787..9eee528 100644
+index 218e787..2b4b4f5 100644
 --- a/es-app/CMakeLists.txt
 +++ b/es-app/CMakeLists.txt
-@@ -68,6 +68,8 @@ set(ES_HEADERS
+@@ -68,6 +68,9 @@ set(ES_HEADERS
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGamelistOptions.h    
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGeneralScreensaverOptions.h 
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
 +    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Otg.h
 +    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Migu.h
++    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168PadTest.h
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.h    
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.h		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.h
-@@ -179,6 +181,8 @@ set(ES_SOURCES
+@@ -179,6 +182,9 @@ set(ES_SOURCES
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGamelistOptions.cpp    
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGeneralScreensaverOptions.cpp    
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
 +    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Otg.cpp
 +    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Migu.cpp
++    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168PadTest.cpp
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.cpp    
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..bc6d37a 100644
+index 8ecafc4..0311efc 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
-@@ -22,6 +22,8 @@
+@@ -22,6 +22,9 @@
  #include "guis/GuiSystemInformation.h"
  #include "guis/GuiControllersSettings.h"
  #include "guis/GuiAnalogSticksLedControls.h"
 +#include "guis/GuiV168Otg.h"
 +#include "guis/GuiV168Migu.h"
++#include "guis/GuiV168PadTest.h"
  #include "views/UIModeController.h"
  #include "views/ViewController.h"
  #include "CollectionSystemManager.h"
-@@ -213,6 +215,8 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -213,6 +216,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  			addEntry(_("UPDATES & DOWNLOADS"), true, [this] { openUpdatesSettings(); }, "iconUpdates");
  
  		addEntry(_("SYSTEM SETTINGS").c_str(), true, [this] { openSystemSettings(); }, "iconSystem");
 +		addEntry("USB OTG 模式", true, [window] { v168OpenOtgSettings(window); }, "iconSystem");
 +		addEntry("咪咕手柄", true, [window] { v168OpenMiguSettings(window); }, "iconSystem");
++		addEntry("手柄检测", true, [window] { v168OpenPadTest(window); }, "iconSystem");
  	}
  	else
  	{
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
-index 0000000..380b749
+index 0000000..04a8eff
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.cpp
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,580 @@
 +#include "guis/GuiV168Migu.h"
++#include "guis/GuiV168PadTest.h"
 +
 +#include "Window.h"
 +#include "renderers/Renderer.h"
@@ -396,6 +401,8 @@ index 0000000..380b749
 +					if (mArmClear == 2) { clearSlotMac(2); rebuildRows(); }
 +					else { mArmClear = 2; mArmClearMs = v168NowMs() + 3000; rebuildRows(); }
 +				}, true});
++		mRows.push_back({"手柄检测（按键 / 摇杆测试）", "Switch 风格示意图 ›",
++			[this]() { v168OpenPadTest(mWindow); }, true});
 +		mTitle->setText("咪咕手柄");
 +		mSubtitle->setText("1P：" + (mP1MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP1StateCache, "p1")) +
 +			"      2P：" + (mP2MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP2StateCache, "p2")));
@@ -1111,6 +1118,733 @@ index 0000000..9e4e292
 +
 +	std::function<void()> mOnConfirm;
 +	std::function<void()> mOnCancel;
++};
++
++#endif
+diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
+new file mode 100644
+index 0000000..73263d4
+--- /dev/null
++++ b/es-app/src/guis/GuiV168PadTest.cpp
+@@ -0,0 +1,595 @@
++#include "guis/GuiV168PadTest.h"
++
++#include "Window.h"
++#include "renderers/Renderer.h"
++#include "resources/Font.h"
++#include "components/ImageComponent.h"
++#include "components/TextComponent.h"
++#include "utils/FileSystemUtil.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++
++namespace
++{
++	const char* V168_WHITE_TEX = "/usr/config/emulationstation/resources/white.png";
++	const char* V168_UI_FONT = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
++	const char* V168_UI_DIR1 = "/usr/share/themes/New-Switch2/_inc/ui/";
++	const char* V168_UI_DIR2 = "/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/";
++
++	const unsigned int COL_BG = 0x161A22FF;
++	const unsigned int COL_BODY_OUT = 0x3A4354FF;
++	const unsigned int COL_BODY = 0x242934FF;
++	const unsigned int COL_OFF = 0x3A4150FF;
++	const unsigned int COL_ON = 0x00E5CCFF;
++	const unsigned int COL_TEXT = 0xF2F4F8FF;
++	const unsigned int COL_TEXT_DIM = 0x9AA4B4FF;
++	const unsigned int COL_DARK_TEXT = 0x101820FF;
++
++	int64_t v168PadNowMs()
++	{
++		return std::chrono::duration_cast<std::chrono::milliseconds>(
++			std::chrono::steady_clock::now().time_since_epoch()).count();
++	}
++
++	std::string v168UiTex(const char* name)
++	{
++		const std::string p1 = std::string(V168_UI_DIR1) + name;
++		if (Utils::FileSystem::exists(p1, false))
++			return p1;
++		const std::string p2 = std::string(V168_UI_DIR2) + name;
++		if (Utils::FileSystem::exists(p2, false))
++			return p2;
++		return V168_WHITE_TEX;
++	}
++
++	float v168Clamp1(float v)
++	{
++		if (v > 1.0f) return 1.0f;
++		if (v < -1.0f) return -1.0f;
++		return v;
++	}
++
++	std::string v168SignedPct(float v)
++	{
++		int p = (int)(v * 100.0f + (v >= 0.0f ? 0.5f : -0.5f));
++		char buf[24];
++		std::snprintf(buf, sizeof(buf), "%+d%%", p);
++		return std::string(buf);
++	}
++
++	std::string v168PlainPct(int v)
++	{
++		if (v < 0) v = 0;
++		if (v > 32767) v = 32767;
++		return std::to_string((int)(v * 100.0f / 32767.0f + 0.5f)) + "%";
++	}
++}
++
++void v168OpenPadTest(Window* window)
++{
++	window->pushGui(new GuiV168PadTest(window));
++}
++
++GuiV168PadTest::GuiV168PadTest(Window* window)
++	: GuiComponent(window), mActive(0), mLastSwitchMs(0), mOpenMs(v168PadNowMs()),
++	  mLastScanMs(0), mSnap(emptySnap()), mHasPadCache(false)
++{
++	mBg = std::make_shared<ImageComponent>(window, true, false);
++	mBg->onShow();
++	mBg->setImage(V168_WHITE_TEX);
++	mBg->setColor(COL_BG);
++	mBg->setAllowFading(false);
++
++	auto mk = [window](const std::string& tex, unsigned int col)
++	{
++		auto img = std::make_shared<ImageComponent>(window, true, false);
++		img->onShow();
++		img->setImage(tex);
++		img->setColor(col);
++		img->setAllowFading(false);
++		return img;
++	};
++
++	mBodyOuter = mk(v168UiTex("ninepatch-card.png"), COL_BODY_OUT);
++	mBody = mk(v168UiTex("ninepatch-card.png"), COL_BODY);
++	mSidePanel[0] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
++	mSidePanel[1] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
++
++	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
++	auto small = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
++
++	auto mkText = [window, font](const std::string& t, unsigned int col, Alignment al)
++	{
++		auto x = std::make_shared<TextComponent>(window, t, font, col, al);
++		x->setVerticalAlignment(ALIGN_CENTER);
++		return x;
++	};
++	auto mkSmallText = [window, small](const std::string& t, unsigned int col, Alignment al)
++	{
++		auto x = std::make_shared<TextComponent>(window, t, small, col, al);
++		x->setVerticalAlignment(ALIGN_CENTER);
++		return x;
++	};
++
++	mBackBg = mk(v168UiTex("pill.png"), 0x2C333FFF);
++	mBackTxt = mkSmallText("返回", COL_TEXT, ALIGN_CENTER);
++	mBackRect[0] = mBackRect[1] = mBackRect[2] = mBackRect[3] = 0.0f;
++
++	mTitle = mkText("手柄检测", COL_ON, ALIGN_LEFT);
++	mPadNameTxt = mkSmallText("", COL_TEXT_DIM, ALIGN_LEFT);
++
++	const char* tNames[2] = { "LT", "RT" };
++	const char* bNames[2] = { "LB", "RB" };
++	for (int i = 0; i < 2; i++)
++	{
++		mTrigBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
++		mTrigTxt[i] = mkSmallText(tNames[i], COL_TEXT, ALIGN_CENTER);
++		mBumpBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
++		mBumpTxt[i] = mkSmallText(bNames[i], COL_TEXT, ALIGN_CENTER);
++	}
++
++	const char* dNames[4] = { "上", "下", "左", "右" };
++	for (int i = 0; i < 4; i++)
++	{
++		mDpadBg[i] = mk(v168UiTex("ninepatch-card.png"), COL_OFF);
++		mDpadTxt[i] = mkSmallText(dNames[i], COL_TEXT, ALIGN_CENTER);
++	}
++
++	const char* fNames[4] = { "Y", "X", "A", "B" };
++	for (int i = 0; i < 4; i++)
++	{
++		mFaceBg[i] = mk(v168UiTex("circle.png"), COL_OFF);
++		mFaceTxt[i] = mkText(fNames[i], COL_TEXT, ALIGN_CENTER);
++	}
++
++	const char* sLabels[2] = { "L3", "R3" };
++	for (int i = 0; i < 2; i++)
++	{
++		mStickRing[i] = mk(v168UiTex("ring.png"), 0x556071FF);
++		mStickDot[i] = mk(v168UiTex("circle.png"), 0xE2E8F0FF);
++		mStickLabel[i] = mkSmallText(sLabels[i], COL_TEXT_DIM, ALIGN_CENTER);
++	}
++
++	const char* mLabels[2] = { "BACK", "START" };
++	for (int i = 0; i < 2; i++)
++	{
++		mMetaBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
++		mMetaTxt[i] = mkSmallText(mLabels[i], COL_TEXT, ALIGN_CENTER);
++	}
++
++	const char* sideTitles[2] = { "左摇杆", "右摇杆" };
++	for (int i = 0; i < 2; i++)
++	{
++		mSideTitle[i] = mkText(sideTitles[i], COL_TEXT, ALIGN_LEFT);
++		mSideLine1[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
++		mSideLine2[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
++	}
++	mSideTrig = mkSmallText("", COL_ON, ALIGN_LEFT);
++
++	mPressedTxt = mkText("", COL_ON, ALIGN_CENTER);
++	mHintTxt1 = mkSmallText("所有手柄按键（含 B）仅用于点亮测试，不会退出页面", COL_TEXT_DIM, ALIGN_CENTER);
++	mHintTxt2 = mkSmallText("退出：触摸右上「返回」或同时按 BACK+START   ·   按其它手柄任意键自动切换检测对象", COL_TEXT_DIM, ALIGN_CENTER);
++
++	refreshPads();
++	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
++	setPosition(0.0f, 0.0f);
++}
++
++GuiV168PadTest::~GuiV168PadTest()
++{
++	for (auto& p : mPads)
++	{
++		if (p.gc)
++			SDL_GameControllerClose(p.gc);
++	}
++	mPads.clear();
++}
++
++GuiV168PadTest::PadSnap GuiV168PadTest::emptySnap()
++{
++	PadSnap s;
++	s.a = s.b = s.x = s.y = false;
++	s.up = s.down = s.left = s.right = false;
++	s.lb = s.rb = s.back = s.start = s.l3 = s.r3 = false;
++	s.lx = s.ly = s.rx = s.ry = 0.0f;
++	s.lt = s.rt = 0;
++	return s;
++}
++
++void GuiV168PadTest::refreshPads()
++{
++	/* 先关闭已拔出的手柄（只关本页 Open 的那份引用，SDL 引用计数保护 ES 自己的句柄） */
++	for (size_t i = mPads.size(); i > 0; i--)
++	{
++		const size_t idx = i - 1;
++		if (!mPads[idx].gc || !SDL_GameControllerGetAttached(mPads[idx].gc))
++		{
++			if (mPads[idx].gc)
++				SDL_GameControllerClose(mPads[idx].gc);
++			mPads.erase(mPads.begin() + idx);
++		}
++	}
++
++	/* 再补开新插入的手柄（已在 mPads 里的不重复 Open） */
++	const int n = SDL_NumJoysticks();
++	for (int i = 0; i < n; i++)
++	{
++		const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
++		if (id < 0)
++			continue;
++		bool known = false;
++		for (const auto& p : mPads)
++			if (p.instanceId == id) { known = true; break; }
++		if (known)
++			continue;
++		if (!SDL_IsGameController(i))
++			continue;
++		SDL_GameController* gc = SDL_GameControllerOpen(i);
++		if (!gc)
++			continue;
++		TrackedPad tp;
++		tp.gc = gc;
++		tp.instanceId = id;
++		const char* nm = SDL_GameControllerName(gc);
++		tp.name = (nm && *nm) ? std::string(nm) : std::string("Gamepad");
++		mPads.push_back(tp);
++	}
++
++	if (mPads.empty())
++		mActive = 0;
++	else if (mActive >= mPads.size())
++		mActive = mPads.size() - 1;
++}
++
++GuiV168PadTest::PadSnap GuiV168PadTest::readPad(size_t idx) const
++{
++	PadSnap s = emptySnap();
++	if (idx >= mPads.size() || !mPads[idx].gc)
++		return s;
++	SDL_GameController* gc = mPads[idx].gc;
++	auto btn = [gc](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(gc, b) != 0; };
++
++	s.a = btn(SDL_CONTROLLER_BUTTON_A);
++	s.b = btn(SDL_CONTROLLER_BUTTON_B);
++	s.x = btn(SDL_CONTROLLER_BUTTON_X);
++	s.y = btn(SDL_CONTROLLER_BUTTON_Y);
++	s.up = btn(SDL_CONTROLLER_BUTTON_DPAD_UP);
++	s.down = btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
++	s.left = btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
++	s.right = btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
++	s.lb = btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
++	s.rb = btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
++	s.back = btn(SDL_CONTROLLER_BUTTON_BACK);
++	s.start = btn(SDL_CONTROLLER_BUTTON_START);
++	s.l3 = btn(SDL_CONTROLLER_BUTTON_LEFTSTICK);
++	s.r3 = btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
++
++	auto axis = [gc](SDL_GameControllerAxis a) {
++		const int v = (int)SDL_GameControllerGetAxis(gc, a);
++		return v >= 0 ? ((float)v / 32767.0f) : ((float)v / 32768.0f);
++	};
++	s.lx = v168Clamp1(axis(SDL_CONTROLLER_AXIS_LEFTX));
++	s.ly = v168Clamp1(axis(SDL_CONTROLLER_AXIS_LEFTY));
++	s.rx = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTX));
++	s.ry = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTY));
++
++	s.lt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTTRIGGER);
++	s.rt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTTRIGGER);
++	if (s.lt < 0) s.lt = 0;
++	if (s.rt < 0) s.rt = 0;
++	return s;
++}
++
++void GuiV168PadTest::update(int deltaTime)
++{
++	GuiComponent::update(deltaTime);
++	const int64_t now = v168PadNowMs();
++
++	if (now - mLastScanMs >= 1000)
++	{
++		mLastScanMs = now;
++		refreshPads();
++	}
++
++	/* 自动跟随活动手柄：只认明确的按键按下（摇杆漂移不抢切换），0.5 秒防抖 */
++	if (mPads.size() > 1 && now - mLastSwitchMs >= 500)
++	{
++		for (size_t i = 0; i < mPads.size(); i++)
++		{
++			if (i == mActive)
++				continue;
++			if (readPad(i).anyButton())
++			{
++				mActive = i;
++				mLastSwitchMs = now;
++				break;
++			}
++		}
++	}
++
++	if (mActive < mPads.size())
++	{
++		mSnap = readPad(mActive);
++		/* 组合退出：同时按住 BACK + START（避开进入页面瞬间误触） */
++		if (mSnap.back && mSnap.start && now - mOpenMs > 1000)
++		{
++			delete this;
++			return;
++		}
++	}
++	else
++	{
++		mSnap = emptySnap();
++	}
++
++	mPadLabelCache = mPads.empty()
++		? "未检测到手柄（请连接手柄或开机手柄）"
++		: (mPads[mActive].name + "    (" + std::to_string(mActive + 1) + "/" + std::to_string(mPads.size()) + " 只手柄)");
++
++	/* 同步文本显示（update 里设一次，render 只负责排版渲染） */
++	mPadNameTxt->setText(mPadLabelCache);
++	mPressedTxt->setText(std::string("当前按下：") +
++		([&]() {
++			std::string out;
++			auto add = [&out](bool on, const char* name) {
++				if (!on) return;
++				if (!out.empty()) out += "、";
++				out += name;
++			};
++			add(mSnap.a, "A"); add(mSnap.b, "B"); add(mSnap.x, "X"); add(mSnap.y, "Y");
++			add(mSnap.up, "十字上"); add(mSnap.down, "十字下"); add(mSnap.left, "十字左"); add(mSnap.right, "十字右");
++			add(mSnap.lb, "LB"); add(mSnap.rb, "RB"); add(mSnap.back, "BACK"); add(mSnap.start, "START");
++			add(mSnap.l3, "L3"); add(mSnap.r3, "R3");
++			return out.empty() ? std::string("无") : out;
++		})());
++}
++
++void GuiV168PadTest::drawStick(int which, float cx, float cy, float ringD, float x, float y,
++                               bool pressed, const Transform4x4f& trans)
++{
++	const bool active = pressed || std::fabs(x) > 0.06f || std::fabs(y) > 0.06f;
++	mStickRing[which]->setColor(active ? COL_ON : 0x556071FF);
++	mStickRing[which]->setSize(ringD, ringD);
++	mStickRing[which]->setPosition(cx - ringD * 0.5f, cy - ringD * 0.5f);
++	mStickRing[which]->render(trans);
++
++	const float dotD = ringD * 0.40f;
++	const float maxOff = ringD * 0.20f;
++	mStickDot[which]->setColor(active ? COL_ON : 0xE2E8F0FF);
++	mStickDot[which]->setSize(dotD, dotD);
++	mStickDot[which]->setPosition(cx + x * maxOff - dotD * 0.5f, cy + y * maxOff - dotD * 0.5f);
++	mStickDot[which]->render(trans);
++}
++
++void GuiV168PadTest::render(const Transform4x4f& parentTrans)
++{
++	(void)parentTrans;
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	Transform4x4f trans = Transform4x4f::Identity();
++
++	mBg->setSize(W, H);
++	mBg->setPosition(0.0f, 0.0f);
++	mBg->render(trans);
++
++	mTitle->setSize(W * 0.7f, H * 0.065f);
++	mTitle->setPosition(W * 0.035f, H * 0.035f);
++	mTitle->render(trans);
++
++	mPadNameTxt->setSize(W * 0.78f, H * 0.044f);
++	mPadNameTxt->setPosition(W * 0.035f, H * 0.098f);
++	mPadNameTxt->render(trans);
++
++	mBackRect[0] = W * 0.855f;
++	mBackRect[1] = H * 0.045f;
++	mBackRect[2] = W * 0.105f;
++	mBackRect[3] = H * 0.065f;
++	mBackBg->setSize(mBackRect[2], mBackRect[3]);
++	mBackBg->setPosition(mBackRect[0], mBackRect[1]);
++	mBackBg->render(trans);
++	mBackTxt->setColor(COL_TEXT);
++	mBackTxt->setSize(mBackRect[2], mBackRect[3]);
++	mBackTxt->setPosition(mBackRect[0], mBackRect[1]);
++	mBackTxt->render(trans);
++
++	/* 机身位置 */
++	const float bw = W * 0.52f;
++	const float bx = (W - bw) * 0.5f;
++	const float by = H * 0.22f;
++	const float bh = H * 0.55f;
++
++	mBodyOuter->setSize(bw + 6.0f, bh + 6.0f);
++	mBodyOuter->setPosition(bx - 3.0f, by - 3.0f);
++	mBodyOuter->render(trans);
++	mBody->setSize(bw, bh);
++	mBody->setPosition(bx, by);
++	mBody->render(trans);
++
++	/* 左右信息侧栏 */
++	for (int i = 0; i < 2; i++)
++	{
++		const float sw = W * 0.195f;
++		const float sx = i == 0 ? W * 0.02f : W * 0.785f;
++		const float sy = H * 0.24f;
++		const float sh = H * 0.44f;
++		mSidePanel[i]->setSize(sw, sh);
++		mSidePanel[i]->setPosition(sx, sy);
++		mSidePanel[i]->render(trans);
++
++		mSideTitle[i]->setSize(sw * 0.86f, H * 0.055f);
++		mSideTitle[i]->setPosition(sx + sw * 0.07f, sy + H * 0.025f);
++		mSideTitle[i]->render(trans);
++	}
++
++	mSideLine1[0]->setText("X：" + v168SignedPct(mSnap.lx));
++	mSideLine2[0]->setText("Y：" + v168SignedPct(mSnap.ly));
++	mSideLine1[1]->setText("X：" + v168SignedPct(mSnap.rx));
++	mSideLine2[1]->setText("Y：" + v168SignedPct(mSnap.ry));
++
++	for (int i = 0; i < 2; i++)
++	{
++		const float sw = W * 0.195f;
++		const float sx = i == 0 ? W * 0.02f : W * 0.785f;
++		const float sy = H * 0.24f;
++		mSideLine1[i]->setSize(sw * 0.86f, H * 0.05f);
++		mSideLine1[i]->setPosition(sx + sw * 0.07f, sy + H * 0.11f);
++		mSideLine1[i]->render(trans);
++		mSideLine2[i]->setSize(sw * 0.86f, H * 0.05f);
++		mSideLine2[i]->setPosition(sx + sw * 0.07f, sy + H * 0.17f);
++		mSideLine2[i]->render(trans);
++	}
++	mSideTrig->setText("LT：" + v168PlainPct(mSnap.lt) + "   RT：" + v168PlainPct(mSnap.rt));
++	mSideTrig->setSize(W * 0.17f, H * 0.05f);
++	mSideTrig->setPosition(W * 0.795f, H * 0.24f + H * 0.26f);
++	mSideTrig->render(trans);
++
++	/* 扳机 LT/RT（顶部）与肩键 LB/RB */
++	const float tw = bw * 0.24f;
++	const float th = H * 0.048f;
++	for (int i = 0; i < 2; i++)
++	{
++		const float tx = i == 0 ? bx + bw * 0.07f : bx + bw * 0.69f;
++		const bool on = (i == 0 ? mSnap.lt : mSnap.rt) > 100;
++		mTrigBg[i]->setColor(on ? COL_ON : COL_OFF);
++		mTrigBg[i]->setSize(tw, th);
++		mTrigBg[i]->setPosition(tx, by - th - H * 0.008f);
++		mTrigBg[i]->render(trans);
++		mTrigTxt[i]->setColor(on ? COL_DARK_TEXT : COL_TEXT);
++		mTrigTxt[i]->setSize(tw, th);
++		mTrigTxt[i]->setPosition(tx, by - th - H * 0.008f);
++		mTrigTxt[i]->render(trans);
++
++		const float bwid = bw * 0.20f;
++		const float bh2 = H * 0.046f;
++		const float bx2 = i == 0 ? bx + bw * 0.09f : bx + bw * 0.71f;
++		const bool bon = i == 0 ? mSnap.lb : mSnap.rb;
++		mBumpBg[i]->setColor(bon ? COL_ON : COL_OFF);
++		mBumpBg[i]->setSize(bwid, bh2);
++		mBumpBg[i]->setPosition(bx2, by + bh * 0.06f);
++		mBumpBg[i]->render(trans);
++		mBumpTxt[i]->setColor(bon ? COL_DARK_TEXT : COL_TEXT);
++		mBumpTxt[i]->setSize(bwid, bh2);
++		mBumpTxt[i]->setPosition(bx2, by + bh * 0.06f);
++		mBumpTxt[i]->render(trans);
++	}
++
++	/* 十字键（0 上 1 下 2 左 3 右） */
++	const float dcx = bx + bw * 0.22f;
++	const float dcy = by + bh * 0.36f;
++	const float dstep = bw * 0.072f;
++	const float dsize = dstep * 0.94f;
++	const float dpos[4][2] = {
++		{ dcx, dcy - dstep }, { dcx, dcy + dstep }, { dcx - dstep, dcy }, { dcx + dstep, dcy }
++	};
++	const bool dvals[4] = { mSnap.up, mSnap.down, mSnap.left, mSnap.right };
++	for (int i = 0; i < 4; i++)
++	{
++		const float x = dpos[i][0] - dsize * 0.5f;
++		const float y = dpos[i][1] - dsize * 0.5f;
++		mDpadBg[i]->setColor(dvals[i] ? COL_ON : COL_OFF);
++		mDpadBg[i]->setSize(dsize, dsize);
++		mDpadBg[i]->setPosition(x, y);
++		mDpadBg[i]->render(trans);
++		mDpadTxt[i]->setColor(dvals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mDpadTxt[i]->setSize(dsize, dsize);
++		mDpadTxt[i]->setPosition(x, y);
++		mDpadTxt[i]->render(trans);
++	}
++
++	/* ABXY（0 Y 上, 1 X 左, 2 A 下, 3 B 右） */
++	const float ax = bx + bw * 0.78f;
++	const float ay = by + bh * 0.355f;
++	const float ar = bw * 0.068f;
++	const float ad = bw * 0.084f;
++	const float apos[4][2] = {
++		{ ax, ay - ar }, { ax - ar, ay }, { ax, ay + ar }, { ax + ar, ay }
++	};
++	const bool avals[4] = { mSnap.y, mSnap.x, mSnap.a, mSnap.b };
++	for (int i = 0; i < 4; i++)
++	{
++		const float x = apos[i][0] - ad * 0.5f;
++		const float y = apos[i][1] - ad * 0.5f;
++		mFaceBg[i]->setColor(avals[i] ? COL_ON : COL_OFF);
++		mFaceBg[i]->setSize(ad, ad);
++		mFaceBg[i]->setPosition(x, y);
++		mFaceBg[i]->render(trans);
++		mFaceTxt[i]->setColor(avals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mFaceTxt[i]->setSize(ad, ad);
++		mFaceTxt[i]->setPosition(x, y);
++		mFaceTxt[i]->render(trans);
++	}
++
++	/* 左右摇杆圆环 + 移动圆点 */
++	const float ringD = H * 0.17f;
++	const float lsy = by + bh * 0.74f;
++	drawStick(0, bx + bw * 0.22f, lsy, ringD, mSnap.lx, mSnap.ly, mSnap.l3, trans);
++	drawStick(1, bx + bw * 0.78f, lsy, ringD, mSnap.rx, mSnap.ry, mSnap.r3, trans);
++
++	for (int i = 0; i < 2; i++)
++	{
++		const bool on = i == 0 ? mSnap.l3 : mSnap.r3;
++		mStickLabel[i]->setColor(on ? COL_ON : COL_TEXT_DIM);
++		const float cx = i == 0 ? bx + bw * 0.22f : bx + bw * 0.78f;
++		mStickLabel[i]->setSize(ringD, H * 0.036f);
++		mStickLabel[i]->setPosition(cx - ringD * 0.5f, lsy + ringD * 0.5f);
++		mStickLabel[i]->render(trans);
++	}
++
++	/* BACK / START */
++	const float mw = bw * 0.12f;
++	const float mh = H * 0.042f;
++	const bool mvals[2] = { mSnap.back, mSnap.start };
++	for (int i = 0; i < 2; i++)
++	{
++		const float mx = i == 0 ? bx + bw * 0.37f : bx + bw * 0.53f;
++		const float my = by + bh * 0.61f;
++		mMetaBg[i]->setColor(mvals[i] ? COL_ON : COL_OFF);
++		mMetaBg[i]->setSize(mw, mh);
++		mMetaBg[i]->setPosition(mx, my);
++		mMetaBg[i]->render(trans);
++		mMetaTxt[i]->setColor(mvals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mMetaTxt[i]->setSize(mw, mh);
++		mMetaTxt[i]->setPosition(mx, my);
++		mMetaTxt[i]->render(trans);
++	}
++
++	mPressedTxt->setSize(W * 0.94f, H * 0.05f);
++	mPressedTxt->setPosition(W * 0.03f, H * 0.81f);
++	mPressedTxt->render(trans);
++
++	mHintTxt1->setSize(W * 0.94f, H * 0.042f);
++	mHintTxt1->setPosition(W * 0.03f, H * 0.875f);
++	mHintTxt1->render(trans);
++	mHintTxt2->setSize(W * 0.94f, H * 0.042f);
++	mHintTxt2->setPosition(W * 0.03f, H * 0.92f);
++	mHintTxt2->render(trans);
++}
++
++bool GuiV168PadTest::input(InputConfig* config, Input input)
++{
++	(void)config;
++	(void)input;
++	/* 吞掉一切手柄事件：B 键等只点亮示意图，不触发 ES 菜单或返回；退出用触摸或 BACK+START */
++	return true;
++}
++
++bool GuiV168PadTest::onMouseClick(int button, bool pressed, int x, int y)
++{
++	if (button != 1 || !pressed)
++		return true;
++	if (x >= mBackRect[0] && x <= mBackRect[0] + mBackRect[2] &&
++		y >= mBackRect[1] && y <= mBackRect[1] + mBackRect[3])
++	{
++		delete this;
++		return true;
++	}
++	return true;
++}
++
++std::vector<HelpPrompt> GuiV168PadTest::getHelpPrompts()
++{
++	return std::vector<HelpPrompt>();
++}
+diff --git a/es-app/src/guis/GuiV168PadTest.h b/es-app/src/guis/GuiV168PadTest.h
+new file mode 100644
+index 0000000..ab1d3da
+--- /dev/null
++++ b/es-app/src/guis/GuiV168PadTest.h
+@@ -0,0 +1,120 @@
++#pragma once
++#ifndef ES_APP_GUIS_GUI_V168_PAD_TEST_H
++#define ES_APP_GUIS_GUI_V168_PAD_TEST_H
++
++#include "GuiComponent.h"
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include <SDL.h>
++
++class ImageComponent;
++class TextComponent;
++
++/*
++ * V168: Switch 风格「手柄检测」页（测试输入设备）。
++ *
++ * - 中间手柄示意图：ABXY 四圆、十字四键、LB/RB 肩键、LT/RT 扳机、SELECT/START、
++ *   左右摇杆圆环 + 实时移动圆点；按下哪个键图上哪个就点亮成柔青色。
++ * - 自动跟随活动手柄：拿哪只手柄按下任意按键，画面就切换成那只手柄（摇杆漂移不触发切换）。
++ * - 页面上所有手柄按键（含 B）仅用于测试、吞掉不传给下层菜单；退出方式：
++ *   触摸右上角「返回」按钮，或同时按住 SELECT + START。
++ */
++void v168OpenPadTest(Window* window);
++
++class GuiV168PadTest : public GuiComponent
++{
++public:
++	explicit GuiV168PadTest(Window* window);
++	~GuiV168PadTest() override;
++
++	void update(int deltaTime) override;
++	void render(const Transform4x4f& parentTrans) override;
++	bool input(InputConfig* config, Input input) override;
++	bool onMouseClick(int button, bool pressed, int x, int y) override;
++	std::vector<HelpPrompt> getHelpPrompts() override;
++	std::string getValue() const override { return "GuiV168PadTest"; }
++
++private:
++	struct TrackedPad
++	{
++		SDL_GameController* gc;
++		SDL_JoystickID instanceId;
++		std::string name;
++	};
++
++	struct PadSnap
++	{
++		bool a, b, x, y;
++		bool up, down, left, right;
++		bool lb, rb, back, start, l3, r3;
++		float lx, ly, rx, ry; /* -1..1 */
++		int lt, rt;           /* 0..32767 */
++		bool anyButton() const
++		{
++			return a || b || x || y || up || down || left || right ||
++				lb || rb || back || start || l3 || r3;
++		}
++	};
++
++	void refreshPads();
++	PadSnap readPad(size_t idx) const;
++	static PadSnap emptySnap();
++	void drawStick(int which, float cx, float cy, float ringD, float x, float y, bool pressed,
++	               const Transform4x4f& trans);
++
++	std::vector<TrackedPad> mPads;
++	size_t mActive;
++	int64_t mLastSwitchMs;
++	int64_t mOpenMs;
++	int64_t mLastScanMs;
++
++	PadSnap mSnap;
++	std::string mPadLabelCache;
++	bool mHasPadCache;
++
++	std::shared_ptr<ImageComponent> mBg;
++	std::shared_ptr<ImageComponent> mBodyOuter;
++	std::shared_ptr<ImageComponent> mBody;
++	std::shared_ptr<ImageComponent> mSidePanel[2];
++
++	std::shared_ptr<ImageComponent> mBackBg;
++	std::shared_ptr<TextComponent> mBackTxt;
++	float mBackRect[4];
++
++	std::shared_ptr<TextComponent> mTitle;
++	std::shared_ptr<TextComponent> mPadNameTxt;
++
++	std::shared_ptr<ImageComponent> mTrigBg[2];
++	std::shared_ptr<TextComponent> mTrigTxt[2];
++	std::shared_ptr<ImageComponent> mBumpBg[2];
++	std::shared_ptr<TextComponent> mBumpTxt[2];
++
++	std::shared_ptr<ImageComponent> mDpadBg[4]; /* 0 上 1 下 2 左 3 右 */
++	std::shared_ptr<TextComponent> mDpadTxt[4];
++
++	std::shared_ptr<ImageComponent> mFaceBg[4]; /* 0 Y(上) 1 X(左) 2 A(下) 3 B(右) */
++	std::shared_ptr<TextComponent> mFaceTxt[4];
++
++	std::shared_ptr<ImageComponent> mStickRing[2];
++	std::shared_ptr<ImageComponent> mStickDot[2];
++	std::shared_ptr<TextComponent> mStickLabel[2]; /* L3 / R3 */
++
++	std::shared_ptr<ImageComponent> mMetaBg[2]; /* SELECT / START */
++	std::shared_ptr<TextComponent> mMetaTxt[2];
++
++	std::shared_ptr<TextComponent> mSideTitle[2];
++	std::shared_ptr<TextComponent> mSideLine1[2];
++	std::shared_ptr<TextComponent> mSideLine2[2];
++	std::shared_ptr<TextComponent> mSideTrig;
++
++	std::shared_ptr<TextComponent> mPressedTxt;
++	std::shared_ptr<TextComponent> mHintTxt1;
++	std::shared_ptr<TextComponent> mHintTxt2;
 +};
 +
 +#endif
