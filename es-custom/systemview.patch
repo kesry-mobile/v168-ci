@@ -1,95 +1,449 @@
---- a/es-app/src/views/SystemView.h
-+++ b/es-app/src/views/SystemView.h
-@@ -4,6 +4,7 @@
+diff --git a/es-app/CMakeLists.txt b/es-app/CMakeLists.txt
+index 218e787..e5401bb 100644
+--- a/es-app/CMakeLists.txt
++++ b/es-app/CMakeLists.txt
+@@ -68,6 +68,7 @@ set(ES_HEADERS
+ 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGamelistOptions.h    
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGeneralScreensaverOptions.h 
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
++    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Otg.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.h    
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.h		
+ 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.h
+@@ -179,6 +180,7 @@ set(ES_SOURCES
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGamelistOptions.cpp    
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiGeneralScreensaverOptions.cpp    
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
++    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiV168Otg.cpp
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.cpp    
+     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
+ 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
+diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
+index 8ecafc4..74cb8d8 100644
+--- a/es-app/src/guis/GuiMenu.cpp
++++ b/es-app/src/guis/GuiMenu.cpp
+@@ -22,6 +22,7 @@
+ #include "guis/GuiSystemInformation.h"
+ #include "guis/GuiControllersSettings.h"
+ #include "guis/GuiAnalogSticksLedControls.h"
++#include "guis/GuiV168Otg.h"
+ #include "views/UIModeController.h"
+ #include "views/ViewController.h"
+ #include "CollectionSystemManager.h"
+@@ -213,6 +214,7 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+ 			addEntry(_("UPDATES & DOWNLOADS"), true, [this] { openUpdatesSettings(); }, "iconUpdates");
  
- #include "components/IList.h"
- #include "components/TextComponent.h"
-+#include "components/ImageComponent.h"
- #include "resources/Font.h"
- #include "GuiComponent.h"
- #include "MultiStateInput.h"
-@@ -21,6 +22,7 @@
- 
- class AnimatedImageComponent;
- class SystemData;
-+class FileData;
- class VideoVlcComponent;
- 
- struct SystemViewData
-@@ -137,6 +139,64 @@
- 	std::string		mExtraTransitionType;
- 	float			mExtraTransitionSpeed;
- 	bool			mExtraTransitionHorizontal;
+ 		addEntry(_("SYSTEM SETTINGS").c_str(), true, [this] { openSystemSettings(); }, "iconSystem");
++		addEntry("USB OTG 模式", true, [window] { v168OpenOtgSettings(window); }, "iconSystem");
+ 	}
+ 	else
+ 	{
+diff --git a/es-app/src/guis/GuiV168Otg.cpp b/es-app/src/guis/GuiV168Otg.cpp
+new file mode 100644
+index 0000000..0f3c33a
+--- /dev/null
++++ b/es-app/src/guis/GuiV168Otg.cpp
+@@ -0,0 +1,310 @@
++#include "guis/GuiV168Otg.h"
 +
-+	// V168 Switch Home (custom card row + focusable bottom control bar)
-+	struct SwitchHomeTile
++#include "Window.h"
++#include "renderers/Renderer.h"
++#include "resources/Font.h"
++#include "components/ImageComponent.h"
++#include "components/TextComponent.h"
++#include "components/SwitchComponent.h"
++#include "guis/GuiSettings.h"
++#include "utils/FileSystemUtil.h"
++#include "utils/StringUtil.h"
++
++#include <algorithm>
++
++namespace
++{
++	const char* V168_OTG_STATE_FILE = "/run/v168-usb-otg";
++	const char* V168_OTG_REQ_FILE = "/run/v168-usb-otg-req";
++	const char* V168_OTG_CFG_FILE = "/storage/.config/v168-usb-otg";
++	const char* V168_UI_FONT = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
++	const char* V168_WHITE_TEX = "/usr/config/emulationstation/resources/white.png";
++
++	std::string v168ThemeDir()
 +	{
-+		std::string label;
-+		std::string iconPath;
-+		FileData* game;
-+		SystemData* sys;
-+		bool isMore;
++		if (Utils::FileSystem::exists("/usr/share/themes/New-Switch2/_inc/ui/panel.png", false))
++			return "/usr/share/themes/New-Switch2";
++		if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/panel.png", false))
++			return "/storage/.config/emulationstation/themes/New-Switch2";
++		return "/usr/share/themes/New-Switch2";
++	}
++
++	bool v168OtgStateOn()
++	{
++		std::string state = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_STATE_FILE));
++		if (!state.empty())
++			return state == "1";
++
++		std::string cfg = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_CFG_FILE));
++		return cfg == "1";
++	}
++
++	void v168OtgRequest(bool on)
++	{
++		Utils::FileSystem::writeAllText(V168_OTG_REQ_FILE, on ? "on" : "off");
++	}
++
++	std::string v168OtgStatusText()
++	{
++		if (v168OtgStateOn())
++			return "手动 OTG 模式（输出 5V）";
++
++		std::string role;
++		for (const auto& entry : Utils::FileSystem::getDirContent("/sys/class/usb_role", false, true))
++		{
++			if (entry.size() > 5 && entry.compare(entry.size() - 5, 5, "/role") == 0)
++			{
++				role = Utils::String::trim(Utils::FileSystem::readAllText(entry));
++				if (!role.empty())
++					break;
++			}
++		}
++
++		if (role == "host")
++			return "自动模式：OTG 主机（已连接 OTG 设备）";
++		if (role == "device")
++			return "自动模式：设备模式";
++		return "自动模式";
++	}
++
++	bool v168RectContains(const float rect[4], int x, int y)
++	{
++		return x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
++	}
++}
++
++void v168OpenOtgSettings(Window* window)
++{
++	auto settings = new GuiSettings(window, "USB OTG 模式");
++	settings->addGroup("USB");
++
++	auto sw = std::make_shared<SwitchComponent>(window, v168OtgStateOn());
++	auto guard = std::make_shared<bool>(false);
++
++	sw->setOnChangedCallback([window, sw, guard]()
++	{
++		if (*guard)
++			return;
++
++		if (sw->getState())
++		{
++			*guard = true;
++			window->pushGui(new GuiV168OtgConfirm(window,
++				[sw, guard]() { v168OtgRequest(true); *guard = false; },
++				[sw, guard]() { *guard = true; sw->setState(false); *guard = false; }));
++		}
++		else
++		{
++			v168OtgRequest(false);
++		}
++	});
++
++	settings->addWithDescription("手动 OTG 模式",
++		"开启后 USB 口作为主机输出 5V 供电（可接 U 盘、键盘等）；关闭时自动识别 OTG 设备。", sw);
++	settings->addEntry("当前状态：" + v168OtgStatusText(), false, nullptr);
++	settings->addEntry("自动识别 OTG 设备不弹窗；手动开启 OTG 模式前会确认 5V 输出。", false, nullptr);
++
++	window->pushGui(settings);
++}
++
++GuiV168OtgConfirm::GuiV168OtgConfirm(Window* window,
++                                     const std::function<void()>& onConfirm,
++                                     const std::function<void()>& onCancel)
++	: GuiComponent(window), mFocus(0), mOnConfirm(onConfirm), mOnCancel(onCancel)
++{
++	const std::string themeDir = v168ThemeDir();
++	const std::string panelPath = themeDir + "/_inc/ui/panel.png";
++	const std::string pillPath = themeDir + "/_inc/ui/pill.png";
++
++	auto mkImg = [window](const std::string& path, unsigned int color)
++	{
++		auto img = std::make_shared<ImageComponent>(window, true, false);
++		img->onShow();
++		img->setImage(path);
++		img->setColor(color);
++		img->setAllowFading(false);
++		return img;
 +	};
 +
-+	bool mSwitchHome;
-+	int mHomeCursor;
-+	bool mBarFocus;
-+	int mBarIndex;
++	mDim = mkImg(V168_WHITE_TEX, 0x000000C8);
++	mPanel = mkImg(panelPath, 0x252932FF);
++	mBtnBg[0] = mkImg(pillPath, 0x3A3F48FF);
++	mBtnBg[1] = mkImg(pillPath, 0x3A3F48FF);
 +
-+	std::vector<SwitchHomeTile> mHomeTiles;
-+	std::vector<std::shared_ptr<ImageComponent>> mTileCardBgs;
-+	std::vector<std::shared_ptr<ImageComponent>> mTileCardFrames;
-+	std::vector<std::shared_ptr<ImageComponent>> mTileIcons;
-+	std::vector<std::shared_ptr<TextComponent>> mTileLabels;
-+	std::shared_ptr<TextComponent> mHomeTitle;
++	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
++	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
 +
-+	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
-+	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
-+	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
-+	std::vector<std::shared_ptr<TextComponent>> mBarLabels;
++	mTitle = std::make_shared<TextComponent>(window, "开启 USB OTG 模式？", font, 0xF2F4F8FF, ALIGN_CENTER);
++	mBody = std::make_shared<TextComponent>(window,
++		"USB 口将切换为主机模式并输出 5V 供电。\n请确认外接设备支持 5V 供电，避免损坏设备。",
++		font, 0xC8CCD4FF, ALIGN_CENTER);
++	mBtnText[0] = std::make_shared<TextComponent>(window, "取消", font, 0xF2F4F8FF, ALIGN_CENTER);
++	mBtnText[1] = std::make_shared<TextComponent>(window, "开启", font, 0xF2F4F8FF, ALIGN_CENTER);
++	mHint = std::make_shared<TextComponent>(window, "A 确认 · B 取消 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
 +
-+	void buildSwitchHome();
-+	void renderSwitchHome(const Transform4x4f& parentTrans);
-+	void activateSwitchBar(int index);
++	mTitle->setVerticalAlignment(ALIGN_CENTER);
++	mBody->setVerticalAlignment(ALIGN_CENTER);
++	mBtnText[0]->setVerticalAlignment(ALIGN_CENTER);
++	mBtnText[1]->setVerticalAlignment(ALIGN_CENTER);
++	mHint->setVerticalAlignment(ALIGN_CENTER);
 +
-+	bool mSoftSleep;
-+	int mSoftSleepSavedBright;
-+	void v168SoftSleepEnter();
-+	void v168SoftSleepWake();
++	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
++	setPosition(0.0f, 0.0f);
++	for (int i = 0; i < 4; i++)
++	{
++		mPanelRect[i] = 0.0f;
++		mBtnRect[0][i] = 0.0f;
++		mBtnRect[1][i] = 0.0f;
++	}
++}
 +
-+	int mSleepJoyBase;
-+	int mSleepPollMs;
++void GuiV168OtgConfirm::layout()
++{
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
 +
-+	bool mPowerMenuOpen;
-+	int mPowerMenuCursor;
-+	int mPowerConfirmAction;
-+	std::shared_ptr<ImageComponent> mPmDim;
-+	std::shared_ptr<ImageComponent> mPmPanelBorder;
-+	std::shared_ptr<ImageComponent> mPmPanel;
-+	std::shared_ptr<TextComponent> mPmTitle;
-+	std::shared_ptr<TextComponent> mPmHint;
-+	std::vector<std::shared_ptr<ImageComponent>> mPmRings;
-+	std::vector<std::shared_ptr<ImageComponent>> mPmBgs;
-+	std::vector<std::shared_ptr<ImageComponent>> mPmIcons;
-+	std::vector<std::shared_ptr<TextComponent>> mPmLabels;
-+	void v168OpenPowerMenu();
-+	void v168RunPowerAction(int index);
-+	void v168RenderPowerMenu();
-+	void v168UpdatePowerMenu(int deltaTime);
-+	bool v168HandlePowerMenuInput(InputConfig* config, Input input);
-+	bool v168HandlePowerMenuClick(int button, bool pressed, int x, int y);
- };
++	const float pw = W * 0.62f;
++	const float ph = H * 0.46f;
++	const float px = (W - pw) * 0.5f;
++	const float py = (H - ph) * 0.5f;
++
++	mPanelRect[0] = px;
++	mPanelRect[1] = py;
++	mPanelRect[2] = pw;
++	mPanelRect[3] = ph;
++
++	const float bw = W * 0.15f;
++	const float bh = H * 0.075f;
++	const float gap = W * 0.035f;
++	const float total = bw * 2.0f + gap;
++	const float bx0 = (W - total) * 0.5f;
++	const float by = py + ph * 0.68f;
++
++	for (int i = 0; i < 2; i++)
++	{
++		mBtnRect[i][0] = bx0 + i * (bw + gap);
++		mBtnRect[i][1] = by;
++		mBtnRect[i][2] = bw;
++		mBtnRect[i][3] = bh;
++	}
++}
++
++void GuiV168OtgConfirm::render(const Transform4x4f& parentTrans)
++{
++	layout();
++
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	const float pw = mPanelRect[2];
++	const float ph = mPanelRect[3];
++	const float px = mPanelRect[0];
++	const float py = mPanelRect[1];
++
++	Transform4x4f trans = Transform4x4f::Identity();
++
++	mDim->setSize(W, H);
++	mDim->setPosition(0.0f, 0.0f);
++	mDim->render(trans);
++
++	mPanel->setSize(pw, ph);
++	mPanel->setPosition(px, py);
++	mPanel->render(trans);
++
++	mTitle->setSize(pw * 0.88f, H * 0.075f);
++	mTitle->setPosition(px + pw * 0.06f, py + ph * 0.11f);
++	mTitle->render(trans);
++
++	mBody->setSize(pw * 0.84f, H * 0.16f);
++	mBody->setPosition(px + pw * 0.08f, py + ph * 0.28f);
++	mBody->render(trans);
++
++	for (int i = 0; i < 2; i++)
++	{
++		const bool focus = (i == mFocus);
++		const unsigned int bg = focus ? 0x00E5CCFF : 0x3A3F48FF;
++		const unsigned int fg = focus ? 0x101820FF : 0xF2F4F8FF;
++
++		mBtnBg[i]->setColor(bg);
++		mBtnBg[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
++		mBtnBg[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
++		mBtnBg[i]->render(trans);
++
++	mBtnText[i]->setColor(fg);
++	mBtnText[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
++		mBtnText[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
++		mBtnText[i]->render(trans);
++	}
++
++	mHint->setSize(pw * 0.9f, H * 0.045f);
++	mHint->setPosition(px + pw * 0.05f, py + ph * 0.86f);
++	mHint->render(trans);
++}
++
++void GuiV168OtgConfirm::finish(bool confirm)
++{
++	auto callback = confirm ? mOnConfirm : mOnCancel;
++	mOnConfirm = nullptr;
++	mOnCancel = nullptr;
++
++	delete this;
++
++	if (callback)
++		callback();
++}
++
++bool GuiV168OtgConfirm::input(InputConfig* config, Input input)
++{
++	if (input.value == 0)
++		return true;
++
++	if (config->isMappedLike("left", input) || config->isMappedLike("right", input))
++	{
++		mFocus = 1 - mFocus;
++		return true;
++	}
++
++	if (config->isMappedTo(BUTTON_BACK, input))
++	{
++		finish(false);
++		return true;
++	}
++
++	if (config->isMappedTo(BUTTON_OK, input))
++	{
++		finish(mFocus == 1);
++		return true;
++	}
++
++	return true;
++}
++
++bool GuiV168OtgConfirm::onMouseClick(int button, bool pressed, int x, int y)
++{
++	if (button != 1 || !pressed)
++		return true;
++
++	if (v168RectContains(mBtnRect[0], x, y))
++	{
++		finish(false);
++		return true;
++	}
++	if (v168RectContains(mBtnRect[1], x, y))
++	{
++		finish(true);
++		return true;
++	}
++
++	/* 点弹窗面板外面：取消 */
++	if (!v168RectContains(mPanelRect, x, y))
++		finish(false);
++
++	return true;
++}
++
++std::vector<HelpPrompt> GuiV168OtgConfirm::getHelpPrompts()
++{
++	std::vector<HelpPrompt> prompts;
++	prompts.push_back(HelpPrompt(BUTTON_OK, "确认"));
++	prompts.push_back(HelpPrompt(BUTTON_BACK, "取消"));
++	return prompts;
++}
+diff --git a/es-app/src/guis/GuiV168Otg.h b/es-app/src/guis/GuiV168Otg.h
+new file mode 100644
+index 0000000..9e4e292
+--- /dev/null
++++ b/es-app/src/guis/GuiV168Otg.h
+@@ -0,0 +1,57 @@
++#pragma once
++#ifndef ES_APP_GUIS_GUI_V168_OTG_H
++#define ES_APP_GUIS_GUI_V168_OTG_H
++
++#include "GuiComponent.h"
++
++#include <functional>
++#include <memory>
++#include <string>
++
++class ImageComponent;
++class TextComponent;
++
++/*
++ * V168: USB OTG 模式设置页（Switch 风格）。
++ *
++ * 打开一个全屏深色设置页：一个「手动 OTG 模式」开关 + 当前状态说明。
++ * 手动开启 OTG 模式（强制 USB host + 输出 5V）时弹出 Switch 风格确认框；
++ * 关闭直接生效。自动识别 OTG 设备（插入 OTG 适配器自动 host）由内核完成，
++ * 不经过本页面、也不弹窗。
++ */
++void v168OpenOtgSettings(Window* window);
++
++/* Switch 风格的确认弹窗：告知用户 USB 口将输出 5V。默认焦点在「取消」。 */
++class GuiV168OtgConfirm : public GuiComponent
++{
++public:
++	GuiV168OtgConfirm(Window* window, const std::function<void()>& onConfirm,
++	                  const std::function<void()>& onCancel = nullptr);
++
++	bool input(InputConfig* config, Input input) override;
++	void render(const Transform4x4f& parentTrans) override;
++	bool onMouseClick(int button, bool pressed, int x, int y) override;
++	std::vector<HelpPrompt> getHelpPrompts() override;
++	std::string getValue() const override { return "GuiV168OtgConfirm"; }
++
++private:
++	void finish(bool confirm);
++	void layout();
++
++	std::shared_ptr<ImageComponent> mDim;
++	std::shared_ptr<ImageComponent> mPanel;
++	std::shared_ptr<ImageComponent> mBtnBg[2];
++	std::shared_ptr<TextComponent> mTitle;
++	std::shared_ptr<TextComponent> mBody;
++	std::shared_ptr<TextComponent> mBtnText[2];
++	std::shared_ptr<TextComponent> mHint;
++
++	int mFocus; /* 0 = 取消（默认），1 = 开启 */
++	float mBtnRect[2][4]; /* x, y, w, h */
++	float mPanelRect[4];
++
++	std::function<void()> mOnConfirm;
++	std::function<void()> mOnCancel;
++};
++
++#endif
+diff --git a/es-app/src/main.cpp b/es-app/src/main.cpp
+index edd28e1..8e24a3c 100644
+--- a/es-app/src/main.cpp
++++ b/es-app/src/main.cpp
+@@ -779,6 +779,10 @@ int main(int argc, char* argv[])
+ 			    continue;
+ #endif
  
- #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
++				// V168: gamepad connect/reconnect wakes screensaver and mSleeping
++				if (event.type == SDL_JOYDEVICEADDED)
++					window.cancelScreenSaver();
++
+ 				TRYCATCH("InputManager::parseEvent", InputManager::getInstance()->parseEvent(event, &window));
+ 
+ 				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
+diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
+index a7eafe4..7076e66 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
-@@ -1,4 +1,6 @@
+@@ -1,5 +1,7 @@
  #include "views/SystemView.h"
-+
-+static void v168SleepPowerSaveLeave();
  
++static void v168SleepPowerSaveLeave();
++
  #include "animations/LambdaAnimation.h"
  #include "guis/GuiMsgBox.h"
+ #include "views/UIModeController.h"
 @@ -28,11 +30,38 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
@@ -129,7 +483,7 @@
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +278,22 @@
+@@ -249,6 +278,22 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -152,7 +506,7 @@
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +420,84 @@
+@@ -375,6 +420,84 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -237,7 +591,7 @@
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +726,31 @@
+@@ -603,6 +726,31 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -269,7 +623,7 @@
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1020,21 @@
+@@ -872,6 +1020,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -291,7 +645,7 @@
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1052,8 @@
+@@ -889,6 +1052,8 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -300,7 +654,7 @@
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1593,7 @@
+@@ -1428,6 +1593,7 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -308,7 +662,7 @@
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1455,6 +1621,11 @@
+@@ -1455,6 +1621,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -320,7 +674,7 @@
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1698,12 @@
+@@ -1527,6 +1698,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -333,7 +687,7 @@
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1722,66 @@
+@@ -1545,6 +1722,66 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -400,7 +754,7 @@
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1636,3 +1873,711 @@
+@@ -1636,3 +1873,711 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -1112,6 +1466,184 @@
 +	return true;
 +}
 +
+diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
+index 407aaf4..34a9105 100644
+--- a/es-app/src/views/SystemView.h
++++ b/es-app/src/views/SystemView.h
+@@ -4,6 +4,7 @@
+ 
+ #include "components/IList.h"
+ #include "components/TextComponent.h"
++#include "components/ImageComponent.h"
+ #include "resources/Font.h"
+ #include "GuiComponent.h"
+ #include "MultiStateInput.h"
+@@ -21,6 +22,7 @@
+ 
+ class AnimatedImageComponent;
+ class SystemData;
++class FileData;
+ class VideoVlcComponent;
+ 
+ struct SystemViewData
+@@ -137,6 +139,64 @@ private:
+ 	std::string		mExtraTransitionType;
+ 	float			mExtraTransitionSpeed;
+ 	bool			mExtraTransitionHorizontal;
++
++	// V168 Switch Home (custom card row + focusable bottom control bar)
++	struct SwitchHomeTile
++	{
++		std::string label;
++		std::string iconPath;
++		FileData* game;
++		SystemData* sys;
++		bool isMore;
++	};
++
++	bool mSwitchHome;
++	int mHomeCursor;
++	bool mBarFocus;
++	int mBarIndex;
++
++	std::vector<SwitchHomeTile> mHomeTiles;
++	std::vector<std::shared_ptr<ImageComponent>> mTileCardBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mTileCardFrames;
++	std::vector<std::shared_ptr<ImageComponent>> mTileIcons;
++	std::vector<std::shared_ptr<TextComponent>> mTileLabels;
++	std::shared_ptr<TextComponent> mHomeTitle;
++
++	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
++	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
++	std::vector<std::shared_ptr<TextComponent>> mBarLabels;
++
++	void buildSwitchHome();
++	void renderSwitchHome(const Transform4x4f& parentTrans);
++	void activateSwitchBar(int index);
++
++	bool mSoftSleep;
++	int mSoftSleepSavedBright;
++	void v168SoftSleepEnter();
++	void v168SoftSleepWake();
++
++	int mSleepJoyBase;
++	int mSleepPollMs;
++
++	bool mPowerMenuOpen;
++	int mPowerMenuCursor;
++	int mPowerConfirmAction;
++	std::shared_ptr<ImageComponent> mPmDim;
++	std::shared_ptr<ImageComponent> mPmPanelBorder;
++	std::shared_ptr<ImageComponent> mPmPanel;
++	std::shared_ptr<TextComponent> mPmTitle;
++	std::shared_ptr<TextComponent> mPmHint;
++	std::vector<std::shared_ptr<ImageComponent>> mPmRings;
++	std::vector<std::shared_ptr<ImageComponent>> mPmBgs;
++	std::vector<std::shared_ptr<ImageComponent>> mPmIcons;
++	std::vector<std::shared_ptr<TextComponent>> mPmLabels;
++	void v168OpenPowerMenu();
++	void v168RunPowerAction(int index);
++	void v168RenderPowerMenu();
++	void v168UpdatePowerMenu(int deltaTime);
++	bool v168HandlePowerMenuInput(InputConfig* config, Input input);
++	bool v168HandlePowerMenuClick(int button, bool pressed, int x, int y);
+ };
+ 
+ #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
+diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
+index 59153c8..05aabd9 100644
+--- a/es-app/src/views/ViewController.cpp
++++ b/es-app/src/views/ViewController.cpp
+@@ -350,6 +350,20 @@ void ViewController::playViewTransition(bool forceImmediate)
+ 	if (mCurrentView)
+ 		mCurrentView->onShow();
+ 
++	if (forceImmediate)
++	{
++		// V168: 立即显示目标列表（不走相机动画，避免自绘首页相机偏移导致列表落到屏幕外）
++		cancelAnimation(0);
++		mFadeOpacity = 0.0f;
++		if (mCurrentView)
++		{
++			mCurrentView->setPosition(0.0f, 0.0f);
++			mCamera.translation() = Vector3f::Zero();
++		}
++		updateHelpPrompts();
++		return;
++	}
++
+ 	Vector3f target(Vector3f::Zero());
+ 	if(mCurrentView)
+ 		target = mCurrentView->getPosition();
+@@ -729,6 +743,8 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
+ 		}
+ 	}
+ 
++	// V168: New-Switch2 grid view uses Batocera-only tags causing SIGSEGV on ROCKNIX; use BasicGameListView
++	viewPreference = "basic";
+ 	if (viewPreference.compare("basic") == 0)
+ 		selectedViewType = BASIC;
+ 	else if (viewPreference.compare("detailed") == 0)
+diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
+index 3d05e67..cce1342 100644
+--- a/es-core/src/components/MenuComponent.cpp
++++ b/es-core/src/components/MenuComponent.cpp
+@@ -424,11 +424,14 @@ void MenuComponent::onSizeChanged()
+ {
+ 	GuiComponent::onSizeChanged();
+ 
+-	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
++	if (Renderer::ScreenSettings::fullScreenMenus())
++		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(0, 0));
++	else
++		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
+ 
+ 	// update grid row/col sizes
+ 	mGrid.setRowHeight(0, TITLE_HEIGHT, false);
+-	mGrid.setRowHeight(3, getButtonGridHeight(), false);
++	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 10.0f : 0.0f), false);
+ 
+ 	if (mTabs == nullptr || mTabs->size() == 0)
+ 		mGrid.setRowHeight(1, 0.00001f);
+@@ -438,7 +441,17 @@ void MenuComponent::onSizeChanged()
+ 		mGrid.setRowHeight(1, titleHeight * 2);
+ 	}
+ 
+-	mGrid.setSize(mSize);
++	if (Renderer::ScreenSettings::fullScreenMenus())
++	{
++		const float marginX = mSize.x() * 0.03f;
++		mGrid.setPosition(marginX, 0.0f);
++		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y());
++	}
++	else
++	{
++		mGrid.setPosition(0.0f, 0.0f);
++		mGrid.setSize(mSize);
++	}
+ 
+ 	// Fix size if the Title Image replaces the title
+ 	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+diff --git a/es-core/src/utils/FileSystemUtil.cpp b/es-core/src/utils/FileSystemUtil.cpp
+index ba62f7e..46a40b9 100644
+--- a/es-core/src/utils/FileSystemUtil.cpp
++++ b/es-core/src/utils/FileSystemUtil.cpp
+@@ -1372,9 +1372,10 @@ namespace Utils
+ 				return;
+ 
+ 			char bom[3];
+-			if (file.read(bom, 3) && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')			
++			if (file.read(bom, 3).gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')
+ 				return;
+-			
++
++			file.clear(); // V168：不足 3 字节的文件（如背光 "8\n"）read 会置 failbit，不 clear 直接 seekg 无效导致读回空串
+ 			file.seekg(0);
+ 		}
+ 
+diff --git a/es-core/src/utils/StringUtil.cpp b/es-core/src/utils/StringUtil.cpp
+index f82651e..a875363 100644
 --- a/es-core/src/utils/StringUtil.cpp
 +++ b/es-core/src/utils/StringUtil.cpp
 @@ -3,6 +3,9 @@
@@ -1124,7 +1656,7 @@
  
  #if defined(_WIN32)
  #include <Windows.h>
-@@ -743,16 +746,51 @@
+@@ -743,16 +746,51 @@ namespace Utils
  			return (it != _string.end());
  		}
  		
@@ -1176,7 +1708,7 @@
  				if (code < 0x80) {
  					vpinyin.push_back( s_tblpinyin[_string[idx-1]] );
  				} else {
-@@ -767,6 +805,34 @@
+@@ -767,6 +805,34 @@ namespace Utils
  			}
  			if (!ret) return false; // all chars < 0x80
  
@@ -1211,101 +1743,3 @@
  			auto it = std::search(
  				vpinyin.begin(), vpinyin.end(),
  				_what.begin(), _what.end(),
---- a/es-core/src/utils/FileSystemUtil.cpp
-+++ b/es-core/src/utils/FileSystemUtil.cpp
-@@ -1372,9 +1372,10 @@
- 				return;
- 
- 			char bom[3];
--			if (file.read(bom, 3) && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')			
-+			if (file.read(bom, 3).gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')
- 				return;
--			
-+
-+			file.clear(); // V168：不足 3 字节的文件（如背光 "8\n"）read 会置 failbit，不 clear 直接 seekg 无效导致读回空串
- 			file.seekg(0);
- 		}
- 
---- a/es-core/src/components/MenuComponent.cpp
-+++ b/es-core/src/components/MenuComponent.cpp
-@@ -424,11 +424,14 @@
- {
- 	GuiComponent::onSizeChanged();
- 
--	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
-+	if (Renderer::ScreenSettings::fullScreenMenus())
-+		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(0, 0));
-+	else
-+		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
- 
- 	// update grid row/col sizes
- 	mGrid.setRowHeight(0, TITLE_HEIGHT, false);
--	mGrid.setRowHeight(3, getButtonGridHeight(), false);
-+	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 10.0f : 0.0f), false);
- 
- 	if (mTabs == nullptr || mTabs->size() == 0)
- 		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +441,17 @@
- 		mGrid.setRowHeight(1, titleHeight * 2);
- 	}
- 
--	mGrid.setSize(mSize);
-+	if (Renderer::ScreenSettings::fullScreenMenus())
-+	{
-+		const float marginX = mSize.x() * 0.03f;
-+		mGrid.setPosition(marginX, 0.0f);
-+		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y());
-+	}
-+	else
-+	{
-+		mGrid.setPosition(0.0f, 0.0f);
-+		mGrid.setSize(mSize);
-+	}
- 
- 	// Fix size if the Title Image replaces the title
- 	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
---- a/es-app/src/main.cpp
-+++ b/es-app/src/main.cpp
-@@ -779,6 +779,10 @@
- 			    continue;
- #endif
- 
-+				// V168: gamepad connect/reconnect wakes screensaver and mSleeping
-+				if (event.type == SDL_JOYDEVICEADDED)
-+					window.cancelScreenSaver();
-+
- 				TRYCATCH("InputManager::parseEvent", InputManager::getInstance()->parseEvent(event, &window));
- 
- 				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
---- a/es-app/src/views/ViewController.cpp
-+++ b/es-app/src/views/ViewController.cpp
-@@ -350,6 +350,20 @@
- 	if (mCurrentView)
- 		mCurrentView->onShow();
- 
-+	if (forceImmediate)
-+	{
-+		// V168: 立即显示目标列表（不走相机动画，避免自绘首页相机偏移导致列表落到屏幕外）
-+		cancelAnimation(0);
-+		mFadeOpacity = 0.0f;
-+		if (mCurrentView)
-+		{
-+			mCurrentView->setPosition(0.0f, 0.0f);
-+			mCamera.translation() = Vector3f::Zero();
-+		}
-+		updateHelpPrompts();
-+		return;
-+	}
-+
- 	Vector3f target(Vector3f::Zero());
- 	if(mCurrentView)
- 		target = mCurrentView->getPosition();
-@@ -729,6 +743,8 @@
- 		}
- 	}
- 
-+	// V168: New-Switch2 grid view uses Batocera-only tags causing SIGSEGV on ROCKNIX; use BasicGameListView
-+	viewPreference = "basic";
- 	if (viewPreference.compare("basic") == 0)
- 		selectedViewType = BASIC;
- 	else if (viewPreference.compare("detailed") == 0)
