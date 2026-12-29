@@ -40,7 +40,7 @@ while true; do
     echo "--- failed units ---"
     systemctl --failed --no-legend --no-pager 2>&1
     echo "--- key services ---"
-    for u in sway essway rocknix-autostart v168-usb-mode NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
+    for u in sway essway rocknix-autostart v168-usb-mode NetworkManager v168-wmt v168-wifi v168-bt v168-migupad bluetooth iwd; do
       printf '%s: %s\n' "$u" "$(systemctl is-active "$u.service" 2>&1)"
     done
     echo "--- graphics ---"
@@ -74,6 +74,10 @@ while true; do
     journalctl -b --no-pager -u v168-usb-mode.service 2>&1 | tail -n 30 | cut -c1-200
     echo "--- v168 services ---"
     journalctl -b --no-pager -u v168-growfs.service 2>&1 | tail -n 20 | cut -c1-200
+    echo "--- v168-migupad (咪咕中间层) ---"
+    journalctl -b --no-pager -u v168-migupad.service 2>&1 | tail -n 60 | cut -c1-220
+    cat /run/v168-migupad-status.json 2>&1 | head -c 800; echo
+    echo "migupad online: $(cat /run/v168-migupad-online 2>/dev/null || echo N/A)"
     echo "--- journal (last 400 lines) ---"
     journalctl -b --no-pager -n 400 2>&1 | cut -c1-200
     echo "--- bluetooth / BT bring-up ---"

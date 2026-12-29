@@ -698,3 +698,136 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
   4. 设置 →「USB OTG 模式」：拨开开关 → 弹确认框（5V 警告）；取消 → 开关回关、`force_role` 仍 `auto`；再开 → 确认 → `/run/v168-usb-otg`=`1`、`force_role`=`host`、`role`=`host`，5V 输出；接普通设备可用；拔掉设备约 2 秒内 `/run/v168-usb-otg`=`0`、`force_role`=`auto`、`role`=`device`；手动拨关同样回 `auto`。
   5. 重启（手动模式开着时）：开机仍为 `host`（配置持久化在 `/storage/.config/v168-usb-otg`）；关掉后重启回 `auto/device`。
   6. 确认旧通道已消失：`ip a` 无 `usb0`/`169.254.*`，`/dev/ttyGS0` 不存在，`systemctl status v168-usb-mode` 正常，旧 `/storage/.config/system.d` 单元已被清掉。
+
+### 11.12 咪咕 CM GamePad 手柄中间层（2026-12-29）
+
+咪咕 CM GamePad **不是标准蓝牙 HID 手柄**：固件说的是私有 RFCOMM 串口协议，系统与 RetroArch 原生无法识别，
+必须有一个用户态中间层翻译。参考用户提供的 Windows 适配包（`blepad_ui.py` / `pad_link.py` / `serial_raw.py`）提取了
+协议格式、通道策略与重连经验，所有 Windows 专属实现（COM 口 / BthModem / 注册表 BTHPORT / `AF_BTH` ws2_32 / ViGEm /
+winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移植——Linux 下非咪咕手柄直接由内核 HID / xpad 原生支持，
+不需要接管翻译。
+
+#### 11.12.1 边界原则（用户明确要求）
+
+1. **1P 与 2P 完全对称，都必须先去设置里手动选中绑定**：1P/2P 各自绑定一个具体 MAC（或保持未设置）。
+   槽位 MAC 为空时，该槽位不扫描、不配对、不连接、不建虚拟手柄。
+2. **只影响选中的那只手柄**：不自动识别附近手柄、不自动顶替绑定 MAC、不把同一只手柄绑给两个槽位（冲突时 1P 优先，
+   2P 状态显示冲突提示且不连接）。没被选中的咪咕手柄也不去碰。
+3. **不影响其它蓝牙设备**：其它蓝牙手柄照常走 BlueZ / HID。`v168-bt-up.sh` 原有的开机 `bluetoothctl connect` 自动回连
+   **只跳过 `migupad.json` 里已绑定的具体 MAC**，绑定列表为空或其余已配对设备的行为与原来完全一致。
+   咪咕守护平时绝不常驻 default-agent：只有给某个已绑定但未配对的 MAC 做 `pair` 时，才临时拉起一个 `bluetoothctl`
+   子进程注册 `KeyboardDisplay` agent、自动应答 `0000`，配对结束进程退出（D-Bus 断开即注销该 agent），不会劫持
+   系统里其它设备的配对弹窗。蓝牙配对全局加锁 `PAIR_LOCK`。
+
+#### 11.12.2 协议与键位（取自 Windows 包并核对）
+
+- 12 字节帧：`FF 09 82 | B1 | B2 | LX | LY | RX | RY | BATT | CHK | 55`。
+  - 校验：`CHK == (0x1000 - sum(f[2:10])) & 0xFF` 且 `f[11] == 0x55`。
+  - `B1` 位：`0x01 LB`、`0x02 LT`、`0x04 UP`、`0x08 DOWN`、`0x10 LEFT`、`0x20 RIGHT`、`0x40 RB`、`0x80 RT`。
+    **LT / RT 是数字位**（映射到 Linux `ABS_Z` / `ABS_RZ` 输出 0 或 255），没有模拟扳机行程。
+  - `B2` 位：`0x01 A`、`0x02 B`、`0x04 X`、`0x08 Y`、`0x10 咪咕键(GUIDE)`、`0x20 BACK`、`0x40 START`、`0x80 POWER`。
+  - `BATT`（f[9]）：`<=100` 为电量百分比，`0xFF` 为充电中（写进状态文件供设置页显示）。
+- 默认键位（`migu_proto.DEFAULT_MAP`，同 Windows 默认映射）：A/B/X/Y → Xbox 布局 `BTN_SOUTH/EAST/WEST/NORTH`，
+  LB/RB → `BTN_TL/TR`，BACK → `BTN_SELECT`（SELECT），START → `BTN_START`，**咪咕键 → R3（`BTN_THUMBR`）**、
+  **POWER 键 → L3（`BTN_THUMBL`）**；十字走 `ABS_HAT0X/ABS_HAT0Y`（支持斜向，相反方向抵消）；左右摇杆死区各 12%。
+- **Linux 坐标方向（与 XInput 相反的关键差异）**：Linux `ABS_Y` 向下为正（SDL / Linux 手柄惯例，推上为负），而 XInput
+  Y 向上为正（Windows 版 `ly` 取了负号）。因此 Linux 版 `lx = (f[5]-128)`、`ly = (f[6]-128)` 都**不取负号**
+  （推上 `ly` 输出 `-32767`），单测专门断言了这一点防止照搬 Windows 负号导致上下颠倒。
+- 组帧器 `extract_frames` 做流式同步：支持半包、粘包、噪声丢弃、末尾保留 `FF` 或 `FF 09` 前缀；校验失败只前进 1 字节
+  重找 HEAD（Windows 版一次丢 12 字节，错位时会连吞好帧）。
+- 硬件限制：咪咕手柄本身没有震动通道（`PadLink.write` 在 Windows 包中就是空实现），Linux 版不提供震动转发。
+
+#### 11.12.3 链路策略与重连
+
+- RFCOMM 直连：`ctypes` 调 libc `socket(31, SOCK_STREAM, BTPROTO_RFCOMM=3)`，不依赖 Python 是否编译了
+  `socket.AF_BLUETOOTH` 支持；`sockaddr_rc` 为 9 字节（`family` 2 字节 + 逆序 `bdaddr` 6 字节 + `channel` 1 字节），
+  非阻塞 `connect` + `select` 超时（默认单通道 4 秒）+ `getsockopt(SOL_SOCKET, SO_ERROR)` 取真实结果，超时直接 close
+  不留悬挂 socket；启动包装 `v168-migupad.sh` 会先 `modprobe bluetooth rfcomm`（`BT_RFCOMM=m` 已在模块树中）。
+- 通道顺序：**上次记忆通道 → 原厂通道 5 → 1..20 去重**。connect 成功后还须在给定时间（0.9 秒，帧率约 17 Hz）内
+  收到至少一帧合法咪咕帧才认定数据通道；总预算 15 秒；超时/不可达类错误（`ETIMEDOUT`/`EHOSTUNREACH`/`ENETUNREACH`/
+  `ECONNABORTED`）连续 2 次即停止本轮扫描进入退避（对应 Windows 的 `max_timeouts=2`）。连通后把该通道持久记入
+  `/storage/.config/v168-migupad-channels.json` 供下次直连。
+- 建链全局加锁 `CONN_LOCK` 串行寻呼（多路同时 paging 会互相打断），但**读数据不持有 `CONN_LOCK`**，某一路掉线重连
+  不影响另一路正常接收。
+- 防卡键与掉线：超过 **1.5 秒**无合法帧向虚拟手柄写中立状态松开全部按键/摇杆/扳机；超过 **3 秒**无数据关闭 socket
+  重连；每轮重连间隔 1.5 倍退避（普通上限 4 秒）。回连成功后立即以首帧状态刷新手柄，首帧字节不丢。
+- 线程安全与配置热更：槽位 worker 有 `gen` 代际号，旧线程晚退出时不能把新 worker 刚建立的在线状态改回离线；守护主循环
+  监测配置文件 mtime 变化（或响应 systemd 重启）只重启变更槽位的 worker。
+
+#### 11.12.4 虚拟手柄生命周期（保护触摸覆盖层与玩家号位）
+
+本机 RetroArch 默认 `input_overlay_hide_when_gamepad_connected = true`（检测到手柄接入就隐藏屏幕触摸虚拟手柄），
+且 Linux 下 `/dev/input/jsX` 号位按注册先后分配。为同时满足「2P 不会变成玩家 1」与「无咪咕时屏幕触摸手柄正常显示」：
+
+- **不按物理手柄回连先后建节点**：只要**至少一只已绑定咪咕槽位在线**，就按 **1P → 2P 固定顺序**一次性创建**所有已绑定
+  槽位**的 uinput 节点（暂时离线的槽位节点保持中立空状态，回连后直接往自己的固定节点写数据）。
+- **全离线 5 秒宽限后销毁**：所有已绑定咪咕槽位都不在线持续满 5 秒（覆盖 3 秒静默判死 + 快速重连窗口）才销毁全部节点。
+  完全没有绑定咪咕时，永远不会创建任何虚拟手柄。
+- uinput 身份：`BUS_USB`、`VID 0x045E` / `PID 0x028E`、名称 `Xbox 360 Controller`，SDL / EmulationStation / RetroArch
+  按标准 Xbox 360 布局直接识别。其 `/proc/bus/input/devices` 的 `Sysfs` 路径为 `/devices/virtual/input/inputN`
+  （不含 `uhid`），不会被原蓝牙 HID（uhid）唤醒计数误算。
+
+#### 11.12.5 文件与模块/接口接口清单
+
+| 文件 / 路径 | 说明 |
+| --- | --- |
+| `usr/lib/v168-migupad/migu_proto.py` | 纯函数协议层：常量、帧构造/校验、`extract_frames`、`decode_frame`、`battery_info`、默认映射表 |
+| `usr/lib/v168-migupad/migupad.py` | 守护主程序（纯 Python3 标准库）：uinput 封装与 `VirtualPadSet`、`rfcomm_connect` / `open_link`、临时配对 agent、`SlotWorker`、扫描与 `Daemon` 主循环 |
+| `/usr/sbin/v168-migupad.sh` | 启动包装：等 `hci0`（最多 60 秒）、`modprobe bluetooth rfcomm`、等 BlueZ `bluetoothctl show` 可用并 `power on`，再 `exec /usr/bin/python3 -u .../migupad.py`（日志进 journald） |
+| `v168-migupad.service` | `Type=simple`，`After=v168-bt.service bluetooth.service`、`Wants=v168-bt.service`、`Restart=always`、`TimeoutStopSec=15`，已加入 `multi-user.target.wants` |
+| `/storage/.config/v168-migupad.json` | 唯一配置：`{"p1":{"mac":"AA:BB:..."},"p2":{"mac":""}}`。`mac` 为空 = 不接管该槽位；支持运行中热重载 |
+| `/storage/.config/v168-migupad-channels.json` | 每只成功连接过的 MAC → RFCOMM 通道号的记忆表 |
+| `/run/v168-migupad-status.json` | 守护写、ES 读：紧凑 JSON，`p1`/`p2` 各含 `mac`、`state`（`unbound`/`pairing`/`connecting`/`wait_pad`/`wait_bt`/`on` 等）、`text`、`channel`、`batt`、`charging`、`fps` |
+| `/run/v168-migupad-online` | 守护写：当前在线的已绑定咪咕槽位数（`0`/`1`/`2`），供软休眠唤醒脚本计数（见 11.12.7） |
+| `/run/v168-migupad-scan-req` | ES 写（内容是一个 token 字符串）请求搜索；守护读后删除该文件 |
+| `/run/v168-migupad-scan.json` | 守护写：`{"req":"<token>","ts":...,"devices":[{"mac","name","migu","paired"},...]}`（**只列名字像咪咕的设备**——名字含 cmgame / gamepad / migu / cm game / 咪咕，避免误选蓝牙耳机/音箱/普通手柄；最多 20 条，`req` 回显用于 ES 判断是不是本次结果） |
+
+平时后台守护**绝不主动 inquiry 扫描**；只有用户在设置页点「搜索」或「重新搜索」写了 `scan-req` 文件时才做一次约
+8 秒的临时扫描。排错通道：SSH 后 `journalctl -u v168-migupad.service`，或看 cache 分区 `/cache/v168/boot.log`
+（`v168-cache-log.sh` 已加入 `v168-migupad` 的运行状态、最近 60 行日志、status JSON 和 online 计数值）。
+
+#### 11.12.6 ES 设置页（`es-custom` 分支 `GuiV168Migu`）
+
+- 入口：`GuiMenu` 系统设置里「USB OTG 模式」下方新增「咪咕手柄」（图标 `iconSystem`），打开自绘全屏深色页
+  `GuiV168Migu`（`0x1B1E24` 底、选中行柔青 `0x00E5CC` 配深字，字体沿用 `DroidSansFallbackFull.ttf`，支持手柄
+  上下/A/B 与触摸点击，列表超长自动滚动）。
+- 主页只有 2~4 行：`1P 手柄（点这里选择）`、`2P 手柄（点这里选择）`，右侧显示已绑 MAC 或 `未设置`；已绑定的槽位多出
+  一行「清除 1P/2P 绑定」（需 3 秒内点两次确认，超时自动复位，防误触）。副标题实时（每 0.5 秒）显示 1P/2P 连接状态与电量。
+- 选择设备页：进入即自动触发一次后台搜索，第一行常驻「重新搜索附近手柄」，下面列出搜到的设备（名字像咪咕的加
+  `[咪咕]` 前缀；已被另一槽位绑定的显示「另一槽位已绑」且不可重复选）。点选某设备后写入 `migupad.json` 对应槽位的
+  MAC，并后台异步执行 `systemctl restart v168-migupad.service`（只重启咪咕守护，不碰其它蓝牙服务），立即返回主页。
+- CMakeLists.txt 同步登记 `GuiV168Migu.h/.cpp`（ES 的 CMake 用显式源文件列表，不是 glob）。
+
+#### 11.12.7 软休眠回连唤醒（与普通蓝牙手柄同一套恢复逻辑）
+
+现有软休眠（`SystemView::v168SoftSleepEnter()`）只关背光（写 0）、CPU 切 `powersave`、Wi-Fi 开省电，**不 suspend
+系统、不冻进程、蓝牙保持开启**，标志文件是 `/tmp/v168-sleep-on`；进入休眠时 ES 生成 `/tmp/v168-sleep-wake.sh` 循环
+统计 `/proc/bus/input/devices` 中 `uhid` 行数，数量比休眠期间最低值多出 1（连续 2 次确认）就删 `$ON`、恢复背光
+（`/tmp/v168-sleep-bright`）、恢复 CPU governor（`/tmp/v168-cpu-gov`）、关 Wi-Fi 省电；`SystemView::update` 检测到
+`$ON` 消失后清理 `mSoftSleep` 与 `setAllowSleep(true)`。
+
+咪咕手柄接在这里的方式：
+
+- **回连唤醒共用原脚本**：守护维护 `/run/v168-migupad-online`（当前在线的已绑定槽位数）。ES 生成的唤醒脚本把
+  `base` 和每轮的 `now` 从「`uhid` 数」改为「`uhid` 数 + 咪咕在线数」（对读不到文件或非数字内容容错为 0）。
+  咪咕回连时在线数 +1 超过 base，触发的正是原脚本**一模一样**的恢复背光 / CPU / Wi-Fi 代码。咪咕离线回落时原脚本
+  已有的 `if now < base then base = now` 向下自适应逻辑会同步调低基数，下次回连仍能触发。
+- **休眠断链后由主机去敲手柄**：咪咕手柄休眠断开 RFCOMM 后不像 HID 手柄那样主动回连主机（Windows 包经验也是主机去
+  连它）。因此守护在软休眠期间（检测到 `/tmp/v168-sleep-on` 存在）保持低频重试连接（退避上限放宽到 6 秒，单次
+  非阻塞连接超时收手）：用户按一下咪咕电源键叫醒手柄后，最多约几秒内主机连上它 → 在线数 +1 → 自动亮屏恢复。
+- **连着时的按键唤醒**：软休眠时若咪咕手柄本就没有断链（槽位在线、虚拟节点存在），手柄按键写入 uinput 后进入
+  EmulationStation 的 `SystemView::input()`，命中现成的 `if (mSoftSleep && input.value != 0) v168SoftSleepWake()`
+  按键唤醒路径，无需额外代码。
+
+#### 11.12.8 自检与待真机验证项
+
+- CI 自检：`rocknix/test-migupad.py` 共 50 项纯 Python 断言（组帧/抗错位、键位与 Linux Y 方向、扳机与死区、uinput
+  1116 字节布局与 `input_event` 24 字节、虚拟手柄按需与顺序创建及 5 秒销毁宽限、配置容错、`open_link` 通道选择/记忆
+  直连/连续 2 次超时收手，以及 `_read_loop` 首帧/EOF 与 1.5 秒静默松键、3 秒无数据超时重连），由 `build-rootfs.sh` 在叠完 overlay 后立即执行（设 `PYTHONDONTWRITEBYTECODE=1` 并清理
+  `__pycache__`），并在 squashfs 自检 `has_migupad` 里核对守护、协议、启动脚本、unit 文件与启用软链齐全。开发机上
+  50 项已全部通过；唤醒脚本新增的计数片段在开发机上做过 `sh -n` 与模拟 0→1 回连触发测试。
+- 尚未上真机验证（需要在设备上确认）：
+  1. 绑定后 PIN `0000` 自动配对在真机 BlueZ 上的提示文本与耗时（若手柄未进配对模式会反复重试，状态显示「配对失败，重试中」）。
+  2. Linux 下非阻塞 RFCOMM connect 对手柄休眠/寻呼的实际超时秒数，以及咪咕实际数据落在哪个通道（优先记通道记忆）。
+  3. 按键映射（尤其扳机数字位与十字斜向）、摇杆死区手感、以及两只咪咕同时连接时的稳定性。
+  4. 软休眠下按键唤醒（未断链）与关机/休眠重连唤醒（回连计数）的实际亮屏时间与背光恢复值。

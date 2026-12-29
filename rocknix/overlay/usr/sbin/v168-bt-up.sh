@@ -59,9 +59,18 @@ timeout 5 bluetoothctl power on 2>/dev/null || true
 
 # 自动重连已配对的手柄/设备（这样手柄连不上时不用打开界面菜单去连）
 if [ "$UP" = 1 ]; then
+	# 只跳过已在「设置 → 咪咕手柄」里手动绑定给中间层的具体 MAC（其余设备行为完全不变）
+	bound_macs=""
+	if [ -f /storage/.config/v168-migupad.json ]; then
+		bound_macs=$(grep -oiE '"mac"[[:space:]]*:[[:space:]]*"[0-9a-f:]{17}"' /storage/.config/v168-migupad.json 2>/dev/null | grep -oiE '[0-9a-f]{2}(:[0-9a-f]{2}){5}' | tr 'a-z' 'A-Z')
+	fi
 	for round in 1 2 3 4; do
 		all_ok=1
 		for mac in $(timeout 5 bluetoothctl devices Paired 2>/dev/null | awk '{print $2}'); do
+			if [ -n "$bound_macs" ] && echo "$bound_macs" | grep -qx "$mac"; then
+				echo "v168-bt: skip $mac (bound to migupad middle layer)"
+				continue
+			fi
 			if timeout 5 bluetoothctl info "$mac" 2>/dev/null | grep -q 'Connected: yes'; then
 				continue
 			fi

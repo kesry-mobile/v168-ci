@@ -1,0 +1,14 @@
+[Unit]
+Description=V168: 咪咕手柄中间层（仅接管设置中手动选定的 MAC，RFCOMM -> uinput）
+After=v168-bt.service bluetooth.service
+Wants=v168-bt.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-migupad.sh
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

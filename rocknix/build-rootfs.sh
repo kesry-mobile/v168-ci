@@ -155,6 +155,14 @@ log "叠 overlay：$OVERLAY_DIR"
 $SUDO cp -r "$OVERLAY_DIR"/* "$SYS/"
 $SUDO cp "$WMTCTL" "$SYS/usr/sbin/wmtctl"
 $SUDO chmod 0755 "$SYS/usr/sbin/wmtctl" "$SYS"/usr/sbin/v168-*.sh "$SYS"/usr/config/autostart/*
+
+# 咪咕手柄中间层（纯 Python3 标准库）：权限、语法与协议/状态机单测在 CI 直接跑，不依赖硬件
+log "安装并自检咪咕手柄中间层（v168-migupad）"
+$SUDO chmod 0755 "$SYS/usr/lib/v168-migupad/migupad.py"
+$SUDO chmod 0644 "$SYS/usr/lib/v168-migupad/migu_proto.py"
+[ -e "$SYS/usr/bin/python3" ] || die "SYSTEM 里没有 /usr/bin/python3（咪咕中间层依赖它）"
+PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/test-migupad.py" "$SYS/usr/lib/v168-migupad"
+$SUDO find "$SYS/usr/lib/v168-migupad" -type d -name '__pycache__' -prune -exec rm -rf {} +
 # V168 定制 EmulationStation（原生 Switch 首页控制条 + 合集游戏展开），二进制已在真机验收
 PATCHED_ES_SHA256="ba1feb98acc7ad929032920cb9861142de01454c8aff94b509ce9e43e60c42d2"
 [ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
@@ -176,7 +184,7 @@ for ssh_unit in sshd.service openssh.service; do
     break
   fi
 done
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-usb-mode v168-audio-defaults v168-wifi-recover v168-volume-keys; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-usb-mode v168-audio-defaults v168-wifi-recover v168-volume-keys v168-migupad; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -604,6 +612,14 @@ has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
   grep -q 'systemd/system/v168-cache-log.service$' "$1" && grep -q 'usr/sbin/v168-cache-log.sh$' "$1"
 }
+has_migupad() {
+  grep -q 'usr/lib/v168-migupad/migupad.py$' "$1" && \
+  grep -q 'usr/lib/v168-migupad/migu_proto.py$' "$1" && \
+  ! grep -q 'usr/lib/v168-migupad/__pycache__' "$1" && \
+  grep -q 'usr/sbin/v168-migupad.sh$' "$1" && \
+  grep -q 'systemd/system/v168-migupad.service$' "$1" && \
+  grep -q 'multi-user.target.wants/v168-migupad.service' "$1"
+}
 initramfs_has_markers() {
   gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'v168-initramfs: ${BOOT_STEP} done' >/dev/null && \
     ! gzip -dc "$OUT/initramfs.cpio.gz" | grep -a '    load_splash \\' >/dev/null
@@ -617,6 +633,7 @@ check "squashfs 里有 WMT 固件 usr/lib/kernel-overlays/base/lib/firmware/WMT_
 check "squashfs 里 /etc/firmware 是指向 /usr/lib/firmware 的软链" grep -q 'etc/firmware -> /usr/lib/firmware$' "$LIST"
 check "squashfs 里有 v168-wmt / v168-wifi / v168-growfs / v168-boot-status 的启用链接" has_all_v168_units "$LIST"
 check "squashfs 里有 v168-boot-status / v168-cache-log / v168-egl-fix 服务与脚本，以及 EGL 垫片库和探测程序" has_status_service "$LIST"
+check "squashfs 里有咪咕手柄中间层守护、启动脚本与已启用的 v168-migupad.service（且无 __pycache__）" has_migupad "$LIST"
 check_not "squashfs 里没有 .please_resize_me（它会让 ROCKNIX 去改分区表）" has_please_resize_me "$LIST"
 check "正常镜像的 initramfs 带屏幕进度行（v168-initramfs），且不再清屏画图标" initramfs_has_markers
 initramfs_has_cache_log() { gzip -dc "$OUT/initramfs.cpio.gz" | grep -a 'PARTNAME=cache' >/dev/null; }
