@@ -598,7 +598,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,428,464 B**，sha256 `a48a7ab1a52e4d24feafc0d25c5c87ac25fe11b3c8347e7e81880c8085a8b623`（2026-12-29 新增设置里的「咪咕手柄」绑定页与咪咕回连软休眠唤醒版，同时包含 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；本版构建 run `52477838931`（补丁提交 `a9fddb5`）。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `565ee05c9a2eded2ae8be9789333aa51ac9377d06cc223d362c856ff6bf14b70`（2026-12-29 新增设置里的「手柄检测」页；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；本版构建 run `52483115098`（`es-custom` 提交 `42c57fe`；上一版咪咕绑定页为 run `52477838931` / 补丁 `a9fddb5`）。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -860,3 +860,48 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
      点「清除 1P 绑定」两次确认后，中间层断开并销毁其虚拟手柄节点，屏幕触摸虚拟手柄在 RetroArch 里恢复显示。
   4. 异常时取日志：`journalctl -u v168-migupad.service -b`，或回 Android 后读 cache 分区 `/cache/v168/boot.log` 中的
      `--- v168-migupad (咪咕中间层) ---` 段。
+
+### 11.13 Switch 风格「手柄检测」页（2026-12-29）
+
+用来在机器上直接测试咪咕手柄以及任意蓝牙 / USB 手柄的按键、十字、摇杆漂移与扳机是否灵敏（Switch 设置里
+「测试输入设备」那种按什么亮什么的手柄示意图界面）。
+
+- **两个入口**：
+  1. 「系统设置 → 手柄检测」（在「咪咕手柄」项下方新增独立入口 `addEntry("手柄检测", ...)`，测所有手柄）；
+  2. 「系统设置 → 咪咕手柄」主页底部新增一行「手柄检测（按键 / 摇杆测试）」，绑定完咪咕手柄可直接进入试键。
+- **画面与示意图**：自绘全屏深色页 `GuiV168PadTest`（`es-app/src/guis/GuiV168PadTest.h/.cpp`，背景 `0x161A22`），
+  全部用主题 New-Switch2 自带的 `ninepatch-card.png`（圆角卡片/机身/十字块）、`circle.png`（ABXY 圆与摇杆圆点）、
+  `ring.png`（摇杆圆环）、`pill.png`（返回按钮、肩键/扳机/SELECT/START 胶囊）染色绘制，不依赖外部新增图片素材：
+  - 顶部：LT/RT 扳机胶囊（按下或行程 >100 点亮）与 LB/RB 肩键胶囊；
+  - 左上：十字「上 / 下 / 左 / 右」四个圆角块，按哪个亮哪个（用汉字标签避免缺字形符号）；支持斜向同时亮两块；
+  - 右上：ABXY 四圆，按 Xbox 布局 **Y 上、X 左、A 下、B 右**，文字标签直接写 `Y/X/A/B`；
+  - 下方：左右摇杆外圈圆环 + 中心圆点按 `(x, y)` 实时偏移移动，下方 `L3`/`R3` 在摇杆按下时点亮；
+  - 中部偏下：`BACK` / `START` 胶囊；
+  - 左右侧栏：实时显示左右摇杆的 `X / Y` 偏移百分比（带正负号，**显示未经死区处理的原始轴值**方便检查摇杆漂移）与右侧 `LT / RT` 行程百分比；
+  - 底部：「当前按下：A、十字上、LB…」实时列出所有处于按下状态的键名（无按键显示「无」）。
+- **读取方式与多手柄切换**：页面在 `update()` 中直接用 SDL2 `SDL_GameController` 轮询
+  （`SDL_GameControllerGetButton` / `SDL_GameControllerGetAxis`），不依赖 ES 的 `InputConfig` 键位映射配置，
+  因此咪咕手柄（中间层输出的 Xbox 360 布局 uinput）和 Xbox / PS / Switch Pro 等手柄都能按标准布局直接测：
+  - 每只手柄只在本页首次发现时 `SDL_GameControllerOpen` 一次并按 `SDL_JoystickInstanceID` 记录跟踪；拔出（`SDL_GameControllerGetAttached` 为 false）
+    或页面析构时对应 `SDL_GameControllerClose` 一次（SDL 引用计数保证不会误关 ES 主输入模块正在使用的句柄）；
+  - **自动跟随活动手柄**：同时连接多只手柄时，拿哪只手柄按下任意按键，画面就自动切换成那只手柄（0.5 秒防抖；
+    只认明确按键按下，摇杆漂移不会把选中手柄抢走）。顶部副标题显示当前手柄名称和 `(序号/总数)`，未接手柄时显示提示。
+- **防误退与吞键**：本页 `input()` 对所有手柄事件一律 `return true` 吞掉——**按 B 只会点亮示意图上的 B 圆，绝不会退出页面或点到下面的菜单**。
+  退出方式两种：① 触摸右上角「返回」胶囊按钮；② 手柄上同时按住 `BACK + START`（进入页面 1 秒保护期后生效，单按 BACK 或 START 不会退出）。
+  底部两行提示明确写了这些操作方式。
+
+#### 11.13.1 CI 产物与刷写（2026-12-29，未上真机）
+
+- **ES 编译**：`build-es-custom` run **`52483115098`**（`es-custom` 分支提交 `42c57fe`，全绿）；产物 `emulationstation`
+  **10,494,064 B**，sha256 `565ee05c9a2eded2ae8be9789333aa51ac9377d06cc223d362c856ff6bf14b70`，已放入 `rocknix/prebuilt/emulationstation`
+  并更新 `PATCHED_ES_SHA256`。首次提交 `9be906e`（run `52482450319`）因 SDL 扳机轴枚举名写成 `LEFTTRIGGER/RIGHTTRIGGER`
+  编译失败，改为 `SDL_CONTROLLER_AXIS_TRIGGERLEFT/TRIGGERRIGHT` 后一次通过。
+- **完整 rootfs 出包**：`rocknix` run **`52483684575`** **completed / success**（v168-ci `main` `fe62dc7`，内核仍 `ab4eaf8d2`），
+  artifact `v168-rocknix` ID **`18129812522`**；50 项咪咕单测与 `has_migupad` 自检通过，新 ES 哈希断言通过。
+  - `boot-rocknix-v168.img`：10,936,320 B，sha256 `c6da81dbe9a8d0ffa61dcffaf014ececf0d64644c343cbe02eb444ec52da3b06`
+  - `v168-rocknix-rootfs.simg`：**2,250,844,144 B**，sha256 `99639b94e2df62938c77487af06759304a8ff5742e455ab0504cb4316a6407e0`
+  - `SYSTEM`：2,231,148,544 B，sha256 `c41db232fdde0464f25ab0c782a19221a99d074b8e1fbc5ea034bbb502684420`
+  - `initramfs.cpio.gz`：2,891,809 B（未变）
+- **刷写**：内核未变，只刷 `fastboot flash linux v168-rocknix-rootfs.simg` 即可（不清 `/storage` 用户数据）。
+- **上真机验收**：系统设置 →「手柄检测」进入；按任意键对应示意图点亮、推摇杆圆点移动、按扳机显示行程百分比；
+  按 B 不退出；触摸右上「返回」或同时按 BACK+START 退出；连两只手柄时按哪只键切换哪只；咪咕手柄同样可按 Xbox 布局测试。
