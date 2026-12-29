@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""改 ROCKNIX 官方 initramfs 的 init，给 V168 加进度行和 USB 串口，并跳过两个会动屏幕的步骤。
+"""改 ROCKNIX 官方 initramfs 的 init，给 V168 加进度行，并跳过两个会动屏幕的步骤。
 
 第一次实机启动时，屏幕在 initramfs 挂上 linux 分区之后变黑，之后再没有任何输出，又没有可用的调试通道，
 所以正常镜像的 initramfs 做这些改动：
@@ -19,19 +19,16 @@
   一直留在屏幕上。
 * 日志进 cache 分区：后台任务按 GPT 分区名找到 cache 分区，每 5 秒把挂载表和内核日志写进去 ——
   能按 ext4 挂上就写成文件 v168/boot.log（回到 Android 后从 /cache/v168/boot.log 取），挂不上就直接写分区开头。
-* USB 串口：起一个 CDC ACM 的 USB 串口；主机连上后每 10 秒收到一次挂载表和内核日志末尾，并有一个 shell。
-  init 自己的输出仍然打到屏幕。OTG 口切到设备模式靠内核里的 USB connector 驱动（USB_CONN_GPIO 现在是内置的；
-  如果它被编成模块，这里会把模块放进去并在 init 开头加载）。
 
-调试版 boot.img 用同一份改过的 initramfs，只是 cmdline 多了 console=ttyGS0（内核和 systemd 的输出也进 USB 串口）
-和 systemd.debug_shell=ttyGS0（进入真正的系统后 USB 串口上有一个 root shell）。
+2026-12-29 起不再在 initramfs 里建 USB 串口（CDC ACM）gadget：ROCKNIX 的 USB 口改成纯 OTG 角色管理
+（默认 device、插入 OTG 适配器自动 host、设置里可手动开 OTG 模式输出 5V，见 rocknix/overlay 的
+v168-usb-mode.service）。USB 角色由内核 usb-conn-gpio 按 ID 脚中断控制，initramfs 不需要碰 USB。
 
 用法：python3 rocknix/patch-initramfs.py <initramfs.cpio.gz> <out.cpio.gz> <lib/modules 目录>
 """
 
 import gzip
 import os
-import stat
 import sys
 
 MARK_AFTER_STEP = '''  ${BOOT_STEP}
@@ -42,19 +39,9 @@ MARK_AFTER_STEP = '''  ${BOOT_STEP}
 MARK_BEFORE_SWITCH = '''exec /usr/bin/busybox switch_root /sysroot /usr/lib/systemd/systemd ${INIT_ARGS} ${INIT_UNIT}
 '''
 
-# 必须插在 mount --move /dev（/sys 也在附近一起搬走）之前：搬完之后 /dev/kmsg 和 /sys/kernel/config 都不在了。
-# 注意：绝不要 rmdir 串口函数目录 —— 只要还有进程开着 ttyGS0，内核 gserial_free_port 就会睡在 D 状态，
-# 握着 configfs 锁让整个开机卡死（2026-12-26 实机栈证实）。只解绑 UDC 和删配置符号链接，UDC 立即释放。
-MARK_BEFORE_MOVE = '''# ===== V168：在搬走 /dev、/sys 之前释放早期 USB 串口占用的 UDC =====
+# 必须插在 mount --move /dev 之前：搬完之后 /dev/kmsg 就不在了。
+MARK_BEFORE_MOVE = '''# ===== V168：切换到 systemd 之前（不再建 USB 串口 gadget） =====
 echo "v168-initramfs: all steps done, switching to systemd" >/dev/kmsg
-for gg in /sys/kernel/config/usb_gadget/*; do
-  [ -d "$gg" ] || continue
-  echo "" >"$gg/UDC" 2>/dev/null
-  for l in "$gg"/os_desc/* "$gg"/configs/*/*; do
-    [ -L "$l" ] && rm -f "$l"
-  done
-done
-echo "v168-initramfs: USB serial UDC released and links detached (no rmdir)" >/dev/kmsg
 /usr/bin/busybox mount --move /dev /sysroot/dev
 '''
 
@@ -94,51 +81,6 @@ MARK_OSNAME = '''
 # ===== V168：官方 init 里的 OSNAME 没有定义，FOLDER 模式会去找 /dev/bind_tmp/_flash =====
 OSNAME=rocknix
 '''
-MARK_USB = '''
-# ===== V168：USB 串口（CDC ACM），主机连上后每 10 秒收到一次状态，并有一个 shell =====
-mount -t configfs none /sys/kernel/config 2>/dev/null
-[ -f /usb-conn-gpio.ko ] && insmod /usb-conn-gpio.ko 2>/dev/null
-G=/sys/kernel/config/usb_gadget/v168ser
-if [ -d /sys/kernel/config/usb_gadget ] && [ ! -d "$G" ]; then
-  mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/acm.gs0"
-  echo 0x1d6b > "$G/idVendor"
-  echo 0x0104 > "$G/idProduct"
-  echo "v168-rocknix" > "$G/strings/0x409/serialnumber"
-  echo "v168" > "$G/strings/0x409/manufacturer"
-  echo "V168 console" > "$G/strings/0x409/product"
-  ln -sfn "$G/functions/acm.gs0" "$G/configs/c.1/acm.gs0"
-  (
-    # UDC 和角色切换可能晚到：后台反复尝试绑定
-    i=0
-    while [ $i -lt 60 ]; do
-      UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
-      [ -n "$UDC" ] && echo "$UDC" > "$G/UDC" 2>/dev/null && break
-      i=$((i + 1))
-      sleep 2
-    done
-  ) &
-  (
-    while true; do
-      [ -e /dev/ttyGS0 ] || { sleep 2; continue; }
-      echo "v168-initramfs: USB serial (ttyGS0) available" >/dev/kmsg
-      break
-    done
-    exec 4<>/dev/ttyGS0
-    while true; do
-      { echo "===== $(cut -d. -f1 /proc/uptime) s ====="; cat /proc/mounts; echo "--- dmesg tail ---"; dmesg | tail -n 12; } >&4 2>/dev/null
-      sleep 10
-    done
-  ) &
-  (
-    while true; do
-      [ -e /dev/ttyGS0 ] || { sleep 2; continue; }
-      exec 3<>/dev/ttyGS0
-      while true; do sh -i <&3 >&3 2>&3; sleep 1; done
-    done
-  ) &
-fi
-'''
-
 MARK_CACHE = '''
 # ===== V168：把启动日志写进 cache 分区，回到 Android 后从 /cache/v168/boot.log 取 =====
 # cache 分区按 GPT 分区名查找（盘号可能是 mmcblk0 也可能是 mmcblk1）。能按 ext4 挂上就写文件；
@@ -243,12 +185,6 @@ def main():
     names = [e[0] for e in entries]
     assert "init" in names and "usr/bin/busybox" in names, "不像 ROCKNIX 的 initramfs"
 
-    # USB_CONN_GPIO 内置时没有这个 .ko（内核启动时已经切到设备模式）；编成模块时放进去并在 init 开头加载
-    ko = None
-    for root, _, files in os.walk(moddir):
-        if "usb-conn-gpio.ko" in files:
-            ko = os.path.join(root, "usb-conn-gpio.ko")
-
     out = []
     for name, m, rmaj, rmin, content in entries:
         if name == "init":
@@ -286,26 +222,19 @@ def main():
                 "  fi\n"
                 "\n",
                 MARK_MOUNT_SYSROOT, "mount_sysroot 里的挂载")
-            # USB 串口
             anchor = ". /device.init 2>/dev/null\n"
-            text = replace_once(text, anchor, anchor + MARK_OSNAME + MARK_USB + MARK_CACHE, "`. /device.init`")
+            text = replace_once(text, anchor, anchor + MARK_OSNAME + MARK_CACHE, "`. /device.init`")
             content = text.encode()
         out.append((name, m, rmaj, rmin, content))
-    if ko:
-        out.append(("usb-conn-gpio.ko", stat.S_IFREG | 0o644, 0, 0, open(ko, "rb").read()))
 
     with open(dst, "wb") as f:
         f.write(gzip.compress(write_newc(out), compresslevel=9, mtime=0))
     back = read_newc(gzip.decompress(open(dst, "rb").read()))
     init = [e for e in back if e[0] == "init"][0][4].decode()
     assert init.count("v168-initramfs: ${BOOT_STEP} done") == 1 and "v168-initramfs: all steps done" in init
-    assert "load_splash \\" not in init and "set_consolefont \\" not in init and "V168：USB 串口" in init
-    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init and "no rmdir" in init
-    i_move = init.index("mount --move /dev /sysroot/dev")
-    i_rm = init.index("USB serial UDC released")
-    assert i_rm < i_move, "USB serial teardown must run before /dev and /sys are moved"
-    assert "rmdir" not in init[i_rm - 1200:i_move + 50].replace("no rmdir", ""), "initramfs USB cleanup must not call rmdir"
-    assert (back[-1][0] == "usb-conn-gpio.ko") == bool(ko)
+    assert "load_splash \\" not in init and "set_consolefont \\" not in init
+    assert "PARTNAME=cache" in init and "OSNAME=rocknix\n" in init
+    assert "V168：USB 串口" not in init and "v168ser" not in init, "initramfs 不应再建 USB 串口 gadget"
     print("patch-initramfs: %d 个条目 -> %s（%d 字节）；进度行 %d 处" % (
         len(out), dst, os.path.getsize(dst), init.count("v168-initramfs:")))
 

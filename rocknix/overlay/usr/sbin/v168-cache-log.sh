@@ -40,7 +40,7 @@ while true; do
     echo "--- failed units ---"
     systemctl --failed --no-legend --no-pager 2>&1
     echo "--- key services ---"
-    for u in sway essway rocknix-autostart v168-usb-setup NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
+    for u in sway essway rocknix-autostart v168-usb-mode NetworkManager v168-wmt v168-wifi v168-bt bluetooth iwd; do
       printf '%s: %s\n' "$u" "$(systemctl is-active "$u.service" 2>&1)"
     done
     echo "--- graphics ---"
@@ -60,11 +60,9 @@ while true; do
     echo "--- USB ---"
     echo "udc: $(ls /sys/class/udc 2>&1 | tr '\n' ' ') state: $(cat /sys/class/udc/*/state 2>/dev/null | tr '\n' ' ')"
     echo "usb_role: $(cat /sys/class/usb_role/*/role 2>/dev/null | tr '\n' ' ')"
-    echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ') mode: $(/usr/bin/usbgadget 2>&1)"
-    for gd in /sys/kernel/config/usb_gadget/*; do
-      [ -d "$gd" ] && echo "gadget $(basename "$gd"): UDC='$(cat "$gd/UDC" 2>/dev/null)' funcs='$(ls "$gd/functions" 2>/dev/null | tr '\n' ' ')' idProduct=$(cat "$gd/idProduct" 2>/dev/null)"
-    done
-    echo "udhcpd running: $(pgrep -x udhcpd 2>/dev/null | tr '\n' ' ') ip: $(ip -4 addr show 2>/dev/null | grep -E 'inet 169' | tr '\n' ' ')"
+    echo "force_role: $(cat /sys/module/usb_conn_gpio/parameters/force_role 2>/dev/null) id_level: $(cat /sys/module/usb_conn_gpio/parameters/id_level 2>/dev/null) manual_otg: $(cat /run/v168-usb-otg 2>/dev/null)"
+    echo "usb devices: $(ls /sys/bus/usb/devices 2>/dev/null | tr '\n' ' ')"
+    echo "gadgets: $(ls /sys/kernel/config/usb_gadget 2>&1 | tr '\n' ' ')"
     dmesg | grep -i -E 'musb|otg|udc|role|usb-conn|gadget' | tail -n 8
     echo "--- sway log tail ---"
     tail -n 25 /var/log/sway.log 2>&1 | cut -c1-200
@@ -72,8 +70,8 @@ while true; do
     echo "files: $(ls /var/log/ 2>&1 | tr '\n' ' ')"
     tail -n 40 /var/log/start_es.log 2>&1 | cut -c1-200
     tail -n 40 /var/log/es_log.txt 2>&1 | cut -c1-200
-    echo "--- v168-usb-setup journal ---"
-    journalctl -b --no-pager -u v168-usb-setup.service -u v168-serial-getty.service 2>&1 | tail -n 30 | cut -c1-200
+    echo "--- v168-usb-mode journal ---"
+    journalctl -b --no-pager -u v168-usb-mode.service 2>&1 | tail -n 30 | cut -c1-200
     echo "--- v168 services ---"
     journalctl -b --no-pager -u v168-growfs.service 2>&1 | tail -n 20 | cut -c1-200
     echo "--- journal (last 400 lines) ---"

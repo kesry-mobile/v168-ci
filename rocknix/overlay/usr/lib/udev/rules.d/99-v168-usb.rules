@@ -1,0 +1,4 @@
+# V168：USB 主机模式下有设备插入/拔出时通知 v168-usb-mode.sh（手动 OTG 模式下拔出设备要切回 device/auto）。
+# 只匹配真实设备（DEVTYPE=usb_device，名字形如 1-1 / 1-1.2）；root hub（usb1）和接口（1-1:1.0）不匹配。
+ACTION=="add", SUBSYSTEM=="usb", DEVTYPE=="usb_device", KERNEL=="*-*", RUN+="/usr/sbin/v168-usb-mode.sh usb-add"
+ACTION=="remove", SUBSYSTEM=="usb", DEVTYPE=="usb_device", KERNEL=="*-*", RUN+="/usr/sbin/v168-usb-mode.sh usb-remove"

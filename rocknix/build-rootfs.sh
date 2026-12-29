@@ -116,7 +116,8 @@ log "ROCKNIX 版本：$RRELEASE"
 python3 "${SCRIPT_DIR}/extract_initramfs.py" "$RKERNEL" "$OUT/initramfs.cpio.gz" | tail -2
 # 官方原样留一份备查。正常镜像用的这份由 patch-initramfs.py 改过：init 每做完一步和每次 mount 都往 /dev/kmsg 打一行
 # 「v168-initramfs: …」（卡在 initramfs 里时屏幕最后一行就是卡住的位置）；跳过换控制台字体和清屏画图标两步
-# （第一次实机启动时屏幕就是在这附近变黑的）；在 init 开头起一个 CDC ACM 的 USB 串口。
+# （第一次实机启动时屏幕就是在这附近变黑的）。不再在 initramfs 里建 USB 串口 gadget（USB 改由内核
+# usb-conn-gpio + v168-usb-mode.service 做 OTG 角色管理）。
 cp "$OUT/initramfs.cpio.gz" "$OUT/initramfs-official.cpio.gz"
 python3 "${SCRIPT_DIR}/patch-initramfs.py" "$OUT/initramfs-official.cpio.gz" "$OUT/initramfs.cpio.gz" "$MODULES_DIR"
 
@@ -175,7 +176,7 @@ for ssh_unit in sshd.service openssh.service; do
     break
   fi
 done
-for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-rndis v168-audio-defaults v168-wifi-recover v168-volume-keys v168-usb-role-guard; do
+for unit in v168-wmt v168-wifi v168-growfs v168-boot-status v168-cache-log v168-egl-fix v168-bt v168-usb-mode v168-audio-defaults v168-wifi-recover v168-volume-keys; do
   [ -f "$SYS/usr/lib/systemd/system/$unit.service" ] || die "overlay 里缺 $unit.service"
   $SUDO mkdir -p "$SYS/usr/lib/systemd/system/multi-user.target.wants"
   $SUDO ln -sfn "../$unit.service" "$SYS/usr/lib/systemd/system/multi-user.target.wants/$unit.service"
@@ -595,8 +596,9 @@ has_all_v168_units() {
   grep -q 'usr/config/autostart/v168-usb-network$' "$1" && \
   grep -q 'systemd/system/v168-bt.service$' "$1" && grep -q 'usr/sbin/v168-bt-up.sh$' "$1" && \
   grep -q 'usr/sbin/v168-btup$' "$1" && \
-  grep -q 'multi-user.target.wants/v168-rndis.service' "$1" && \
-  grep -q 'systemd/system/v168-rndis.service$' "$1" && grep -q 'usr/sbin/v168-rndis.sh$' "$1"
+  grep -q 'multi-user.target.wants/v168-usb-mode.service' "$1" && \
+  grep -q 'systemd/system/v168-usb-mode.service$' "$1" && grep -q 'usr/sbin/v168-usb-mode.sh$' "$1" && \
+  grep -q 'usr/lib/udev/rules.d/99-v168-usb.rules$' "$1"
 }
 has_status_service() {
   grep -q 'systemd/system/v168-boot-status.service$' "$1" && grep -q 'usr/sbin/v168-boot-status.sh$' "$1" && \
@@ -629,8 +631,9 @@ check "squashfs 里有 usr/config/retroarch/retroarch.cfg" grep -q "usr/config/r
 check "retroarch.cfg 已改成简体中文" ra_cfg_is_chinese
 # 主题：Art Book Next 已内置，而且语言是 zh 时换成中文字体（主题的 fonts.xml 里有 lang="zh" 一段）
 check "squashfs 里内置了 PortMaster Mono 运行库（usr/share/portmaster-runtimes）" grep -q "usr/share/portmaster-runtimes/mono-6.12.0.122-aarch64.squashfs$" "$LIST"
-check "squashfs 里有 ArkOS Flycast / DraStic 与启动脚本及纯 RNDIS 服务" sh -c 'grep -q "usr/lib/v168-emulators/flycast/flycast$" "$1" && grep -q "usr/lib/v168-emulators/drastic/drastic$" "$1" && grep -q "usr/bin/start_v168_flycast.sh$" "$1" && grep -q "usr/bin/start_v168_drastic.sh$" "$1" && grep -q "systemd/system/v168-rndis.service$" "$1" && grep -q "systemd/system/v168-audio-defaults.service$" "$1" && grep -q "usr/share/alsa/ucm2/conf.d/mt6735-mt6328/mt6735-mt6328.conf$" "$1"' _ "$LIST"
-check "squashfs 里有 Switch 底栏图标素材、用户头像与 USB 充电守护服务启用链接" sh -c 'grep -q "themes/New-Switch2/_inc/bar/bar6-power.png$" "$1" && grep -q "themes/New-Switch2/_inc/images/ns-user.png$" "$1" && grep -q "multi-user.target.wants/v168-usb-role-guard.service" "$1"' _ "$LIST"
+check "squashfs 里有 ArkOS Flycast / DraStic 与启动脚本及 USB OTG 模式服务" sh -c 'grep -q "usr/lib/v168-emulators/flycast/flycast$" "$1" && grep -q "usr/lib/v168-emulators/drastic/drastic$" "$1" && grep -q "usr/bin/start_v168_flycast.sh$" "$1" && grep -q "usr/bin/start_v168_drastic.sh$" "$1" && grep -q "systemd/system/v168-usb-mode.service$" "$1" && grep -q "systemd/system/v168-audio-defaults.service$" "$1" && grep -q "usr/share/alsa/ucm2/conf.d/mt6735-mt6328/mt6735-mt6328.conf$" "$1"' _ "$LIST"
+check "squashfs 里有 Switch 底栏图标素材、用户头像与 USB OTG 模式服务启用链接" sh -c 'grep -q "themes/New-Switch2/_inc/bar/bar6-power.png$" "$1" && grep -q "themes/New-Switch2/_inc/images/ns-user.png$" "$1" && grep -q "multi-user.target.wants/v168-usb-mode.service" "$1"' _ "$LIST"
+check_not "squashfs 里没有旧的 USB 网络/串口/角色守护（RNDIS、v168-usb-role-guard、010-usb_network）" sh -c 'grep -q "v168-rndis\|v168-usb-role-guard\|quirks/devices/V168 (minimal)/010-usb_network" "$1"' _ "$LIST"
 check "squashfs 里内置了主题 es-theme-art-book-next" grep -q "themes/es-theme-art-book-next/theme.xml$" "$LIST"
 $SUDO grep -q 'lang="zh"' "$SYS/usr/share/themes/es-theme-art-book-next/fonts.xml" \
   || die "主题 fonts.xml 里没有 lang=\"zh\" 的字体设置（上游变了？）"
@@ -677,7 +680,7 @@ PY
   echo "kernel_release=$KVER"
   echo "modules=$(find "$MODULES_DIR/$KVER" -name '*.ko' | wc -l)"
   echo "dt_model=$DT_MODEL"
-[ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + 日志写 cache 分区（/cache/v168/boot.log）+ initramfs USB 串口 + v168-boot-status（界面 5 分钟没起来时显示诊断信息）+ USB 网络（ssh root@169.254.170.2）"
+[ -n "$OVERLAY_TARBALL" ] && echo "debug_channels=屏幕进度行 + 日志写 cache 分区（/cache/v168/boot.log）+ v168-boot-status（界面 5 分钟没起来时显示诊断信息）；USB 不再提供 RNDIS 网络/CDC-ACM 串口"
 echo "touch_overlay=usr/share/retroarch-overlays/gamepads/gba_easy_touch/v168-touch.cfg（RetroArch 屏幕虚拟手柄）"
 if [ -n "$THEMES_SRC" ]; then echo "themes=$(ls "$THEMES_SRC" | tr "\n" " ")"; echo "default_theme=$DEFAULT_THEME（Batocera 同款组件兼容已核对，中文走 Noto CJK 字体）"; fi
   echo "partition_layout=linux 分区（ext4，卷标 $PART_LABEL）：rocknix_flash/SYSTEM + rocknix_storage/"

@@ -1,4 +1,5 @@
 #!/bin/sh
-# USB 网络交给独立的 v168-rndis.service（rocknix-autostart 完全不碰 USB）。
+# V168 已移除 USB 网络（RNDIS）和 USB 串口：USB 角色改由 v168-usb-mode.service 管理（默认 device，
+# OTG 适配器自动 host，设置里可手动开 OTG 模式输出 5V）。
 # 此文件保留在 /usr/config/autostart 里是为了由 rsync 覆盖掉旧版本留在 /storage/.config/autostart 的同名脚本。
 exit 0

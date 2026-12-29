@@ -1,0 +1,14 @@
+[Unit]
+Description=V168 USB OTG role manager (default device, auto host on OTG, manual OTG mode)
+# 旧版本可能把 v168-rndis / v168-usb-role-guard 留在 /storage/.config/system.d 里，先于它们启动并清理
+Before=v168-rndis.service v168-usb-role-guard.service v168-usb-setup.service v168-serial-getty.service multi-user.target
+After=local-fs.target systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/v168-usb-mode.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
