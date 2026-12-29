@@ -1123,7 +1123,7 @@ index 0000000..9e4e292
 +#endif
 diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
 new file mode 100644
-index 0000000..73263d4
+index 0000000..08f105d
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168PadTest.cpp
 @@ -0,0 +1,595 @@
@@ -1405,8 +1405,8 @@ index 0000000..73263d4
 +	s.rx = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTX));
 +	s.ry = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTY));
 +
-+	s.lt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTTRIGGER);
-+	s.rt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTTRIGGER);
++	s.lt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
++	s.rt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
 +	if (s.lt < 0) s.lt = 0;
 +	if (s.rt < 0) s.rt = 0;
 +	return s;
