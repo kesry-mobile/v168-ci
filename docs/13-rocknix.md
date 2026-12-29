@@ -598,7 +598,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（10,362,096 B，sha256 `ba1feb98acc7ad929032920cb9861142de01454c8aff94b509ce9e43e60c42d2`（2026-12-29 新增设置里的 USB OTG 模式页与 Switch 风格 5V 确认弹窗版；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 `es-custom` 分支的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；2026-12-29 构建 run `52430137605`。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,428,464 B**，sha256 `a48a7ab1a52e4d24feafc0d25c5c87ac25fe11b3c8347e7e81880c8085a8b623`（2026-12-29 新增设置里的「咪咕手柄」绑定页与咪咕回连软休眠唤醒版，同时包含 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；本版构建 run `52477838931`（补丁提交 `a9fddb5`）。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -831,3 +831,32 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
   2. Linux 下非阻塞 RFCOMM connect 对手柄休眠/寻呼的实际超时秒数，以及咪咕实际数据落在哪个通道（优先记通道记忆）。
   3. 按键映射（尤其扳机数字位与十字斜向）、摇杆死区手感、以及两只咪咕同时连接时的稳定性。
   4. 软休眠下按键唤醒（未断链）与关机/休眠重连唤醒（回连计数）的实际亮屏时间与背光恢复值。
+
+#### 11.12.9 CI 产物（全绿，未上真机）与刷写步骤
+
+- **ES 编译**：`build-es-custom` run **`52477838931`**（`es-custom` 分支提交 `a9fddb5`，编译约 3 分钟一次成功），产物
+  `emulationstation` 10,428,464 B，sha256 `a48a7ab1a52e4d24feafc0d25c5c87ac25fe11b3c8347e7e81880c8085a8b623`。
+- **完整 rootfs 出包**：`rocknix` run **`52478379926`** **completed / success**（v168-ci `main` 提交 `4c63cee`：功能提交
+  `857f762` + 更新 ES 提交 `4c63cee`，内核分支 `v168-rocknix-7.0.10` 未改，内核提交 `ab4eaf8d22e43a1b0097152f05e1282cf7aa3f5a`）。
+  - artifact `v168-rocknix`：ID **`18127592679`**（30 天保留）。
+  - CI 自检全过：**50 项咪咕单测全部通过**、squashfs `has_migupad` 检查（守护/协议/启动脚本/unit/启用软链齐全且无 `__pycache__`）OK、
+    新 ES 的 `PATCHED_ES_SHA256` 强哈希断言 OK，其余既有自检项亦全部 OK。
+- 文件精确大小与 sha256（取自 CI 日志 `SHA256SUMS` / `rocknix-info.txt`）：
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `8e6aa6899ad4af76d2bbc2db9683cd886811b205845ee32dafa8f4b6a378ac0a`
+  - `v168-rocknix-rootfs.simg`：**2,250,827,760 B**，sha256 `f45892ada3da15cef4d43badf90f985078bcaffe7a8894b287f7d29cc973cb1f`
+  - `SYSTEM`（squashfs）：**2,231,132,160 B**，sha256 `1958ec1edac933b1ad95945238b156323201a89dec55ad6171c88193540e7ae8`
+  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`（与上一版相同）
+- **刷写**：本次内核与模块版本未变，**只刷 rootfs 即可**（新 ES、中间层守护、unit、`v168-bt-up.sh` 改动都在 rootfs 的 SYSTEM 里；
+  刷 `linux` 分区不清除 `/storage` 用户数据与已存设置）：
+  ```
+  fastboot flash linux v168-rocknix-rootfs.simg
+  ```
+  （若当前 boot 分区里的内核不是 `v168-rocknix-7.0.10`（`ab4eaf8d2`）这条线，则 boot 也一起刷：`fastboot flash boot boot-rocknix-v168.img`。）
+- **上真机验收步骤建议**：
+  1. 进系统后「设置 → 系统设置 → 咪咕手柄」，点「1P 手柄（点这里选择）」→ 列表自动搜索（咪咕手柄先开机，名字应为 CMGamepad，
+     带 `[咪咕]` 前缀）→ 点选要绑的那一只。状态副标题约几秒内变「已连接 xx%」，同时列表第 1 行左栏变为「已连接/已配对」并自动回连。
+  2. 打开一个 RetroArch 游戏测按键、十字、双摇杆与 LT/RT；息屏后按手柄电源键/按键测试回连亮屏（亮屏后确认亮度与流畅度恢复）。
+  3. 同时验证「不影响其它」：连接一只普通蓝牙手柄（如 Xbox 手柄）→ 走原生蓝牙连接与震动；未绑定的其它咪咕手柄不被中间层连接；
+     点「清除 1P 绑定」两次确认后，中间层断开并销毁其虚拟手柄节点，屏幕触摸虚拟手柄在 RetroArch 里恢复显示。
+  4. 异常时取日志：`journalctl -u v168-migupad.service -b`，或回 Android 后读 cache 分区 `/cache/v168/boot.log` 中的
+     `--- v168-migupad (咪咕中间层) ---` 段。
