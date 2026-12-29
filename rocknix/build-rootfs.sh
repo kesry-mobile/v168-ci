@@ -280,11 +280,11 @@ fi
 [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
-$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d; /name="CollectionSystemsAuto"/d; /name="UseOSK"/d; /name="EnableSounds"/d; /name="FullScreenMenu"/d' "$ES_CFG"
+$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d; /name="CollectionSystemsAuto"/d; /name="UseOSK"/d; /name="EnableSounds"/d; /name="FullScreenMenu"/d; /name="InvertButtons"/d' "$ES_CFG"
 # 元数据抓取：国内网络下 TheGamesDB/ArcadeDB 不可达、IGDB 需用户自填 OAuth 密钥，默认只用 ScreenScraper；
 # 区域留 AUTO（配合 system.language=zh_CN 自动按中文简介和 cn 国行封面查找）；默认不拉视频和 PDF 说明书避免大文件卡死
 # CollectionSystemsAuto=all：ES 的快捷搜索走 SystemData::getSystem("all")，不启用这个合集搜索点了没反应；UseOSK=true：本机没有实体键盘，搜索/输入必须用屏幕键盘；EnableSounds=true：开启导航音效（主题 New-Switch2 的 move/select/open 提示音，首页自绘导航也播放）
-$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n\t<string name=\"CollectionSystemsAuto\" value=\"all\" />\n\t<bool name=\"UseOSK\" value=\"true\" />\n\t<bool name=\"EnableSounds\" value=\"true\" />\n\t<string name=\"FullScreenMenu\" value=\"true\" />\n</config>|" "$ES_CFG"
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n\t<string name=\"CollectionSystemsAuto\" value=\"all\" />\n\t<bool name=\"UseOSK\" value=\"true\" />\n\t<bool name=\"EnableSounds\" value=\"true\" />\n\t<string name=\"FullScreenMenu\" value=\"true\" />\n\t<bool name=\"InvertButtons\" value=\"false\" />\n</config>|" "$ES_CFG"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
@@ -570,6 +570,10 @@ check_not() {
 has_other_kver_modules() { grep 'lib/modules/[^/]*/modules.dep$' "$1" | grep -v "lib/modules/$KVER/" | grep -q .; }
 has_please_resize_me() { grep -q 'please_resize_me' "$1"; }
 es_cfg_has_default_theme() { $SUDO grep -q "<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />" "$ES_CFG"; }
+es_cfg_invert_buttons_false() {
+  $SUDO grep -q '<bool name="InvertButtons" value="false" />' "$ES_CFG" && \
+  ! grep -q "es_input.cfg" "$SYS/usr/config/autostart/v168-ui-prefs"
+}
 switch_theme_ok() {
   [ -f "$THEMES_DIR/New-Switch2/theme.xml" ] && [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] && \
   [ -f "$SYS/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf" ] && \
@@ -669,9 +673,10 @@ if [ -n "$THEMES_SRC" ]; then
     check "squashfs 里有社区主题 $n" grep -q "themes/$n/theme.xml$" "$LIST"
   done
   check "squashfs 里有内置主题清单 usr/share/themes/v168-theme-sets.txt" grep -q "themes/v168-theme-sets.txt$" "$LIST"
-  check "es_settings.cfg 的默认主题是 $DEFAULT_THEME" es_cfg_has_default_theme
-  check "New-Switch2 主题与中文字体就位，默认语言 zh_CN" switch_theme_ok
+check "es_settings.cfg 的默认主题是 $DEFAULT_THEME" es_cfg_has_default_theme
+check "New-Switch2 主题与中文字体就位，默认语言 zh_CN" switch_theme_ok
 fi
+check "ES 手柄映射默认 InvertButtons=false（物理 A 确认、物理 B 返回）且不改 es_input.cfg" es_cfg_invert_buttons_false
 # Port 游戏：PortMaster 的安装包和工具都在镜像里（端口游戏本身要从网络下载）
 check "squashfs 里有 PortMaster 安装包 usr/config/PortMaster/release/PortMaster.zip" \
   grep -q "usr/config/PortMaster/release/PortMaster.zip$" "$LIST"

@@ -1,41 +1,42 @@
 #!/bin/sh
-# 升级到本版本后首次启动时，把 EmulationStation 的主题、语言和手柄按键设成用户确认的偏好。
-# 只执行一次（有 v2 标记文件后不再覆盖用户在界面里手动修改的设置）。
-# 在 autostart 阶段（sway / essway 启动之前）运行，本次开机立即生效。
-MARK=/storage/.cache/.v168-ui-prefs-v2
+# V168：EmulationStation 手柄 A/B 确认返回默认值。
+#
+# 背景：上游 es_input.cfg 对 Xbox 手柄写的是 a->button 1（物理 B/East）、b->button 0（物理 A/South），
+# 而 ES 在 InvertButtons=true 时 BUTTON_OK="a"、BUTTON_BACK="b"，结果变成「物理 A 返回、物理 B 确认」。
+# 把 InvertButtons 设为 false 后 BUTTON_OK="b"（物理 A 确认）、BUTTON_BACK="a"（物理 B 返回）。
+# 真机已用同 VID/PID（045e:028e）的虚拟手柄实测：code 304（A）触发确认、code 305（B）触发返回。
+#
+# 通过 v3 标记只写一次（兼容旧版本已留下 v2 标记或 es_settings.cfg 未写 InvertButtons 的情况），
+# 之后用户在界面里手动修改不会被覆盖。
+# 注意：不要改 es_input.cfg 的键码 id（旧版 v2 脚本里那段改 id 的逻辑是错的，已移除）。
+MARK=/storage/.cache/.v168-ui-prefs-v3
 [ -f "$MARK" ] && exit 0
 
 mkdir -p /storage/.cache /storage/.config/emulationstation
 python3 - <<'PYEOF'
-import os, re
+import os
+import re
 
-es_dir = "/storage/.config/emulationstation"
-cfg = os.path.join(es_dir, "es_settings.cfg")
-os.makedirs(es_dir, exist_ok=True)
-s = open(cfg, encoding="utf-8").read() if os.path.isfile(cfg) else '<?xml version="1.0"?>\n<config>\n</config>\n'
-for k in ("ThemeSet", "Language"):
-    s = re.sub(r'\s*<string name="' + k + r'"[^>]*/>', "", s)
-s = s = re.sub(r"\s*<string name=\"GamelistViewStyle\"[^>]*/>", "", s)
-s.replace("\t<string name="GamelistViewStyle" value="grid" />\n</config>", '\t<string name="ThemeSet" value="New-Switch2" />\n\t<string name="Language" value="zh_CN" />\n\t<string name="GamelistViewStyle" value="grid" />\n</config>')
+cfg = "/storage/.config/emulationstation/es_settings.cfg"
+if os.path.isfile(cfg):
+    s = open(cfg, encoding="utf-8").read()
+else:
+    s = '<?xml version="1.0"?>\n<config>\n</config>\n'
+
+entry = '<bool name="InvertButtons" value="false" />'
+if re.search(r'<bool name="InvertButtons"[^>]*/>', s):
+    s = re.sub(r'<bool name="InvertButtons"[^>]*/>', entry, s, count=1)
+elif "</config>" in s:
+    s = s.replace("</config>", "\t" + entry + "\n</config>", 1)
+else:
+    s = s.rstrip() + "\n\t" + entry + "\n</config>\n"
+
 open(cfg, "w", encoding="utf-8").write(s)
-
-inp = os.path.join(es_dir, "es_input.cfg")
-if os.path.isfile(inp):
-    t = open(inp, encoding="utf-8").read()
-    def fix_block(m):
-        b = m.group(0)
-        def set_id(mm):
-            name, typ, rest = mm.group(1), mm.group(2), mm.group(3)
-            ids = {"a": "0", "b": "1", "x": "2", "y": "3"}
-            if name not in ids or "code=" in rest:
-                return mm.group(0)
-            rest2 = re.sub(r'id="-?\d+"', 'id="' + ids[name] + '"', rest)
-            return '<input name="' + name + '" type="' + typ + '"' + rest2 + ' />'
-        return re.sub(r'<input name="([abxy])" type="([a-z]+)"([^>]*)/>', set_id, b)
-    t = re.sub(r'<inputConfig type="joystick".*?</inputConfig>', fix_block, t, flags=re.S)
-    open(inp, "w", encoding="utf-8").write(t)
 PYEOF
 
-touch "$MARK"
-echo "v168: UI preferences applied (New-Switch2 theme, zh_CN, Xbox A/B buttons)" >/dev/kmsg
+rc=$?
+if [ "$rc" -eq 0 ]; then
+  touch "$MARK"
+  echo "v168: set InvertButtons=false (physical A=confirm, B=back)" >/dev/kmsg
+fi
 exit 0
