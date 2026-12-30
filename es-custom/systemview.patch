@@ -1942,7 +1942,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..58e768b 100644
+index a7eafe4..51d11b4 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2125,7 +2125,7 @@ index a7eafe4..58e768b 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +751,56 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +751,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2166,7 +2166,6 @@ index a7eafe4..58e768b 100644
 +
 +		if (mHomeTitle) mHomeTitle->update(deltaTime);
 +		if (mHomeSub) mHomeSub->update(deltaTime);
-+		if (mTileSelGlow) mTileSelGlow->update(deltaTime);
 +		if (mTileSelFrame) mTileSelFrame->update(deltaTime);
 +		if (mFooterLine) mFooterLine->update(deltaTime);
 +		for (auto& x : mTileCardBgs) x->update(deltaTime);
@@ -2182,7 +2181,7 @@ index a7eafe4..58e768b 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1070,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1069,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2204,7 +2203,7 @@ index a7eafe4..58e768b 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1102,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1101,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2232,7 +2231,7 @@ index a7eafe4..58e768b 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1662,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1661,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2245,7 +2244,7 @@ index a7eafe4..58e768b 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1683,7 @@ void SystemView::onShow()
+@@ -1443,6 +1682,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2253,7 +2252,7 @@ index a7eafe4..58e768b 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1696,11 @@ void SystemView::onHide()
+@@ -1455,6 +1695,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2265,7 +2264,7 @@ index a7eafe4..58e768b 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1773,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1772,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2278,7 +2277,7 @@ index a7eafe4..58e768b 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1797,109 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1796,109 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2388,7 +2387,7 @@ index a7eafe4..58e768b 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1913,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1912,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2397,7 +2396,7 @@ index a7eafe4..58e768b 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1993,972 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1992,961 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2467,8 +2466,8 @@ index a7eafe4..58e768b 100644
 +
 +	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png")
 +		? "/storage/.config/emulationstation/themes/New-Switch2" : "/usr/share/themes/New-Switch2";
-+	const std::string cardSprite = themeDir + "/_inc/ui/tile-card.png";
-+	const std::string frameSprite = themeDir + "/_inc/ui/tile-frame.png";
++	const std::string cardSprite = themeDir + "/_inc/ui/hos-card.png";
++	const std::string frameSprite = themeDir + "/_inc/ui/hos-frame.png";
 +	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
 +	const std::string fontPath = SwitchUI::fontPath();
@@ -2488,13 +2487,17 @@ index a7eafe4..58e768b 100644
 +		t.isMore = more;
 +		t.appColor = 0;
 +		t.appAction = -1;
++		if (isFallback && !more)
++		{
++			static const unsigned int palette[8] = { 0x2B8AD8FF, 0x279D7EFF, 0xC86A42FF, 0x7A62B8FF, 0xC9962EFF, 0x2F9C95FF, 0xB55478FF, 0x4E6D96FF };
++			unsigned int hsh = 2166136261u;
++			for (size_t ci = 0; ci < label.size(); ci++) { hsh ^= (unsigned char)label[ci]; hsh *= 16777619u; }
++			t.appColor = palette[hsh % 8];
++		}
 +		mHomeTiles.push_back(t);
 +
-+		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
-+		bg->onShow();
-+		bg->setImage(cardSprite);
-+		bg->setColor(SwitchUI::cardBg());
-+		bg->setAllowFading(false);
++		auto bg = std::make_shared<NinePatchComponent>(mWindow, cardSprite, SwitchUI::cardBg(), SwitchUI::cardBg());
++		bg->setCornerSize(Vector2f(17.0f, 17.0f));
 +		mTileCardBgs.push_back(bg);
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
@@ -2653,17 +2656,8 @@ index a7eafe4..58e768b 100644
 +	mRowScroll = (float)mHomeCursor;
 +	mHomeTouchDown = false;
 +
-+	mTileSelFrame = std::make_shared<ImageComponent>(mWindow, true, false);
-+	mTileSelFrame->onShow();
-+	mTileSelFrame->setImage(frameSprite);
-+	mTileSelFrame->setColor(0x00C3E3FF);
-+	mTileSelFrame->setAllowFading(false);
-+
-+	mTileSelGlow = std::make_shared<ImageComponent>(mWindow, true, false);
-+	mTileSelGlow->onShow();
-+	mTileSelGlow->setImage(frameSprite);
-+	mTileSelGlow->setColor(0x00C3E33A);
-+	mTileSelGlow->setAllowFading(false);
++	mTileSelFrame = std::make_shared<NinePatchComponent>(mWindow, frameSprite, 0x00C3E3FF, 0x00000000);
++	mTileSelFrame->setCornerSize(Vector2f(21.0f, 21.0f));
 +
 +	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(30, fontPath), SwitchUI::text(), ALIGN_LEFT);
 +	mHomeSub = std::make_shared<TextComponent>(mWindow, "", Font::get(20, fontPath), SwitchUI::textSub(), ALIGN_LEFT);
@@ -2759,7 +2753,7 @@ index a7eafe4..58e768b 100644
 +					continue;
 +				const std::string tag = extra->getTag();
 +				const bool isBg = (tag == "s2-bg");
-+				const bool isTopBar = (tag == "s2-avatar" || tag == "s2-status");
++				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-clock" || tag == "s2-network" || tag == "s2-battery-text" || tag == "s2-battery-icon");
 +				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
 +					extra->render(trans);
 +			}
@@ -2790,8 +2784,9 @@ index a7eafe4..58e768b 100644
 +		const float cy = rowY + cardS * 0.5f;
 +
 +		auto bg = mTileCardBgs[i];
-+		bg->setOrigin(0.0f, 0.0f);
-+		bg->setColor(t.appColor != 0 ? t.appColor : SwitchUI::cardBg());
++		const unsigned int cardCol = t.appColor != 0 ? t.appColor : SwitchUI::cardBg();
++		bg->setCenterColor(cardCol);
++		bg->setEdgeColor(cardCol);
 +		bg->setSize(sz, sz);
 +		bg->setPosition(cx - sz * 0.5f, cy - sz * 0.5f);
 +		bg->render(trans);
@@ -2830,7 +2825,7 @@ index a7eafe4..58e768b 100644
 +		{
 +			ic->setVisible(false);
 +			auto fl = mTileFallbackLabels[i];
-+			fl->setColor(SwitchUI::text());
++			fl->setColor(0xFFFFFFFF);
 +			fl->setText(t.label);
 +			fl->setSize(sz * 0.86f, sz * 0.64f);
 +			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.32f);
@@ -2852,16 +2847,9 @@ index a7eafe4..58e768b 100644
 +
 +		if (sel)
 +		{
-+			// Switch 选中柔光晕 + 主描边框（画在封面之后形成外圈光晕）
-+			const float gsz = sz + 32.0f;
-+			mTileSelGlow->setOrigin(0.0f, 0.0f);
-+			mTileSelGlow->setColor(0x00C3E33A);
-+			mTileSelGlow->setSize(gsz, gsz);
-+			mTileSelGlow->setPosition(cx - gsz * 0.5f, cy - gsz * 0.5f);
-+			mTileSelGlow->render(trans);
-+
-+			const float fsz = sz + 14.0f;
-+			mTileSelFrame->setOrigin(0.0f, 0.0f);
++			const float fsz = sz + 15.0f;
++			mTileSelFrame->setCenterColor(0x00000000);
++			mTileSelFrame->setEdgeColor(SwitchUI::accent());
 +			mTileSelFrame->setSize(fsz, fsz);
 +			mTileSelFrame->setPosition(cx - fsz * 0.5f, cy - fsz * 0.5f);
 +			mTileSelFrame->render(trans);
@@ -3371,18 +3359,19 @@ index a7eafe4..58e768b 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..ea0d04d 100644
+index 407aaf4..ab7b38d 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  
  #include "components/IList.h"
  #include "components/TextComponent.h"
 +#include "components/ImageComponent.h"
++#include "components/NinePatchComponent.h"
  #include "resources/Font.h"
  #include "GuiComponent.h"
  #include "MultiStateInput.h"
-@@ -21,6 +22,7 @@
+@@ -21,6 +23,7 @@
  
  class AnimatedImageComponent;
  class SystemData;
@@ -3390,7 +3379,7 @@ index 407aaf4..ea0d04d 100644
  class VideoVlcComponent;
  
  struct SystemViewData
-@@ -57,6 +59,7 @@ public:
+@@ -57,6 +60,7 @@ public:
  	// Help
  	std::vector<HelpPrompt> getHelpPrompts() override;
  	virtual HelpStyle getHelpStyle() override;
@@ -3398,7 +3387,7 @@ index 407aaf4..ea0d04d 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +140,84 @@ private:
+@@ -137,6 +141,83 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3433,12 +3422,11 @@ index 407aaf4..ea0d04d 100644
 +	bool mHomeNeedsRefresh;
 +
 +	std::vector<SwitchHomeTile> mHomeTiles;
-+	std::vector<std::shared_ptr<ImageComponent>> mTileCardBgs;
++	std::vector<std::shared_ptr<NinePatchComponent>> mTileCardBgs;
 +	std::vector<std::shared_ptr<ImageComponent>> mTileIcons;
 +	std::vector<std::shared_ptr<TextComponent>> mTileFallbackLabels;
 +	std::vector<std::shared_ptr<ImageComponent>> mTileFavBadges;
-+	std::shared_ptr<ImageComponent> mTileSelFrame;
-+	std::shared_ptr<ImageComponent> mTileSelGlow;
++	std::shared_ptr<NinePatchComponent> mTileSelFrame;
 +	std::shared_ptr<TextComponent> mHomeTitle;
 +	std::shared_ptr<TextComponent> mHomeSub;
 +	std::shared_ptr<ImageComponent> mFooterLine;
@@ -3530,7 +3518,7 @@ index 59153c8..f0080d3 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..48319c5 100644
+index ceb4e6e..bb8d51e 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,25 @@
@@ -3716,7 +3704,7 @@ index ceb4e6e..48319c5 100644
 +
 +		auto art = std::make_shared<ImageComponent>(mWindow, true, false);
 +		art->onShow();
-+		art->setRoundCorners(0.08f);
++		art->setRoundCorners(0.06f);
 +		art->setColor(0xFFFFFFFF);
 +		art->setAllowFading(false);
 +		mGridArts.push_back(art);
@@ -3753,7 +3741,7 @@ index ceb4e6e..48319c5 100644
 +	mGridPageBtnBg.clear(); mGridPageBtnTxt.clear();
 +	for (int i = 0; i < 2; i++)
 +	{
-+		auto bg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/ninepatch-card.png"), 0x43444BFF, 0x43444BFF);
++		auto bg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), 0x43444BFF, 0x43444BFF);
 +		bg->setCornerSize(Vector2f(12.0f, 12.0f));
 +		mGridPageBtnBg.push_back(bg);
 +
@@ -4259,16 +4247,60 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..8cd4f0b 100644
+index 6b10fc8..02dabaa 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,8 @@
  #include "Window.h"
 +#include "utils/SwitchTheme.h"
++#include "utils/FileSystemUtil.h"
++#include <cstdlib>
++#include <cstdio>
  
  #include "components/HelpComponent.h"
  #include "components/ImageComponent.h"
-@@ -1030,6 +1031,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+@@ -212,8 +216,40 @@ void Window::textInput(const char* text)
+ 		peekGui()->textInput(text);
+ }
+ 
++static void v168WindowSoftSleepWakeNow()
++{
++	::remove("/tmp/v168-sleep-on");
++	int bright = atoi(Utils::FileSystem::readAllText("/tmp/v168-sleep-bright").c_str());
++	if (bright < 1 || bright > 13) bright = 8;
++	Utils::FileSystem::writeAllText("/sys/class/backlight/backlight/brightness", std::to_string(bright) + "\n");
++
++	std::string gov = Utils::FileSystem::readAllText("/tmp/v168-cpu-gov");
++	while (!gov.empty() && (gov.back() == '\n' || gov.back() == '\r' || gov.back() == ' ')) gov.pop_back();
++	if (gov.empty() || gov == "powersave") gov = "ondemand";
++	::remove("/tmp/v168-cpu-gov");
++	for (int i = 0; i < 8; i++)
++	{
++		const std::string gp = "/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/scaling_governor";
++		if (Utils::FileSystem::exists(gp))
++			Utils::FileSystem::writeAllText(gp, gov + "\n");
++	}
++	(void)system("iw dev wlan0 set power_save off >/dev/null 2>&1");
++}
++
+ void Window::input(InputConfig* config, Input input)
+ {
++	// V168 Switch 软休眠：无论上层是否压着设置页/键盘，任意按键立即唤醒并吞掉本次输入
++	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	{
++		if (input.value != 0)
++		{
++			v168WindowSoftSleepWakeNow();
++			mSleeping = false;
++			mTimeSinceLastInput = 0;
++			cancelScreenSaver();
++		}
++		return;
++	}
+ 	if (config == nullptr)
+ 		return;
+ 	
+@@ -1030,6 +1066,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
  		}
  	}
  
@@ -4298,8 +4330,26 @@ index 6b10fc8..8cd4f0b 100644
  	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
  	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
  
+@@ -1421,6 +1480,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
+ 
+ bool Window::processMouseButton(int button, bool down, int x, int y)
+ {
++	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	{
++		if (down)
++		{
++			v168WindowSoftSleepWakeNow();
++			mSleeping = false;
++			mTimeSinceLastInput = 0;
++			cancelScreenSaver();
++		}
++		return true;
++	}
+ 	auto point = Renderer::physicalScreenToRotatedScreen(x, y);
+ 
+ 	mLastMousePoint.x() = point.x(); mLastMousePoint.y() = point.y();
 diff --git a/es-core/src/components/ButtonComponent.cpp b/es-core/src/components/ButtonComponent.cpp
-index 7dba36c..e090ae5 100644
+index 7dba36c..6927a0a 100644
 --- a/es-core/src/components/ButtonComponent.cpp
 +++ b/es-core/src/components/ButtonComponent.cpp
 @@ -6,6 +6,7 @@
@@ -4316,8 +4366,8 @@ index 7dba36c..e090ae5 100644
  
 +	if (SwitchUI::active())
 +	{
-+		mBox.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
-+		mBox.setCornerSize(Vector2f(16.0f, 16.0f));
++		mBox.setImagePath(SwitchUI::asset("ui/hos-card.png"), false);
++		mBox.setCornerSize(Vector2f(14.0f, 14.0f));
 +		mFont = Font::get((int)(Renderer::getScreenHeight() * 0.032f), SwitchUI::fontPath());
 +		mTextColorUnfocused = SwitchUI::btnText();
 +		mTextColorFocused = SwitchUI::btnFocusText();
@@ -4375,7 +4425,7 @@ index 7dba36c..e090ae5 100644
  
 +	if (SwitchUI::active())
 +	{
-+		mBox.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
++		mBox.setImagePath(SwitchUI::asset("ui/hos-card.png"), false);
 +	}
 +	else
 +		mBox.setImagePath(mFocused ? ThemeData::getMenuTheme()->Button.filledPath : ThemeData::getMenuTheme()->Button.path);
@@ -4394,7 +4444,7 @@ index 7dba36c..e090ae5 100644
  	else
  	{
 diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
-index 62af564..c46a2b4 100644
+index 62af564..d74b216 100644
 --- a/es-core/src/components/ComponentList.cpp
 +++ b/es-core/src/components/ComponentList.cpp
 @@ -1,4 +1,5 @@
@@ -4415,10 +4465,10 @@ index 62af564..c46a2b4 100644
 +
 +ComponentList::ComponentList(Window* window) : IList<ComponentListRow, std::string>(window, LIST_SCROLL_STYLE_SLOW, LIST_NEVER_LOOP), mScrollbar(window), mSelRowBg(window), mSelRowFrame(window)
 +{
-+	mSelRowBg.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
-+	mSelRowFrame.setImagePath(SwitchUI::asset("ui/ninepatch-frame.png"), false);
-+	mSelRowBg.setCornerSize(Vector2f(14.0f, 14.0f));
-+	mSelRowFrame.setCornerSize(Vector2f(14.0f, 14.0f));
++	mSelRowBg.setImagePath(SwitchUI::asset("ui/hos-card.png"), false);
++	mSelRowFrame.setImagePath(SwitchUI::asset("ui/hos-frame.png"), false);
++	mSelRowBg.setCornerSize(Vector2f(18.0f, 18.0f));
++	mSelRowFrame.setCornerSize(Vector2f(18.0f, 18.0f));
  	mHotRow = -1;
  	mPressedRow = -1;
  	mPressedPoint = Vector2i(-1, -1);
@@ -4699,7 +4749,7 @@ index 3d05e67..b382cda 100644
  	// Fix size if the Title Image replaces the title
  	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
 diff --git a/es-core/src/guis/GuiMsgBox.cpp b/es-core/src/guis/GuiMsgBox.cpp
-index 45c12d4..407f47b 100644
+index 45c12d4..4164bf7 100644
 --- a/es-core/src/guis/GuiMsgBox.cpp
 +++ b/es-core/src/guis/GuiMsgBox.cpp
 @@ -5,6 +5,7 @@
@@ -4718,8 +4768,8 @@ index 45c12d4..407f47b 100644
 +	if (SwitchUI::active())
 +	{
 +		mImage = nullptr;
-+		mBackground.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
-+		mBackground.setCornerSize(Vector2f(22.0f, 22.0f));
++		mBackground.setImagePath(SwitchUI::asset("ui/hos-card.png"), false);
++		mBackground.setCornerSize(Vector2f(20.0f, 20.0f));
 +		mBackground.setCenterColor(SwitchUI::dialogBg());
 +		mBackground.setEdgeColor(SwitchUI::dialogBg());
 +
@@ -4842,6 +4892,84 @@ index 45c12d4..407f47b 100644
  
  	mGrid.setSize(mSize);
  
+diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
+index 5f7555d..8e751f7 100644
+--- a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
++++ b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
+@@ -4,6 +4,8 @@
+ #include "Log.h"
+ #include "LocaleES.h"
+ #include "SystemConf.h"
++#include "utils/SwitchTheme.h"
++#include "resources/Font.h"
+ 
+ #define OSK_WIDTH (Renderer::ScreenSettings::fullScreenMenus() ? Renderer::getScreenWidth() : Renderer::getScreenWidth() * 0.78f)
+ #define OSK_HEIGHT (Renderer::ScreenSettings::fullScreenMenus() ? Renderer::getScreenHeight() : Renderer::getScreenHeight() * 0.60f)
+@@ -114,7 +116,13 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
+ 	addChild(&mBackground);
+ 	addChild(&mGrid);
+ 
+-	mTitle = std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(title), theme->Title.font, theme->Title.color, ALIGN_CENTER);
++	mTitle = std::make_shared<TextComponent>(mWindow, SwitchUI::active() ? title : Utils::String::toUpper(title), theme->Title.font, theme->Title.color, SwitchUI::active() ? ALIGN_LEFT : ALIGN_CENTER);
++	if (SwitchUI::active())
++	{
++		mTitle->setFont(Font::get(28, SwitchUI::fontPath()));
++		mTitle->setColor(SwitchUI::text());
++		mTitle->setPadding(Vector4f(4.0f, 0.0f, 0.0f, 0.0f));
++	}
+ 	
+ 	mKeyboardGrid = std::make_shared<ComponentGrid>(mWindow, Vector2i(kbUs[0].size(), kbUs.size() / BUTTON_LAYER_SIZE));
+ 
+@@ -217,7 +225,7 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
+ 				else
+ 					button = makeButton(lower, upper, lowerAlted, upperAlted);
+ 
+-				button->setPadding(Vector4f(BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f));
++				button->setPadding(SwitchUI::active() ? Vector4f(5.0f, 5.0f, 5.0f, 5.0f) : Vector4f(BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f, BUTTON_GRID_HORIZ_PADDING / 4.0f));
+ 				button->setRenderNonFocusedBackground(false);
+ 				buttons.push_back(button);
+ 
+@@ -315,6 +323,40 @@ void GuiTextEditPopupKeyboard::onSizeChanged()
+ {
+ 	GuiComponent::onSizeChanged();
+ 
++	if (SwitchUI::active())
++	{
++		mBackground.setImagePath(SwitchUI::asset("ui/hos-card.png"), false);
++		mBackground.setCornerSize(0.0f, 0.0f);
++		mBackground.setEdgeColor(SwitchUI::bg());
++		mBackground.setCenterColor(SwitchUI::bg());
++		mBackground.setPosition(0.0f, 0.0f);
++		mBackground.setSize(mSize.x(), mSize.y());
++
++		const float marginX = mSize.x() * 0.024f;
++		const float topPad = mSize.y() * 0.018f;
++		const float bottomPad = mSize.y() * 0.034f;
++		const float textH = mText->getSize().y();
++		const float titleRowH = mTitle->getFont()->getHeight() + 22.0f;
++		const float textRowH = textH + 26.0f;
++		const float gridW = mSize.x() - marginX * 2.0f;
++		const float gridH = mSize.y() - topPad - bottomPad;
++		const float kbAreaH = Math::max(200.0f, gridH - titleRowH - textRowH);
++
++		mText->setSize(gridW, textH);
++		mGrid.setPosition(marginX, topPad);
++		mGrid.setRowHeight(0, titleRowH, false);
++		mGrid.setRowHeight(1, textRowH, false);
++		mGrid.setRowHeight(2, kbAreaH, false);
++		mGrid.setRowHeight(3, 0.01f, false);
++		mGrid.setRowHeight(4, 0.01f, false);
++		mGrid.setRowHeight(5, 0.01f, false);
++		mGrid.setSize(gridW, gridH);
++
++		const auto pos = mKeyboardGrid->getPosition();
++		mKeyboardGrid->setPosition(0.0f, pos.y() + 4.0f);
++		mKeyboardGrid->setSize(gridW, kbAreaH - 8.0f);
++		return;
++	}
+ 	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
+ 
+ 	mText->setSize(mSize.x() - (2 * OSK_PADDINGX), mText->getSize().y());
 diff --git a/es-core/src/utils/FileSystemUtil.cpp b/es-core/src/utils/FileSystemUtil.cpp
 index ba62f7e..46a40b9 100644
 --- a/es-core/src/utils/FileSystemUtil.cpp
