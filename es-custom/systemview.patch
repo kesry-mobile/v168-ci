@@ -3441,7 +3441,7 @@ index 59153c8..54ee254 100644
  		selectedViewType = BASIC;
  	else if (viewPreference.compare("detailed") == 0)
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..764e987 100644
+index ceb4e6e..f93d985 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,23 @@
@@ -3786,7 +3786,7 @@ index ceb4e6e..764e987 100644
 +		headerText = mRoot->getSystem()->getFullName();
 +	if (!mCursorStack.empty())
 +	{
-+		FolderData* top = mCursorStack.top();
++		FileData* top = mCursorStack.top();
 +		if (top != nullptr && !mCursorStack.top()->getName().empty() && headerText != top->getName())
 +			headerText = top->getName();
 +	}
