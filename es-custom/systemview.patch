@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..68c95fb 100644
+index a7eafe4..53c48b0 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -3001,7 +3001,7 @@ index a7eafe4..68c95fb 100644
 +	}
 +	mHomeConsole->setColor(SwitchUI::textSub());
 +	mHomeConsole->setOrigin(0.5f, 0.5f);
-+	mHomeConsole->setMaxSize(W * 0.04f, H * 0.032f);
++	mHomeConsole->setSize(W * 0.034f, H * 0.03f);
 +	mHomeConsole->setPosition(W * 0.06f, H * 0.948f);
 +	mHomeConsole->render(trans);
 +
