@@ -1233,3 +1233,49 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-ui-prefs` 一次性标记升级为 **v6**（`/storage/.cache/.v168-ui-prefs-v6`），升级刷机保留旧 `/storage` 的设备首次开机一次性写入 `ThemeSet=New-Switch2`、`GamelistViewStyle=basic`、`FullScreenMenu=true`、`ShowHelpPrompts=true`、`EnableSounds=true`、`InvertButtons=false`（不覆盖用户之后改的 `subset.color-scheme` 深浅色偏好），成功后清理 v2~v5 旧标记。
   - quirk `001-device_config` 每次开机建立内置主题软链前，若发现 `/storage/.config/emulationstation/themes/<主题>` 是**实体目录而非软链**先删除再 `ln -sfn`，避免旧目录挡住新包 `/usr/share/themes` 软链导致刷机后仍用旧主题。
 - **刷机与当前真机状态说明**：内核分支与 initramfs 逻辑未变，更新只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`；会盖掉共用 `linux` 分区的 Debian）。**当前测试手机尚未刷写 rootfs 分区**（用户要求能不重启就不重启）：手机上通过单文件 `mount --bind` 热挂载运行着与包内完全相同的定稿二进制（sha `026832f7b3f415fb…`），主题已同步在可写的 `/storage/.config/emulationstation/themes/New-Switch2`（与仓库 `themes/New-Switch2` 内容一致），手机重开会失效（需刷一次上面的新 rootfs 永久固化；不刷前重开会回到手机原 rootfs 二进制）。手机当前停留在干净浅色 Switch 应用磁贴首页、背光 8、音量 6% 低音量、电池正常充电中、USB OTG 保持 auto/device 未开启 host。
+
+### 11.18 2026-12-31 首页底栏按官方 Switch 彩色线稿风格重做 + 其余子界面逐项补测（ES 定稿 sha `6fd4f13e2f91…`）
+
+#### 11.18.1 首页底部工具栏：按官方 `ResidentMenu` 彩色线稿底栏重做
+
+用户要求「首页这几个工具栏按照 switch 主界面来做」。再次对照从网上拉取的官方 `ResidentMenu` 深/浅色参考图逐像素测量：
+- **圆底颜色实测**：浅色模式圆底是纯白 `rgb(255,255,255)`（`#FFFFFF`）；深色模式圆底是中灰 `rgb(80,80,80)`（**`#505050`**）。
+- **图标是彩色线稿而非粗实心单色**：官方底栏图标的典型特征为「细/中线宽彩色线稿 + 大留白」——红、绿、橙、蓝、青彩色线稿图标，齿轮与电源用中性灰（实测深色齿轮/电源主色 `rgb(220,220,220)` ≈ `#DCDCDC`、浅色 `rgb(110,120,120)` ≈ `#6E7878`），图标内尺寸约占圆直径一半。左下角官方是 68×29px 的掌机双柄轮廓小图标（bbox `x=55..123, y=669..698`）。
+- **本次实现**（替换原来的粗实心白色/单色图标）：
+  - 新增 7 个矢量线稿图标 `themes/New-Switch2/_inc/bar/s2bar0.svg`～`s2bar6.svg`（SVG 内自带线稿色，C++ 用白色 tint `0xFFFFFFFF` 保留原生彩色；齿轮/电源 SVG 用纯白再按深浅色 tint 成 `0x6E7878FF`/`0xDCDCDCFF`）：依次为**珊瑚红爱心线稿（收藏）`#EE4C3D`、绿色 Wi-Fi 信号线稿 `#44B53C`、蓝色手柄线稿 `#1E90E8`、橙色放大镜线稿 `#F06830`、青色扳手线稿 `#1EAEA8`、中性灰齿轮线稿、中性灰电源符号线稿**。功能索引与 `activateSwitchBar` 点击映射完全不变。
+  - `SystemView` 底栏圆底改 `light ? 0xFFFFFFFF : 0x505050FF`；图标尺寸改 `dia * 0.50`（留白与官方一致）；选中圆图标仍有细青色外圈提示焦点。
+  - 左下小图标换 `_inc/icons/console-outline.svg`（双柄掌机线稿，无品牌 logo，白色描边按 `SwitchUI::text()` tint 深白浅黑），尺寸与位置按实测 bbox 精确放置 `W*0.053, H*0.04` at `(W*0.043, H*0.928)`。
+  - 真机浅色和深色首页均截图核验：白圆/中灰圆 + 彩色线稿观感与官方 `ResidentMenu` 底栏一致、左下掌机轮廓图标大小清晰（手机可删假 ROM 后落在 6 彩色应用磁贴页，底栏与软件排页的底栏相同）。
+  - **顺手汉化**：`游戏合辑设置` / `元数据抓取器` 等多选列表右侧原显示英文 `3 SELECTED`/`1 SELECTED`（上游 `ngettext("%i SELECTED")` 中文未翻译），在 `OptionListComponent.h` 对 `Language` 以 `zh` 开头时改为 `已选 %i 项`，真机截图确认显示 **`已选 3 项` / `已选 1 项`**。
+
+#### 11.18.2 其余子界面逐项点测（新增页面均截图看过、底部返回按钮坐标逐一核实）
+
+使用校准后的绝对指针（`UI_ABS_SETUP` 设置 `resolution`，`libinput debug-events` 验证 `POINTER_MOTION_ABSOLUTE` 百分比 = `x/1280, y/720` 精确 1:1），严格「点一步 → 截图核对 → 再点底部返回」，纯触屏无手柄测试：
+- 安全红线全程遵守：没点「退出」行（不是子界面）、没点开始抓取/更新、没碰 OTG 开关、没开始手柄映射、没配对/删除手柄或清除咪咕绑定、没启动任何游戏、没改音量/网络/时区/语言/屏保设置（测试期间系统 Master 静音为 0%，结束后恢复 **6% 低音量不静音**）。
+- **主菜单子页（点进去 + 底部「返回」纯触屏退出均通过）**：
+  - `游戏合辑设置`：分组行/开关/排序值显示正常，底部单「返回」`(640,658)` 干净回主菜单。
+  - `声音设置`：系统音量滑条（静音测试时 0%）、音乐音量、开关组均按 HOS 配色显示，底部单「返回」`(640,658)` 退出正常。
+  - `网络设置`：IP 地址 `192.168.1.16`、网络状态「已连接」、启用 Wi-Fi 开关等显示正常（顶部分组标题沿用上游「系统信息（CPU/GPU）」字样属上游命名，不影响布局与返回），底部单「返回」退出正常，网络连接全程未断（IP 保持 `192.168.1.16`）。
+  - `元数据抓取器`：顶部 Tab `抓取封面元数据 / 选项 / 账户` + 筛选行 + 底部**双按钮**布局干净（`开始抓取` 左、`返回` 右）；发现盲点坐标 `(640,658)` 会落在两按钮中间缝里（所以没退出也没误点抓取），按实测右侧「返回」中心 **`(719,660)`** 点击后干净回主菜单，全程未开始抓取。页内计数 `1 SELECTED` 也已随上面修复一并汉化为「已选 N 项」。
+  - `更新和下载`：只打开截图看布局（下载项 `主题`、`The Bezel Project`，`检查更新`/`强制下次检查更新` 均关闭、`开始更新` 行**从未点击**），点底部单「返回」`(640,658)` 干净回主菜单。
+  - `系统设置`：只点第一行只读子页 **`系统信息（CPU/GPU）`** 进入并截图（显示 `V168`、`MediaTek MT6737T (4x Cortex-A53)`、CPU 频率/最大频率、`ARM Mali-T720 MC2 (Panfrost)`、内存 1915 MB 等，底部单「返回」干净），然后**底部「返回」三连点**从 `系统信息 → 系统设置 → 主菜单 → 首页` 一路纯触屏干净退回首页（有最终截图确认）。语言/时区/省电模式选择器未碰。
+- **手柄相关子页**：
+  - `手柄和蓝牙设置` 子项 `手柄按键映射`：点进去弹出深色 HOS 圆角说明确认框（`确定` 青 / `取消` 灰），点「取消」`(748,535)` 未进入映射流程，再点底部「返回」回主菜单。
+  - 之前已测的 `咪咕手柄`、`手柄检测`、`USB OTG 模式`（只进出不碰开关）在本轮新二进制同一交互逻辑下保持可达与可退出。
+- **游戏网格与选项子界面**：底栏第 5 个圆图标「工具」（`s2bar4` 青色扳手图标，中心 `(648,545)`）点击进入 **Tools 5×2 深色封面网格**（17 款工具、`1/2` 页码胶囊、顶部/底部单细线、右下 `+ 选项 B 返回 A 启动` 深色提示清晰）；点右下 `+ 选项` 提示 **`(1048,675)`** 打开 `GuiGameOptions`（标题 `File Manager`，行 `启动 / 寻找类似游戏… / 删除游戏 / 添加到 收藏 / 抓取封面元数据 / 编辑此游戏元数据`、底部「返回」）——未点启动/删除/抓取行，点底部「返回」`(640,658)` 干净回网格，再点网格右下「B 返回」提示干净回首页。
+
+#### 11.18.3 热挂载排障经验补充（测试工具链记录，供以后复用）
+
+- **uinput 鼠标一定要调 `UI_DEV_SETUP` + `UI_ABS_SETUP`（28B 含 `resolution=1`）**：用 legacy `uinput_user_dev` 结构体写 `absmax` 创建的鼠标，libinput 报 `cap:p` 但**不带 `calib`**，注入 `ABS_X/Y` 时 `libinput debug-events` **完全不发 `POINTER_MOTION_*` 事件**，只发 `BTN_LEFT`，导致 SDL 一直在旧光标位置点击（之前反复点到 `k` 键多出字符就是旧光标停在 `k` 上，并非坐标缩放也不是 C++ 点击 bug）。改用 `UI_ABS_SETUP` 后 libinput 报 `cap:p ... calib` 并正确发 `POINTER_MOTION_ABSOLUTE`，`hitTest`/`mIsMouseOver` 与按下松开全部正常，`ButtonComponent` 单击一次即触发。
+- **别把虚拟键盘键位当 B 返回盲按**：本机 `es_input.cfg` 键盘 `a`=`x`（SDL 120，Linux KEY_X 45）、`b`=`z`（SDL 122，Linux KEY_Z 44）；另外 sway 键盘映射下 uinput 键码行为与直觉不同，在 Wi-Fi 页误用键盘测“返回”曾误触发 `连接` 弹出密码框。子界面验收统一用校准鼠标点屏幕按钮最稳，且每步截图确认避免误点「连接/开始」类按钮。
+- 测试前保持系统静音（`amixer sset Master 0%`），测完全部结束后恢复低音量 6% 并 unmute。
+
+#### 11.18.4 定制 ES 与 rootfs CI 产物（本轮最新全绿，替代 11.17.4 作为最新下载）
+
+- 定制 ES：上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom` 分支最终提交 **`c4070d00e63472c570f83fee6aaecbcc2c4a4fea`**（`systemview.patch` 含 `git add -N` 全部新文件，干净上游树 `git apply --check` 通过）的 **`build-es-custom` run `52822553701`** completed/success，artifact `es-custom-bin` ID **`18271090936`**（CRC32 与 CI `sha256.txt` 双重核验通过；中间纯底栏版 run `52820502783` 也曾全绿并在真机截图核验过底栏视觉）。
+  - 二进制大小：**10,559,536 B**，sha256 **`6fd4f13e2f910ed580414e4be2ab8ce1783586f802a7ad2d192345741045c793`**（`rocknix/prebuilt/emulationstation` 与 `build-rootfs.sh` `PATCHED_ES_SHA256` 已同步此值，rootfs CI 强哈希自检通过）。
+- `main` 出包提交 **`eaa95e3`**（完整 `eaa95e3aa63b01195474dac95b96a2d9aa22862d`），`rocknix.yml` **run `52824647051`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52824647051）**全绿 completed/success**（含包内 ES 强哈希断言与主题/系统自检）：
+  - Artifact `v168-rocknix`：**ID `18272271756`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52824647051/artifacts/18272271756）
+  - `v168-rocknix-rootfs.simg`：**2,250,897,392 B**，sha256 `d4593bf84e0c160f4c2c7a339b4c6320f26a56a1fe0b76d77aafdfb4793b1cc7`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `8ecc8081c6574ac1cf93629c36b4f8ae41bee23d82aaaa91245751a1dd84efc8`
+- **当前手机状态**：仍按用户「能不重启就不重启」要求通过单层 `mount --bind` 运行上述同一哈希二进制（已核对 `/proc/<pid>/exe` sha256 一致），可写目录主题已包含全部新 SVG 图标，停留在**浅色 Switch 首页（新彩色线稿底栏）**，背光 8、音量 6% 低音量不静音、电池 100% 正常、OTG `auto/device/0`；手机 `/tmp` 测试脚本与截图已全部清理。永久固化只需刷 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
