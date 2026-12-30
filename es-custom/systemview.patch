@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..53c48b0 100644
+index a7eafe4..0622305 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2741,7 +2741,7 @@ index a7eafe4..53c48b0 100644
 +	mFooterLine->setColor(SwitchUI::line());
 +	mFooterLine->setAllowFading(false);
 +
-+	const char* barFiles[7] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
++	const char* barFiles[7] = { "s2bar0.svg", "s2bar1.svg", "s2bar2.svg", "s2bar3.svg", "s2bar4.svg", "s2bar5.svg", "s2bar6.svg" };
 +	const std::string circleSprite = themeDir + "/_inc/bar/circle.png";
 +	const std::string barDir = themeDir + "/_inc/bar/";
 +
@@ -2971,15 +2971,15 @@ index a7eafe4..53c48b0 100644
 +
 +		auto bg = mBarBgs[i];
 +		bg->setOrigin(0.0f, 0.0f);
-+		bg->setColor(SwitchUI::circleBg());
++		bg->setColor(SwitchUI::light() ? 0xFFFFFFFF : 0x505050FF);
 +		bg->setSize(dia, dia);
 +		bg->setPosition(cx - dia * 0.5f, cy - dia * 0.5f);
 +		bg->render(trans);
 +
 +		auto ic = mBarIcons[i];
 +		ic->setOrigin(0.0f, 0.0f);
-+		const float gd = dia * 0.52f;
-+		ic->setColor(i == 0 ? 0xFF4D6AFF : SwitchUI::iconOnCircle());
++		const float gd = dia * 0.50f;
++		ic->setColor(i < 5 ? 0xFFFFFFFF : (SwitchUI::light() ? 0x6E7878FF : 0xDCDCDCFF));
 +		ic->setSize(gd, gd);
 +		ic->setPosition(cx - gd * 0.5f, cy - gd * 0.5f);
 +		ic->render(trans);
@@ -2995,14 +2995,14 @@ index a7eafe4..53c48b0 100644
 +	{
 +		mHomeConsole = std::make_shared<ImageComponent>(mWindow, true, false);
 +		mHomeConsole->onShow();
-+		mHomeConsole->setImage(SwitchUI::asset("bar/bar2-pad.png"));
-+		mHomeConsole->setColor(SwitchUI::textSub());
++		mHomeConsole->setImage(SwitchUI::asset("icons/console-outline.svg"));
++		mHomeConsole->setColor(SwitchUI::text());
 +		mHomeConsole->setAllowFading(false);
 +	}
-+	mHomeConsole->setColor(SwitchUI::textSub());
-+	mHomeConsole->setOrigin(0.5f, 0.5f);
-+	mHomeConsole->setSize(W * 0.034f, H * 0.03f);
-+	mHomeConsole->setPosition(W * 0.06f, H * 0.948f);
++	mHomeConsole->setColor(SwitchUI::text());
++	mHomeConsole->setOrigin(0.0f, 0.0f);
++	mHomeConsole->setSize(W * 0.053f, H * 0.04f);
++	mHomeConsole->setPosition(W * 0.043f, H * 0.928f);
 +	mHomeConsole->render(trans);
 +
 +	if (mPowerMenuOpen)
