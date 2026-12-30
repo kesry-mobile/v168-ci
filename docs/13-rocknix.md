@@ -1148,9 +1148,17 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 - 源码基线与 CMake 参数同 11.1（上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom/systemview.patch`；本机按仓库硬规则不在本地编译，补丁在本地用上游基线 `git diff` 生成并在干净上游树上 `git apply --check` 通过后推送）。
 - `es-custom` 分支提交链：`490941a`（首次推送，编译时 `BasicGameListView` 一处 `mCursorStack.top()` 误写为 `FolderData*` 报错，`mCursorStack` 实为 `std::stack<FileData*>`）→ `fafd738`（网格行距微调，CI 被并发取消）→ `d918ed3`（修为 `FileData*`，run `52669747131` 全绿，哈希 `b54cec34…`）→ **`16c9c22`**（补上电源菜单与软休眠开/关、唤醒时同步刷新底部帮助提示，避免电源遮罩上残留旧提示或被误点；`build-es-custom` **run `52670833481` 全绿**，全部编译目标链接完成）。
 - 新二进制：`rocknix/prebuilt/emulationstation`，**10,494,000 B**，sha256 **`9fadd5179afa55b4cfc4cec44d500cc322758bd194643054d665d5e218502233`**（与 CI `out-bin/sha256.txt` 一致；`ldd` 依赖与上一版相同，无新增外部库）。
-- `rocknix` 镜像构建与产物哈希：见下方“CI 镜像产物”（本提交推送 `main` 触发后回填）。
+### 11.16.7 CI 镜像产物（全绿）
 
-#### 11.16.7 刷机与真机验收清单（待上机）
+- **`rocknix` 工作流 run `52671508540`**（v168-ci 提交 `5ef8698`）completed/success，内核 `v168-rocknix-7.0.10` 未变；所有 `build-rootfs.sh` 自检（含新加的 `swbar1` / Noto 字体引用断言、`es_settings.cfg` XML 解析校验、ES 强 SHA256 断言）全部通过。
+- Artifact `v168-rocknix`：**ID `18207843128`**（`https://github.com/kesry-mobile/v168-ci/actions/runs/52671508540/artifacts/18207843128`）：
+  - `v168-rocknix-rootfs.simg`：**2,250,868,720 B**，sha256 `1c21814f49d134da9646bce76c340535c6f80502a8a53ce8f3a1a9f22b31a070`
+  - `boot-rocknix-v168.img`：10,936,320 B，sha256 `f34a83335282ee8b049c2e6d0cdb877dde66f8853e391496cd77b4d89df34745`
+  - `SYSTEM`（squashfs）：2,231,169,024 B，sha256 `6dad9c44b554aea02531f3b391c95512177f72ab3105a92815903b28a5bec06c`
+  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`
+- **本次 UI 重构只改用户态与主题，内核/initramfs 未变**：从上一版更新只需 `fastboot flash linux v168-rocknix-rootfs.simg`（旧 `boot` 可沿用，也可同刷 `boot-rocknix-v168.img`）。注意：刷 `linux` 分区会盖掉该分区上的 Debian（ROCKNIX 线与 Debian 线共用 `linux` 分区）。
+
+#### 11.16.8 刷机与真机验收清单（待上机）
 
 本次未改内核与 initramfs，**只刷 `linux` 分区 rootfs 即可**（不清 `/storage`）：
 
