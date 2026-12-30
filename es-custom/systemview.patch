@@ -1942,7 +1942,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..ce1b070 100644
+index a7eafe4..58e768b 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2397,7 +2397,7 @@ index a7eafe4..ce1b070 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1993,976 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1993,972 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2499,12 +2499,13 @@ index a7eafe4..ce1b070 100644
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ic->onShow();
++		ic->setRoundCorners(0.06f);
 +		ic->setImage(iconPath.empty() ? defaultGameCover : iconPath);
 +		ic->setColor(0xFFFFFFFF);
 +		ic->setAllowFading(false);
 +		mTileIcons.push_back(ic);
 +
-+		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(18, fontPath), SwitchUI::text(), ALIGN_CENTER);
++		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(more ? 26 : 18, fontPath), SwitchUI::text(), ALIGN_CENTER);
 +		fl->setMultiLine(TextComponent::MULTILINE);
 +		fl->setHorizontalAlignment(ALIGN_CENTER);
 +		fl->setVerticalAlignment(ALIGN_CENTER);
@@ -2808,17 +2809,12 @@ index a7eafe4..ce1b070 100644
 +		}
 +		else if (t.isMore)
 +		{
-+			ic->setVisible(true);
-+			ic->setColor(0xFFFFFFFF);
-+			ic->setMaxSize(sz * 0.50f, sz * 0.50f);
-+			ic->setPosition(cx, cy - sz * 0.10f);
-+			ic->render(trans);
-+
++			ic->setVisible(false);
 +			auto fl = mTileFallbackLabels[i];
 +			fl->setColor(SwitchUI::text());
 +			fl->setText("更多");
-+			fl->setSize(sz * 0.88f, sz * 0.24f);
-+			fl->setPosition(cx - sz * 0.44f, cy + sz * 0.20f);
++			fl->setSize(sz * 0.86f, sz * 0.50f);
++			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.25f);
 +			fl->render(trans);
 +		}
 +		else if (!t.isFallbackIcon)
@@ -3375,7 +3371,7 @@ index a7eafe4..ce1b070 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..92d4d43 100644
+index 407aaf4..ea0d04d 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,7 @@
@@ -3394,7 +3390,15 @@ index 407aaf4..92d4d43 100644
  class VideoVlcComponent;
  
  struct SystemViewData
-@@ -137,6 +139,84 @@ private:
+@@ -57,6 +59,7 @@ public:
+ 	// Help
+ 	std::vector<HelpPrompt> getHelpPrompts() override;
+ 	virtual HelpStyle getHelpStyle() override;
++	bool v168OverlayMenuOpen() const { return mSwitchHome && (mPowerMenuOpen || mSoftSleep); }
+ 
+ 	// Mouse support
+ 	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
+@@ -137,6 +140,84 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3480,7 +3484,7 @@ index 407aaf4..92d4d43 100644
  
  #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
 diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
-index 59153c8..54ee254 100644
+index 59153c8..f0080d3 100644
 --- a/es-app/src/views/ViewController.cpp
 +++ b/es-app/src/views/ViewController.cpp
 @@ -350,6 +350,20 @@ void ViewController::playViewTransition(bool forceImmediate)
@@ -3515,6 +3519,16 @@ index 59153c8..54ee254 100644
  	if (viewPreference.compare("basic") == 0)
  		selectedViewType = BASIC;
  	else if (viewPreference.compare("detailed") == 0)
+@@ -1292,7 +1310,8 @@ std::vector<HelpPrompt> ViewController::getHelpPrompts()
+ 
+ 	prompts = mCurrentView->getHelpPrompts();
+ 
+-	if (!UIModeController::getInstance()->isUIModeKid())
++	auto* v168Sv = dynamic_cast<SystemView*>(mCurrentView.get());
++	if (!UIModeController::getInstance()->isUIModeKid() && !(v168Sv && v168Sv->v168OverlayMenuOpen()))
+ 		prompts.push_back(HelpPrompt("start", _("MENU"), [&] { mWindow->pushGui(new GuiMenu(mWindow)); }));
+ 
+ 	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
 index ceb4e6e..48319c5 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
