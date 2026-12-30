@@ -48,11 +48,13 @@ index 8ecafc4..0311efc 100644
  	{
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
-index 0000000..2ef0e0a
+index 0000000..9f48f96
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.cpp
-@@ -0,0 +1,580 @@
+@@ -0,0 +1,631 @@
 +#include "guis/GuiV168Migu.h"
++#include "components/NinePatchComponent.h"
++#include "utils/SwitchTheme.h"
 +#include "guis/GuiV168PadTest.h"
 +
 +#include "Window.h"
@@ -217,32 +219,38 @@ index 0000000..2ef0e0a
 +	mBg = std::make_shared<ImageComponent>(window, true, false);
 +	mBg->onShow();
 +	mBg->setImage(V168_WHITE_TEX);
-+	mBg->setColor(0x1B1E24FF);
++	mBg->setColor(SwitchUI::bg());
 +	mBg->setAllowFading(false);
 +
-+	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
-+	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
++	auto font = Font::get(23, SwitchUI::fontPath());
++	auto smallFont = Font::get(19, SwitchUI::fontPath());
 +
-+	mTitle = std::make_shared<TextComponent>(window, "咪咕手柄", font, 0x00C3E3FF, ALIGN_LEFT);
-+	mSubtitle = std::make_shared<TextComponent>(window, "", smallFont, 0xB8C0CCFF, ALIGN_LEFT);
++	mTitle = std::make_shared<TextComponent>(window, "咪咕手柄", Font::get(28, SwitchUI::fontPath()), SwitchUI::text(), ALIGN_LEFT);
++	mSubtitle = std::make_shared<TextComponent>(window, "", smallFont, SwitchUI::textSub(), ALIGN_LEFT);
 +	mTitle->setVerticalAlignment(ALIGN_CENTER);
 +	mSubtitle->setVerticalAlignment(ALIGN_CENTER);
 +
 +	for (int i = 0; i < POOL_SIZE; i++)
 +	{
-+		mRowBg[i] = std::make_shared<ImageComponent>(window, true, false);
-+		mRowBg[i]->onShow();
-+		mRowBg[i]->setImage(V168_WHITE_TEX);
-+		mRowBg[i]->setAllowFading(false);
-+		mLeftText[i] = std::make_shared<TextComponent>(window, "", font, 0xF2F4F8FF, ALIGN_LEFT);
-+		mRightText[i] = std::make_shared<TextComponent>(window, "", smallFont, 0xB8C0CCFF, ALIGN_RIGHT);
++		mRowBg[i] = std::make_shared<NinePatchComponent>(window, SwitchUI::asset("ui/hos-card.png"));
++		mRowBg[i]->setCornerSize(Vector2f(15.0f, 15.0f));
++		mRowFrame[i] = std::make_shared<NinePatchComponent>(window, SwitchUI::asset("ui/hos-frame.png"));
++		mRowFrame[i]->setCornerSize(Vector2f(15.0f, 15.0f));
++		mLeftText[i] = std::make_shared<TextComponent>(window, "", font, SwitchUI::text(), ALIGN_LEFT);
++		mRightText[i] = std::make_shared<TextComponent>(window, "", smallFont, SwitchUI::textSub(), ALIGN_RIGHT);
 +		mLeftText[i]->setVerticalAlignment(ALIGN_CENTER);
 +		mRightText[i]->setVerticalAlignment(ALIGN_CENTER);
 +		mRowRects[i][0] = mRowRects[i][1] = mRowRects[i][2] = mRowRects[i][3] = 0.0f;
 +	}
 +
-+	mFooter = std::make_shared<TextComponent>(window, "A 选择 · B 返回 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
-+	mToastText = std::make_shared<TextComponent>(window, "", smallFont, 0x00C3E3FF, ALIGN_CENTER);
++	mBackBg = std::make_shared<NinePatchComponent>(window, SwitchUI::asset("ui/hos-card.png"), SwitchUI::btnBg(), SwitchUI::btnBg());
++	mBackBg->setCornerSize(Vector2f(13.0f, 13.0f));
++	mBackTxt = std::make_shared<TextComponent>(window, "返回", Font::get(21, SwitchUI::fontPath()), SwitchUI::btnText(), ALIGN_CENTER);
++	mBackTxt->setVerticalAlignment(ALIGN_CENTER);
++	for (int i = 0; i < 4; i++) mBackRect[i] = 0.0f;
++
++	mFooter = std::make_shared<TextComponent>(window, "点选项目执行 · 点右上「返回」或列表底部「返回」退出", smallFont, SwitchUI::textSub(), ALIGN_CENTER);
++	mToastText = std::make_shared<TextComponent>(window, "", smallFont, SwitchUI::selRowText(), ALIGN_CENTER);
 +	mFooter->setVerticalAlignment(ALIGN_CENTER);
 +	mToastText->setVerticalAlignment(ALIGN_CENTER);
 +
@@ -441,10 +449,27 @@ index 0000000..2ef0e0a
 +			: ("共找到 " + std::to_string(mDevices.size()) + " 台设备 · [咪咕] 为名字像咪咕的手柄"));
 +	}
 +
++	mRows.push_back({"返回", mPage == 0 ? "退出咪咕手柄设置" : "返回咪咕手柄设置主页",
++		[this]() { goBack(); }, true});
++
 +	if (mCursor >= (int)mRows.size()) mCursor = (int)mRows.size() - 1;
 +	if (mCursor < 0) mCursor = 0;
 +	if (mCursor < mOffset) mOffset = mCursor;
 +	if (mCursor >= mOffset + MAX_VISIBLE) mOffset = mCursor - MAX_VISIBLE + 1;
++}
++
++void GuiV168Migu::goBack()
++{
++	if (mPage != 0)
++	{
++		mPage = 0;
++		mCursor = 0;
++		mOffset = 0;
++		mScanning = false;
++		rebuildRows();
++	}
++	else
++		closeSelf();
 +}
 +
 +void GuiV168Migu::doAction(int rowIndex)
@@ -503,15 +528,32 @@ index 0000000..2ef0e0a
 +	const float H = (float)Renderer::getScreenHeight();
 +	Transform4x4f trans = Transform4x4f::Identity();
 +
++	mBg->setColor(SwitchUI::bg());
 +	mBg->setSize(W, H);
 +	mBg->setPosition(0.0f, 0.0f);
 +	mBg->render(trans);
 +
-+	mTitle->setSize(W * 0.84f, H * 0.075f);
++	mBackRect[0] = W * 0.825f;
++	mBackRect[1] = H * 0.05f;
++	mBackRect[2] = W * 0.095f;
++	mBackRect[3] = H * 0.062f;
++	mBackBg->setCenterColor(SwitchUI::btnBg());
++	mBackBg->setEdgeColor(SwitchUI::btnBg());
++	mBackBg->setSize(mBackRect[2], mBackRect[3]);
++	mBackBg->setPosition(mBackRect[0], mBackRect[1]);
++	mBackBg->render(trans);
++	mBackTxt->setColor(SwitchUI::btnText());
++	mBackTxt->setSize(mBackRect[2], mBackRect[3]);
++	mBackTxt->setPosition(mBackRect[0], mBackRect[1]);
++	mBackTxt->render(trans);
++
++	mTitle->setColor(SwitchUI::text());
++	mTitle->setSize(W * 0.72f, H * 0.075f);
 +	mTitle->setPosition(W * 0.08f, H * 0.045f);
 +	mTitle->render(trans);
 +
-+	mSubtitle->setSize(W * 0.84f, H * 0.05f);
++	mSubtitle->setColor(SwitchUI::textSub());
++	mSubtitle->setSize(W * 0.72f, H * 0.05f);
 +	mSubtitle->setPosition(W * 0.08f, H * 0.118f);
 +	mSubtitle->render(trans);
 +
@@ -533,14 +575,26 @@ index 0000000..2ef0e0a
 +		mRowRects[slotRow][3] = rh;
 +
 +		const bool focus = (i == mCursor);
-+		const unsigned int bg = focus ? 0x00C3E3FF : 0x252932FF;
-+		const unsigned int fgL = focus ? 0x101820FF : 0xF2F4F8FF;
-+		const unsigned int fgR = focus ? 0x102020FF : 0xB8C0CCFF;
++		const unsigned int bg = focus ? SwitchUI::selRowFill() : SwitchUI::cardBg();
++		const unsigned int fgL = focus ? SwitchUI::selRowText() : SwitchUI::text();
++		const unsigned int fgR = focus ? SwitchUI::selRowText() : SwitchUI::textSub();
 +
-+		mRowBg[slotRow]->setColor(bg);
-+		mRowBg[slotRow]->setSize(rw, rh);
-+		mRowBg[slotRow]->setPosition(rx, y);
-+		mRowBg[slotRow]->render(trans);
++		auto rb = mRowBg[slotRow];
++		rb->setCenterColor(bg);
++		rb->setEdgeColor(bg);
++		rb->setSize(rw, rh);
++		rb->setPosition(rx, y);
++		rb->render(trans);
++
++		if (focus)
++		{
++			auto rf = mRowFrame[slotRow];
++			rf->setCenterColor(0x00000000);
++			rf->setEdgeColor(SwitchUI::accent());
++			rf->setSize(rw, rh);
++			rf->setPosition(rx, y);
++			rf->render(trans);
++		}
 +
 +		mLeftText[slotRow]->setColor(fgL);
 +		mLeftText[slotRow]->setText(mRows[i].left);
@@ -555,10 +609,12 @@ index 0000000..2ef0e0a
 +		mRightText[slotRow]->render(trans);
 +	}
 +
++	mFooter->setColor(SwitchUI::textSub());
 +	mFooter->setSize(W * 0.9f, H * 0.05f);
 +	mFooter->setPosition(W * 0.05f, H * 0.91f);
 +	mFooter->render(trans);
 +
++	mToastText->setColor(SwitchUI::selRowText());
 +	mToastText->setText(mToast.empty() ? std::string("") : mToast);
 +	mToastText->setSize(W * 0.9f, H * 0.05f);
 +	mToastText->setPosition(W * 0.05f, H * 0.85f);
@@ -582,18 +638,7 @@ index 0000000..2ef0e0a
 +	}
 +	if (config->isMappedTo(BUTTON_BACK, input))
 +	{
-+		if (mPage != 0)
-+		{
-+			mPage = 0;
-+			mCursor = 0;
-+			mOffset = 0;
-+			mScanning = false;
-+			rebuildRows();
-+		}
-+		else
-+		{
-+			closeSelf();
-+		}
++		goBack();
 +		return true;
 +	}
 +	if (config->isMappedTo(BUTTON_OK, input))
@@ -608,6 +653,12 @@ index 0000000..2ef0e0a
 +{
 +	if (button != 1 || !pressed)
 +		return true;
++
++	if (v168RectContains(mBackRect, x, y))
++	{
++		goBack();
++		return true;
++	}
 +
 +	const int end = std::min((int)mRows.size(), mOffset + MAX_VISIBLE);
 +	int slotRow = 0;
@@ -634,10 +685,10 @@ index 0000000..2ef0e0a
 +}
 diff --git a/es-app/src/guis/GuiV168Migu.h b/es-app/src/guis/GuiV168Migu.h
 new file mode 100644
-index 0000000..b6a7ca5
+index 0000000..826f9a1
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.h
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,110 @@
 +#pragma once
 +#ifndef ES_APP_GUIS_GUI_V168_MIGU_H
 +#define ES_APP_GUIS_GUI_V168_MIGU_H
@@ -651,6 +702,7 @@ index 0000000..b6a7ca5
 +#include <vector>
 +
 +class ImageComponent;
++class NinePatchComponent;
 +class TextComponent;
 +
 +/*
@@ -705,6 +757,7 @@ index 0000000..b6a7ca5
 +	std::string slotStatusText(int slotIdx, bool shortForm = false) const;
 +	void setToast(const std::string& text, int ms = 3500);
 +	void closeSelf();
++	void goBack();
 +
 +	static constexpr int MAX_VISIBLE = 7;
 +	static constexpr int POOL_SIZE = 16;
@@ -732,7 +785,11 @@ index 0000000..b6a7ca5
 +	float mRowRects[POOL_SIZE][4];
 +
 +	std::shared_ptr<ImageComponent> mBg;
-+	std::shared_ptr<ImageComponent> mRowBg[POOL_SIZE];
++	std::shared_ptr<NinePatchComponent> mRowBg[POOL_SIZE];
++	std::shared_ptr<NinePatchComponent> mRowFrame[POOL_SIZE];
++	std::shared_ptr<NinePatchComponent> mBackBg;
++	std::shared_ptr<TextComponent> mBackTxt;
++	float mBackRect[4];
 +	std::shared_ptr<TextComponent> mTitle;
 +	std::shared_ptr<TextComponent> mSubtitle;
 +	std::shared_ptr<TextComponent> mLeftText[POOL_SIZE];
@@ -744,16 +801,18 @@ index 0000000..b6a7ca5
 +#endif
 diff --git a/es-app/src/guis/GuiV168Otg.cpp b/es-app/src/guis/GuiV168Otg.cpp
 new file mode 100644
-index 0000000..192794c
+index 0000000..a9e9696
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Otg.cpp
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,392 @@
 +#include "guis/GuiV168Otg.h"
 +
 +#include "Window.h"
 +#include "renderers/Renderer.h"
 +#include "resources/Font.h"
 +#include "components/ImageComponent.h"
++#include "components/NinePatchComponent.h"
++#include "utils/SwitchTheme.h"
 +#include "components/TextComponent.h"
 +#include "components/SwitchComponent.h"
 +#include "guis/GuiSettings.h"
@@ -940,35 +999,31 @@ index 0000000..192794c
 +                                     const std::function<void()>& onCancel)
 +	: GuiComponent(window), mFocus(0), mOnConfirm(onConfirm), mOnCancel(onCancel)
 +{
-+	const std::string themeDir = v168ThemeDir();
-+	const std::string panelPath = themeDir + "/_inc/ui/panel.png";
-+	const std::string pillPath = themeDir + "/_inc/ui/pill.png";
++	mDim = std::make_shared<ImageComponent>(window, true, false);
++	mDim->onShow();
++	mDim->setImage(V168_WHITE_TEX);
++	mDim->setColor(0x00000099);
++	mDim->setAllowFading(false);
 +
-+	auto mkImg = [window](const std::string& path, unsigned int color)
++	mPanel = std::make_shared<NinePatchComponent>(window, SwitchUI::asset("ui/hos-card.png"), SwitchUI::dialogBg(), SwitchUI::dialogBg());
++	mPanel->setCornerSize(Vector2f(20.0f, 20.0f));
++	for (int i = 0; i < 2; i++)
 +	{
-+		auto img = std::make_shared<ImageComponent>(window, true, false);
-+		img->onShow();
-+		img->setImage(path);
-+		img->setColor(color);
-+		img->setAllowFading(false);
-+		return img;
-+	};
++		mBtnBg[i] = std::make_shared<NinePatchComponent>(window, SwitchUI::asset("ui/hos-card.png"), SwitchUI::btnBg(), SwitchUI::btnBg());
++		mBtnBg[i]->setCornerSize(Vector2f(14.0f, 14.0f));
++	}
 +
-+	mDim = mkImg(V168_WHITE_TEX, 0x000000C8);
-+	mPanel = mkImg(panelPath, 0x252932FF);
-+	mBtnBg[0] = mkImg(pillPath, 0x3A3F48FF);
-+	mBtnBg[1] = mkImg(pillPath, 0x3A3F48FF);
++	auto titleFont = Font::get(28, SwitchUI::fontPath());
++	auto font = Font::get(22, SwitchUI::fontPath());
++	auto smallFont = Font::get(18, SwitchUI::fontPath());
 +
-+	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
-+	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
-+
-+	mTitle = std::make_shared<TextComponent>(window, "开启 USB OTG 模式？", font, 0xF2F4F8FF, ALIGN_CENTER);
++	mTitle = std::make_shared<TextComponent>(window, "开启 USB OTG 模式？", titleFont, SwitchUI::text(), ALIGN_CENTER);
 +	mBody = std::make_shared<TextComponent>(window,
 +		"USB 口将切换为主机模式并输出 5V 供电。\n请确认外接设备支持 5V 供电，避免损坏设备。",
-+		font, 0xC8CCD4FF, ALIGN_CENTER);
-+	mBtnText[0] = std::make_shared<TextComponent>(window, "取消", font, 0xF2F4F8FF, ALIGN_CENTER);
-+	mBtnText[1] = std::make_shared<TextComponent>(window, "开启", font, 0xF2F4F8FF, ALIGN_CENTER);
-+	mHint = std::make_shared<TextComponent>(window, "A 确认 · B 取消 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
++		font, SwitchUI::textSub(), ALIGN_CENTER);
++	mBtnText[0] = std::make_shared<TextComponent>(window, "取消", font, SwitchUI::btnText(), ALIGN_CENTER);
++	mBtnText[1] = std::make_shared<TextComponent>(window, "开启", font, SwitchUI::btnText(), ALIGN_CENTER);
++	mHint = std::make_shared<TextComponent>(window, "A 确认 · B 取消 · 也可直接触摸按钮", smallFont, SwitchUI::textSub(), ALIGN_CENTER);
 +
 +	mTitle->setVerticalAlignment(ALIGN_CENTER);
 +	mBody->setVerticalAlignment(ALIGN_CENTER);
@@ -1034,35 +1089,41 @@ index 0000000..192794c
 +	mDim->setPosition(0.0f, 0.0f);
 +	mDim->render(trans);
 +
++	mPanel->setCenterColor(SwitchUI::dialogBg());
++	mPanel->setEdgeColor(SwitchUI::dialogBg());
 +	mPanel->setSize(pw, ph);
 +	mPanel->setPosition(px, py);
 +	mPanel->render(trans);
 +
++	mTitle->setColor(SwitchUI::text());
 +	mTitle->setSize(pw * 0.88f, H * 0.075f);
 +	mTitle->setPosition(px + pw * 0.06f, py + ph * 0.11f);
 +	mTitle->render(trans);
 +
-+	mBody->setSize(pw * 0.84f, H * 0.16f);
-+	mBody->setPosition(px + pw * 0.08f, py + ph * 0.28f);
++	mBody->setColor(SwitchUI::textSub());
++	mBody->setSize(pw * 0.86f, H * 0.16f);
++	mBody->setPosition(px + pw * 0.07f, py + ph * 0.27f);
 +	mBody->render(trans);
 +
 +	for (int i = 0; i < 2; i++)
 +	{
 +		const bool focus = (i == mFocus);
-+		const unsigned int bg = focus ? 0x00C3E3FF : 0x3A3F48FF;
-+		const unsigned int fg = focus ? 0x101820FF : 0xF2F4F8FF;
++		const unsigned int bg = focus ? SwitchUI::btnFocusBg() : SwitchUI::btnBg();
++		const unsigned int fg = focus ? SwitchUI::btnFocusText() : SwitchUI::btnText();
 +
-+		mBtnBg[i]->setColor(bg);
++		mBtnBg[i]->setCenterColor(bg);
++		mBtnBg[i]->setEdgeColor(bg);
 +		mBtnBg[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
 +		mBtnBg[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
 +		mBtnBg[i]->render(trans);
 +
-+	mBtnText[i]->setColor(fg);
-+	mBtnText[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
++		mBtnText[i]->setColor(fg);
++		mBtnText[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
 +		mBtnText[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
 +		mBtnText[i]->render(trans);
 +	}
 +
++	mHint->setColor(SwitchUI::textSub());
 +	mHint->setSize(pw * 0.9f, H * 0.045f);
 +	mHint->setPosition(px + pw * 0.05f, py + ph * 0.86f);
 +	mHint->render(trans);
@@ -1138,10 +1199,10 @@ index 0000000..192794c
 +}
 diff --git a/es-app/src/guis/GuiV168Otg.h b/es-app/src/guis/GuiV168Otg.h
 new file mode 100644
-index 0000000..9e4e292
+index 0000000..0b09793
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Otg.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,58 @@
 +#pragma once
 +#ifndef ES_APP_GUIS_GUI_V168_OTG_H
 +#define ES_APP_GUIS_GUI_V168_OTG_H
@@ -1153,6 +1214,7 @@ index 0000000..9e4e292
 +#include <string>
 +
 +class ImageComponent;
++class NinePatchComponent;
 +class TextComponent;
 +
 +/*
@@ -1183,8 +1245,8 @@ index 0000000..9e4e292
 +	void layout();
 +
 +	std::shared_ptr<ImageComponent> mDim;
-+	std::shared_ptr<ImageComponent> mPanel;
-+	std::shared_ptr<ImageComponent> mBtnBg[2];
++	std::shared_ptr<NinePatchComponent> mPanel;
++	std::shared_ptr<NinePatchComponent> mBtnBg[2];
 +	std::shared_ptr<TextComponent> mTitle;
 +	std::shared_ptr<TextComponent> mBody;
 +	std::shared_ptr<TextComponent> mBtnText[2];
@@ -1201,11 +1263,13 @@ index 0000000..9e4e292
 +#endif
 diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
 new file mode 100644
-index 0000000..ced92a5
+index 0000000..b0d8f5b
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168PadTest.cpp
-@@ -0,0 +1,595 @@
+@@ -0,0 +1,600 @@
 +#include "guis/GuiV168PadTest.h"
++#include "components/NinePatchComponent.h"
++#include "utils/SwitchTheme.h"
 +
 +#include "Window.h"
 +#include "renderers/Renderer.h"
@@ -1226,7 +1290,7 @@ index 0000000..ced92a5
 +	const char* V168_UI_DIR1 = "/usr/share/themes/New-Switch2/_inc/ui/";
 +	const char* V168_UI_DIR2 = "/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/";
 +
-+	const unsigned int COL_BG = 0x161A22FF;
++	const unsigned int COL_BG = 0x2D2D2DFF;
 +	const unsigned int COL_BODY_OUT = 0x3A4354FF;
 +	const unsigned int COL_BODY = 0x242934FF;
 +	const unsigned int COL_OFF = 0x3A4150FF;
@@ -1321,7 +1385,8 @@ index 0000000..ced92a5
 +		return x;
 +	};
 +
-+	mBackBg = mk(v168UiTex("pill.png"), 0x2C333FFF);
++	mBackBg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), 0x42434AFF, 0x42434AFF);
++	mBackBg->setCornerSize(Vector2f(14.0f, 14.0f));
 +	mBackTxt = mkSmallText("返回", COL_TEXT, ALIGN_CENTER);
 +	mBackRect[0] = mBackRect[1] = mBackRect[2] = mBackRect[3] = 0.0f;
 +
@@ -1590,10 +1655,12 @@ index 0000000..ced92a5
 +	mPadNameTxt->setPosition(W * 0.035f, H * 0.098f);
 +	mPadNameTxt->render(trans);
 +
-+	mBackRect[0] = W * 0.855f;
-+	mBackRect[1] = H * 0.045f;
-+	mBackRect[2] = W * 0.105f;
-+	mBackRect[3] = H * 0.065f;
++	mBackRect[0] = W * 0.82f;
++	mBackRect[1] = H * 0.042f;
++	mBackRect[2] = W * 0.13f;
++	mBackRect[3] = H * 0.072f;
++	mBackBg->setCenterColor(0x42434AFF);
++	mBackBg->setEdgeColor(0x42434AFF);
 +	mBackBg->setSize(mBackRect[2], mBackRect[3]);
 +	mBackBg->setPosition(mBackRect[0], mBackRect[1]);
 +	mBackBg->render(trans);
@@ -1802,10 +1869,10 @@ index 0000000..ced92a5
 +}
 diff --git a/es-app/src/guis/GuiV168PadTest.h b/es-app/src/guis/GuiV168PadTest.h
 new file mode 100644
-index 0000000..ab1d3da
+index 0000000..c0febc8
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168PadTest.h
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +#pragma once
 +#ifndef ES_APP_GUIS_GUI_V168_PAD_TEST_H
 +#define ES_APP_GUIS_GUI_V168_PAD_TEST_H
@@ -1821,6 +1888,7 @@ index 0000000..ab1d3da
 +#include <SDL.h>
 +
 +class ImageComponent;
++class NinePatchComponent;
 +class TextComponent;
 +
 +/*
@@ -1890,7 +1958,7 @@ index 0000000..ab1d3da
 +	std::shared_ptr<ImageComponent> mBody;
 +	std::shared_ptr<ImageComponent> mSidePanel[2];
 +
-+	std::shared_ptr<ImageComponent> mBackBg;
++	std::shared_ptr<NinePatchComponent> mBackBg;
 +	std::shared_ptr<TextComponent> mBackTxt;
 +	float mBackRect[4];
 +
@@ -1942,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..1b8a426 100644
+index a7eafe4..fc2dc8b 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2396,7 +2464,7 @@ index a7eafe4..1b8a426 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1992,961 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1992,973 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2508,7 +2576,7 @@ index a7eafe4..1b8a426 100644
 +		ic->setAllowFading(false);
 +		mTileIcons.push_back(ic);
 +
-+		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(more ? 26 : 18, fontPath), SwitchUI::text(), ALIGN_CENTER);
++		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(more ? 25 : 20, fontPath), SwitchUI::text(), ALIGN_CENTER);
 +		fl->setMultiLine(TextComponent::MULTILINE);
 +		fl->setHorizontalAlignment(ALIGN_CENTER);
 +		fl->setVerticalAlignment(ALIGN_CENTER);
@@ -2753,7 +2821,7 @@ index a7eafe4..1b8a426 100644
 +					continue;
 +				const std::string tag = extra->getTag();
 +				const bool isBg = (tag == "s2-bg");
-+				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-status");
++				const bool isTopBar = (tag == "s2-avatar" || tag == "s2-status");
 +				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
 +					extra->render(trans);
 +			}
@@ -2807,7 +2875,7 @@ index a7eafe4..1b8a426 100644
 +			ic->setVisible(false);
 +			auto fl = mTileFallbackLabels[i];
 +			fl->setColor(SwitchUI::text());
-+			fl->setText("更多");
++			fl->setText(t.label);
 +			fl->setSize(sz * 0.86f, sz * 0.50f);
 +			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.25f);
 +			fl->render(trans);
@@ -2954,6 +3022,18 @@ index a7eafe4..1b8a426 100644
 +	else if (!t.isMore && t.game != nullptr)
 +	{
 +		ViewController::get()->launch(t.game);
++	}
++	else if (t.isMore)
++	{
++		mHomeNeedsRefresh = true;
++		SystemData* all = SystemData::getSystem("all");
++		if (all != nullptr)
++		{
++			if (!all->getTheme()) all->loadTheme();
++			ViewController::get()->goToGameList(all, true);
++		}
++		else
++			ViewController::get()->goToGameList(std::string("all"), true);
 +	}
 +	else if (t.sys != nullptr)
 +	{
