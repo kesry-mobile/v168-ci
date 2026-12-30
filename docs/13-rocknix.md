@@ -600,7 +600,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`（当前最新 Switch UI 重构版：2026-12-30 大封面首页 + 封面网格列表 + 宽松菜单，run `52669747131`，sha256 `b54cec34…75c` 见 11.16；前一手柄检测/OTG 版为 `e2c894c5…` / `565ee05c…14b70`）；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；当前最新构建 run `52569432649`（`es-custom` 提交 `7b3d154`；前一版含手柄检测页为 run `52483115098` / 提交 `42c57fe`）。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`（当前最新 Switch UI 重构版：2026-12-30 大封面首页 + 封面网格列表 + 宽松菜单，run `52670833481`，sha256 `9fadd517…233` 见 11.16；前一手柄检测/OTG 版为 `e2c894c5…` / `565ee05c…14b70`）；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；当前最新构建 run `52569432649`（`es-custom` 提交 `7b3d154`；前一版含手柄检测页为 run `52483115098` / 提交 `42c57fe`）。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -1146,8 +1146,8 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 #### 11.16.6 定制 ES 二进制与构建记录
 
 - 源码基线与 CMake 参数同 11.1（上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom/systemview.patch`；本机按仓库硬规则不在本地编译，补丁在本地用上游基线 `git diff` 生成并在干净上游树上 `git apply --check` 通过后推送）。
-- `es-custom` 分支提交链：`490941a`（首次推送，编译时 `BasicGameListView` 一处 `mCursorStack.top()` 误写为 `FolderData*` 报错，`mCursorStack` 实为 `std::stack<FileData*>`）→ `fafd738`（网格行距微调，CI 被并发取消）→ **`d918ed3`**（修为 `FileData*`，`build-es-custom` **run `52669747131` 全绿**，全部 325 个编译目标链接完成）。
-- 新二进制：`rocknix/prebuilt/emulationstation`，**10,494,000 B**，sha256 **`b54cec34eb37db679061785818ff4fb211298fd51a87d41c43a371269ffce75c`**（与 CI `out-bin/sha256.txt` 一致；`ldd` 依赖与上一版相同，无新增外部库）。
+- `es-custom` 分支提交链：`490941a`（首次推送，编译时 `BasicGameListView` 一处 `mCursorStack.top()` 误写为 `FolderData*` 报错，`mCursorStack` 实为 `std::stack<FileData*>`）→ `fafd738`（网格行距微调，CI 被并发取消）→ `d918ed3`（修为 `FileData*`，run `52669747131` 全绿，哈希 `b54cec34…`）→ **`16c9c22`**（补上电源菜单与软休眠开/关、唤醒时同步刷新底部帮助提示，避免电源遮罩上残留旧提示或被误点；`build-es-custom` **run `52670833481` 全绿**，全部编译目标链接完成）。
+- 新二进制：`rocknix/prebuilt/emulationstation`，**10,494,000 B**，sha256 **`9fadd5179afa55b4cfc4cec44d500cc322758bd194643054d665d5e218502233`**（与 CI `out-bin/sha256.txt` 一致；`ldd` 依赖与上一版相同，无新增外部库）。
 - `rocknix` 镜像构建与产物哈希：见下方“CI 镜像产物”（本提交推送 `main` 触发后回填）。
 
 #### 11.16.7 刷机与真机验收清单（待上机）
