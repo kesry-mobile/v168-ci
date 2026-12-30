@@ -48,7 +48,7 @@ index 8ecafc4..0311efc 100644
  	{
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
-index 0000000..04a8eff
+index 0000000..2ef0e0a
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.cpp
 @@ -0,0 +1,580 @@
@@ -223,7 +223,7 @@ index 0000000..04a8eff
 +	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
 +	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
 +
-+	mTitle = std::make_shared<TextComponent>(window, "咪咕手柄", font, 0x00E5CCFF, ALIGN_LEFT);
++	mTitle = std::make_shared<TextComponent>(window, "咪咕手柄", font, 0x00C3E3FF, ALIGN_LEFT);
 +	mSubtitle = std::make_shared<TextComponent>(window, "", smallFont, 0xB8C0CCFF, ALIGN_LEFT);
 +	mTitle->setVerticalAlignment(ALIGN_CENTER);
 +	mSubtitle->setVerticalAlignment(ALIGN_CENTER);
@@ -242,7 +242,7 @@ index 0000000..04a8eff
 +	}
 +
 +	mFooter = std::make_shared<TextComponent>(window, "A 选择 · B 返回 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
-+	mToastText = std::make_shared<TextComponent>(window, "", smallFont, 0x00E5CCFF, ALIGN_CENTER);
++	mToastText = std::make_shared<TextComponent>(window, "", smallFont, 0x00C3E3FF, ALIGN_CENTER);
 +	mFooter->setVerticalAlignment(ALIGN_CENTER);
 +	mToastText->setVerticalAlignment(ALIGN_CENTER);
 +
@@ -533,7 +533,7 @@ index 0000000..04a8eff
 +		mRowRects[slotRow][3] = rh;
 +
 +		const bool focus = (i == mCursor);
-+		const unsigned int bg = focus ? 0x00E5CCFF : 0x252932FF;
++		const unsigned int bg = focus ? 0x00C3E3FF : 0x252932FF;
 +		const unsigned int fgL = focus ? 0x101820FF : 0xF2F4F8FF;
 +		const unsigned int fgR = focus ? 0x102020FF : 0xB8C0CCFF;
 +
@@ -744,7 +744,7 @@ index 0000000..b6a7ca5
 +#endif
 diff --git a/es-app/src/guis/GuiV168Otg.cpp b/es-app/src/guis/GuiV168Otg.cpp
 new file mode 100644
-index 0000000..a06b68c
+index 0000000..192794c
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Otg.cpp
 @@ -0,0 +1,388 @@
@@ -854,7 +854,7 @@ index 0000000..a06b68c
 +				mSwitch);
 +
 +			mStatusText = std::make_shared<TextComponent>(window, v168StatusText(),
-+				Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT), 0x00E5CCFF, ALIGN_RIGHT);
++				Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT), 0x00C3E3FF, ALIGN_RIGHT);
 +			mStatusText->setVerticalAlignment(ALIGN_CENTER);
 +			addWithLabel("当前状态", mStatusText);
 +
@@ -1049,7 +1049,7 @@ index 0000000..a06b68c
 +	for (int i = 0; i < 2; i++)
 +	{
 +		const bool focus = (i == mFocus);
-+		const unsigned int bg = focus ? 0x00E5CCFF : 0x3A3F48FF;
++		const unsigned int bg = focus ? 0x00C3E3FF : 0x3A3F48FF;
 +		const unsigned int fg = focus ? 0x101820FF : 0xF2F4F8FF;
 +
 +		mBtnBg[i]->setColor(bg);
@@ -1201,7 +1201,7 @@ index 0000000..9e4e292
 +#endif
 diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
 new file mode 100644
-index 0000000..08f105d
+index 0000000..ced92a5
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168PadTest.cpp
 @@ -0,0 +1,595 @@
@@ -1230,7 +1230,7 @@ index 0000000..08f105d
 +	const unsigned int COL_BODY_OUT = 0x3A4354FF;
 +	const unsigned int COL_BODY = 0x242934FF;
 +	const unsigned int COL_OFF = 0x3A4150FF;
-+	const unsigned int COL_ON = 0x00E5CCFF;
++	const unsigned int COL_ON = 0x00C3E3FF;
 +	const unsigned int COL_TEXT = 0xF2F4F8FF;
 +	const unsigned int COL_TEXT_DIM = 0x9AA4B4FF;
 +	const unsigned int COL_DARK_TEXT = 0x101820FF;
@@ -1942,7 +1942,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..5e12591 100644
+index a7eafe4..d7dff0b 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -1953,13 +1953,14 @@ index a7eafe4..5e12591 100644
  #include "animations/LambdaAnimation.h"
  #include "guis/GuiMsgBox.h"
  #include "views/UIModeController.h"
-@@ -28,11 +30,38 @@
+@@ -28,11 +30,52 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
 +#include "guis/GuiBluetoothDevices.h"
 +#include "guis/GuiWifi.h"
 +#include "guis/GuiControllersSettings.h"
++#include "guis/GuiGameOptions.h"
 +#include "Sound.h"
 +#include "guis/GuiSettings.h"
 +#include "utils/Platform.h"
@@ -1971,8 +1972,13 @@ index a7eafe4..5e12591 100644
 +
 +#include <cstdio>
 +#include <cstdlib>
++#include <cmath>
++#include <unordered_set>
++#include <algorithm>
 +
 +static void v168_playSound(const char* name);
++static std::string v168UiFontPath();
++static float v168BarCenterX(int i);
  
  SystemView::SystemView(Window* window) : GuiComponent(window),
  	mViewNeedsReload(true),
@@ -1980,6 +1986,14 @@ index a7eafe4..5e12591 100644
  {
 +	mSwitchHome = false;
 +	mHomeCursor = 0;
++	mRowScroll = 0.0f;
++	mHomeTouchDown = false;
++	mHomeTouchIndex = -1;
++	mHomeTouchStartX = 0.0f;
++	mHomeTouchLastX = 0.0f;
++	mHomeTouchMs = 0;
++	mHomeLongPressDone = false;
++	mHomeNeedsRefresh = false;
 +	mBarFocus = false;
 +	mBarIndex = 0;
 +	mSoftSleep = false;
@@ -1992,7 +2006,7 @@ index a7eafe4..5e12591 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +278,22 @@ void SystemView::populate()
+@@ -249,6 +292,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2008,14 +2022,16 @@ index a7eafe4..5e12591 100644
 +	}
 +	if (mSwitchHome)
 +	{
-+		buildSwitchHome();
 +		mHomeCursor = 0;
++		mRowScroll = 0.0f;
 +		mBarFocus = false;
++		buildSwitchHome();
++		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
 +	}
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +420,84 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +436,84 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2026,81 +2042,81 @@ index a7eafe4..5e12591 100644
 +	}
 +	if (mPowerMenuOpen)
 +		return v168HandlePowerMenuInput(config, input);
-+	if (mSwitchHome && input.value != 0)
++	if (mSwitchHome)
 +	{
-+		if (mBarFocus)
++		if (config->isMappedTo("y", input))
 +		{
-+			if (config->isMappedLike("left", input))
-+			{
-+				mBarIndex = (mBarIndex + 6) % 7;
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedLike("right", input))
-+			{
-+				mBarIndex = (mBarIndex + 1) % 7;
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedLike("up", input) || config->isMappedTo(BUTTON_BACK, input))
-+			{
-+				mBarFocus = false;
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedTo(BUTTON_OK, input))
-+			{
-+				v168_playSound("select");
-+				activateSwitchBar(mBarIndex);
-+				return true;
-+			}
-+			// 其余键（如 START / select 主菜单）继续交给原逻辑
++			if (input.value != 0 && !mBarFocus)
++				showQuickSearch();
++			return true;
 +		}
-+		else
++		if (config->isMappedTo("x", input))
 +		{
-+			if (config->isMappedLike("left", input))
++			if (input.value != 0 && !mBarFocus)
++				openSwitchHomeOptions(mHomeCursor);
++			return true;
++		}
++		const bool isNav = config->isMappedLike("left", input) || config->isMappedLike("right", input) ||
++			config->isMappedLike("up", input) || config->isMappedLike("down", input) ||
++			config->isMappedTo(BUTTON_OK, input) || config->isMappedTo(BUTTON_BACK, input);
++		if (isNav)
++		{
++			if (input.value != 0)
 +			{
-+				if (!mHomeTiles.empty())
-+					mHomeCursor = (mHomeCursor + (int)mHomeTiles.size() - 1) % (int)mHomeTiles.size();
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedLike("right", input))
-+			{
-+				if (!mHomeTiles.empty())
-+					mHomeCursor = (mHomeCursor + 1) % (int)mHomeTiles.size();
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedLike("down", input))
-+			{
-+				mBarFocus = true;
-+				v168_playSound("move");
-+				return true;
-+			}
-+			if (config->isMappedTo(BUTTON_BACK, input))
-+				return true; // 首页按返回不做任何事（避免弹出原版「跳转至制造商」侧栏）
-+			if (config->isMappedTo(BUTTON_OK, input))
-+			{
-+				v168_playSound("select");
-+				if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size())
++				if (mBarFocus)
 +				{
-+					const auto& t = mHomeTiles[mHomeCursor];
-+					if (!t.isMore && t.game != nullptr)
-+						ViewController::get()->launch(t.game);
-+					else if (t.sys != nullptr)
-+						if (t.sys && !t.sys->getTheme()) t.sys->loadTheme();
-+						ViewController::get()->goToGameList(t.sys, false);
++					if (config->isMappedLike("left", input))
++					{
++						mBarIndex = (mBarIndex + 6) % 7;
++						v168_playSound("move");
++					}
++					else if (config->isMappedLike("right", input))
++					{
++						mBarIndex = (mBarIndex + 1) % 7;
++						v168_playSound("move");
++					}
++					else if (config->isMappedLike("up", input) || config->isMappedTo(BUTTON_BACK, input))
++					{
++						mBarFocus = false;
++						v168_playSound("move");
++					}
++					else if (config->isMappedTo(BUTTON_OK, input))
++					{
++						v168_playSound("select");
++						activateSwitchBar(mBarIndex);
++					}
 +				}
-+				return true;
++				else
++				{
++					const int nTiles = (int)mHomeTiles.size();
++					if (config->isMappedLike("left", input))
++					{
++						if (mHomeCursor > 0) { mHomeCursor--; v168_playSound("move"); }
++					}
++					else if (config->isMappedLike("right", input))
++					{
++						if (mHomeCursor + 1 < nTiles) { mHomeCursor++; v168_playSound("move"); }
++					}
++					else if (config->isMappedLike("down", input))
++					{
++						mBarFocus = true;
++						v168_playSound("move");
++					}
++					else if (config->isMappedTo(BUTTON_OK, input))
++						activateSwitchHomeTile(mHomeCursor);
++					// 首页按返回不做任何事（避免弹出原版「跳转至制造商」侧栏）
++				}
++				refreshSwitchHelp();
 +			}
++			return true;
 +		}
++		// START / select 等其它键继续交给原逻辑
 +	}
 +
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +726,31 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +742,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2117,22 +2133,46 @@ index a7eafe4..5e12591 100644
 +	}
 +	if (mSwitchHome)
 +	{
++		if (mHomeNeedsRefresh && !mPowerMenuOpen && mWindow->peekGui() == ViewController::get())
++		{
++			mHomeNeedsRefresh = false;
++			buildSwitchHome();
++		}
++		const float targetScroll = (float)mHomeCursor;
++		if (std::abs(mRowScroll - targetScroll) < 0.002f)
++			mRowScroll = targetScroll;
++		else
++			mRowScroll += (targetScroll - mRowScroll) * std::min(1.0f, (float)deltaTime * 0.018f);
++
++		if (mHomeTouchDown && !mHomeLongPressDone)
++		{
++			mHomeTouchMs += deltaTime;
++			if (mHomeTouchMs >= 550 && std::abs(mHomeTouchLastX - mHomeTouchStartX) < 24.0f)
++			{
++				mHomeLongPressDone = true;
++				openSwitchHomeOptions(mHomeTouchIndex);
++			}
++		}
++
 +		if (mHomeTitle) mHomeTitle->update(deltaTime);
++		if (mHomeSub) mHomeSub->update(deltaTime);
++		if (mBarFocusLabel) mBarFocusLabel->update(deltaTime);
++		if (mTileSelFrame) mTileSelFrame->update(deltaTime);
++		if (mFooterLine) mFooterLine->update(deltaTime);
 +		for (auto& x : mTileCardBgs) x->update(deltaTime);
-+		for (auto& x : mTileCardFrames) x->update(deltaTime);
 +		for (auto& x : mTileIcons) x->update(deltaTime);
-+		for (auto& x : mTileLabels) x->update(deltaTime);
++		for (auto& x : mTileFallbackLabels) x->update(deltaTime);
++		for (auto& x : mTileFavBadges) x->update(deltaTime);
 +		for (auto& x : mBarRings) x->update(deltaTime);
 +		for (auto& x : mBarBgs) x->update(deltaTime);
 +		for (auto& x : mBarIcons) x->update(deltaTime);
-+		for (auto& x : mBarLabels) x->update(deltaTime);
 +		v168UpdatePowerMenu(deltaTime);
 +	}
 +
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1020,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1060,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2154,24 +2194,56 @@ index a7eafe4..5e12591 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1052,8 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1092,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
 +	if (mSwitchHome)
-+		return {};
++	{
++		std::vector<HelpPrompt> prompts;
++		if (mSoftSleep || mPowerMenuOpen)
++			return prompts;
++		if (mBarFocus)
++		{
++			prompts.push_back(HelpPrompt(BUTTON_OK, "打开", [this] { activateSwitchBar(mBarIndex); }));
++			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回游戏", [this] { mBarFocus = false; refreshSwitchHelp(); }));
++			return prompts;
++		}
++		if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size())
++		{
++			const auto& t = mHomeTiles[mHomeCursor];
++			prompts.push_back(HelpPrompt(BUTTON_OK, t.isMore ? "进入" : "启动", [this] { activateSwitchHomeTile(mHomeCursor); }));
++			if (!t.isMore && t.game != nullptr)
++				prompts.push_back(HelpPrompt("x", "选项", [this] { openSwitchHomeOptions(mHomeCursor); }));
++		}
++		prompts.push_back(HelpPrompt("y", "搜索", [this] { showQuickSearch(); }));
++		return prompts;
++	}
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1593,7 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1652,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
-+	if (mSwitchHome && mBarBgs.empty()) buildSwitchHome();
++	if (mSwitchHome)
++	{
++		buildSwitchHome();
++		mHomeNeedsRefresh = false;
++		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
++	}
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1455,6 +1621,11 @@ void SystemView::onHide()
+@@ -1443,6 +1673,7 @@ void SystemView::onShow()
+ 
+ void SystemView::onHide()
+ {
++	mHomeTouchDown = false;
+ 	GuiComponent::onHide();
+ 
+ 	mCarousel.onHide();
+@@ -1455,6 +1686,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2183,7 +2255,7 @@ index a7eafe4..5e12591 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1698,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1763,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2196,7 +2268,7 @@ index a7eafe4..5e12591 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1722,66 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1787,110 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2211,50 +2283,94 @@ index a7eafe4..5e12591 100644
 +			return true;
 +		if (mPowerMenuOpen)
 +			return v168HandlePowerMenuClick(button, pressed, x, y);
-+		if (button == 1 && pressed)
++		if (button != 1)
++			return true;
++
++		const float W = (float)Renderer::getScreenWidth();
++		const float H = (float)Renderer::getScreenHeight();
++
++		// 右下圆形快捷栏：触摸单击即打开（保留快捷入口的一步直达体验）
++		if (y >= H * 0.715f && y <= H * 0.865f)
 +		{
-+			const float W = (float)Renderer::getScreenWidth();
-+			const float H = (float)Renderer::getScreenHeight();
-+			const float dia = W * 0.056f;
-+			const float gap = W * 0.092f;
-+			const int nBar = 7;
-+			const float totalW = gap * (nBar - 1);
-+			const float startCx = W * 0.5f - totalW * 0.5f;
-+			const float cy = H * 0.76f;
-+			if (y >= cy - dia * 0.6f && y <= cy + dia * 2.0f)
++			if (pressed)
 +			{
-+				for (int i = 0; i < nBar; i++)
++				mHomeTouchDown = false;
++				for (int i = 0; i < 7; i++)
 +				{
-+					const float center = startCx + i * gap;
-+					if (x >= center - gap * 0.5f && x <= center + gap * 0.5f)
++					const float cx = v168BarCenterX(i);
++					if (x >= cx - W * 0.037f && x <= cx + W * 0.037f)
 +					{
 +						mBarFocus = true;
 +						mBarIndex = i;
 +						v168_playSound("select");
 +						activateSwitchBar(i);
++						refreshSwitchHelp();
 +						return true;
 +					}
 +				}
 +			}
-+			const float cardW = W * 0.165f;
-+			const float cardH = H * 0.28f;
-+			const float step = cardW + W * 0.018f;
-+			const float baseX = W * 0.06f;
-+			const float rowY = H * 0.235f;
-+			if (y >= rowY - H * 0.02f && y <= rowY + cardH + H * 0.10f)
++			return true;
++		}
++
++		// 软件封面横排：点一下选中并平滑滚到该卡片，再点一次启动；左右滑动翻页；长按 550ms 弹出游戏选项
++		const float cardS = H * 0.335f;
++		const float pitch = cardS + W * 0.022f;
++		const float baseX = W * 0.052f;
++		const float rowY = H * 0.215f;
++		const int n = (int)mHomeTiles.size();
++
++		if (pressed)
++		{
++			mHomeTouchDown = false;
++			if (y >= rowY - H * 0.03f && y <= rowY + cardS + H * 0.04f)
 +			{
-+				int idx = mHomeCursor + (int)Math::round((double)(x - baseX - cardW * 0.5f) / (double)step);
-+				if (idx >= 0 && idx < (int)mHomeTiles.size())
++				const int idx = (int)Math::round((double)((x - baseX - cardS * 0.5f) / pitch + mRowScroll));
++				if (idx >= 0 && idx < n)
 +				{
-+					mHomeCursor = idx;
++					const float centerX = baseX + cardS * 0.5f + ((float)idx - mRowScroll) * pitch;
++					if (x >= centerX - pitch * 0.5f && x <= centerX + pitch * 0.5f)
++					{
++						mHomeTouchDown = true;
++						mHomeTouchIndex = idx;
++						mHomeTouchStartX = (float)x;
++						mHomeTouchLastX = (float)x;
++						mHomeTouchMs = 0;
++						mHomeLongPressDone = false;
++					}
++				}
++			}
++			return true;
++		}
++
++		// 抬起手指：区分长按已触发、横向滑动、普通点按
++		if (mHomeTouchDown)
++		{
++			mHomeTouchDown = false;
++			const float dx = (float)x - mHomeTouchStartX;
++			if (mHomeLongPressDone)
++				return true;
++			if (std::abs(dx) > 60.0f)
++			{
++				if (n > 0)
++				{
++					const int steps = std::max(1, (int)Math::round((double)(std::abs(dx) / pitch)));
++					mHomeCursor = (dx < 0.0f) ? std::min(n - 1, mHomeCursor + steps) : std::max(0, mHomeCursor - steps);
 +					mBarFocus = false;
-+					v168_playSound("select");
-+					const auto& t = mHomeTiles[idx];
-+					if (!t.isMore && t.game != nullptr)
-+						ViewController::get()->launch(t.game);
-+					else if (t.sys != nullptr)
-+						if (t.sys && !t.sys->getTheme()) t.sys->loadTheme();
-+						ViewController::get()->goToGameList(t.sys, false);
++					v168_playSound("move");
++					refreshSwitchHelp();
++				}
++				return true;
++			}
++			if (mHomeTouchIndex >= 0 && mHomeTouchIndex < n)
++			{
++				if (!mBarFocus && mHomeTouchIndex == mHomeCursor)
++					activateSwitchHomeTile(mHomeTouchIndex);
++				else
++				{
++					mHomeCursor = mHomeTouchIndex;
++					mBarFocus = false;
++					v168_playSound("move");
++					refreshSwitchHelp();
 +				}
 +			}
 +		}
@@ -2263,7 +2379,16 @@ index a7eafe4..5e12591 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1636,3 +1873,716 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1558,6 +1904,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+ 
+ void SystemView::onMouseMove(int x, int y)
+ {
++	if (mSwitchHome && mHomeTouchDown)
++		mHomeTouchLastX = (float)x;
+ 	mCarousel.onMouseMove(x, y);
+ }
+ 
+@@ -1636,3 +1984,912 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2303,74 +2428,132 @@ index a7eafe4..5e12591 100644
 +
 +static const int V168_BAR_COUNT = 7;
 +
++static std::string v168UiFontPath()
++{
++	static std::string cached;
++	if (cached.empty())
++	{
++		const std::string noto = "/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf";
++		cached = Utils::FileSystem::exists(noto) ? noto : std::string("/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf");
++	}
++	return cached;
++}
++
++// 与 New-Switch2 主题顶栏配套的 Switch 原生比例：大正方形圆角软件封面、左锚点平滑横滑、右下圆形快捷图标
++static const int V168_HOME_BAR_COUNT = 7;
++
++static float v168BarCenterX(int i)
++{
++	const float W = (float)Renderer::getScreenWidth();
++	return W * 0.945f - (float)(V168_HOME_BAR_COUNT - 1 - i) * (W * 0.074f);
++}
++
 +void SystemView::buildSwitchHome()
 +{
 +	mHomeTiles.clear();
 +	mTileCardBgs.clear();
-+	mTileCardFrames.clear();
 +	mTileIcons.clear();
-+	mTileLabels.clear();
++	mTileFallbackLabels.clear();
++	mTileFavBadges.clear();
 +
-+	std::string themeDir = "/usr/share/themes/New-Switch2";
-+	if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png"))
-+		themeDir = "/storage/.config/emulationstation/themes/New-Switch2";
++	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png")
++		? "/storage/.config/emulationstation/themes/New-Switch2" : "/usr/share/themes/New-Switch2";
 +	const std::string cardSprite = themeDir + "/_inc/ui/tile-card.png";
++	const std::string frameSprite = themeDir + "/_inc/ui/tile-frame.png";
 +	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
++	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
++	const std::string fontPath = v168UiFontPath();
++	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
 +
-+	auto addTile = [&](const std::string& label, const std::string& icon, FileData* g, SystemData* s, bool more)
++	auto addTile = [&](const std::string& label, const std::string& subtitle, const std::string& iconPath,
++		bool isFallback, int totalCount, FileData* g, SystemData* s, bool more)
 +	{
 +		SwitchHomeTile t;
 +		t.label = label;
-+		t.iconPath = icon;
++		t.subtitle = subtitle;
++		t.iconPath = iconPath;
++		t.isFallbackIcon = isFallback;
++		t.totalCount = totalCount;
 +		t.game = g;
 +		t.sys = s;
 +		t.isMore = more;
 +		mHomeTiles.push_back(t);
 +
-+		auto frame = std::make_shared<ImageComponent>(mWindow, true, false);
-+		frame->onShow();
-+		frame->setImage(cardSprite);
-+		frame->setColor(0x00E5CCFF);
-+		mTileCardFrames.push_back(frame);
-+
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(cardSprite);
-+		bg->setColor(0x2E3139FF);
++		bg->setColor(0x3A3B40FF);
++		bg->setAllowFading(false);
 +		mTileCardBgs.push_back(bg);
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ic->onShow();
-+		if (!icon.empty())
-+			ic->setImage(icon);
++		ic->setImage(iconPath.empty() ? defaultGameCover : iconPath);
++		ic->setColor(0xFFFFFFFF);
++		ic->setAllowFading(false);
 +		mTileIcons.push_back(ic);
 +
-+		auto lb = std::make_shared<TextComponent>(mWindow, label, Font::get(FONT_SIZE_MINI, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xECEEF2FF, ALIGN_CENTER);
-+		lb->setMultiLine(TextComponent::MULTILINE);
-+		mTileLabels.push_back(lb);
++		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(17, fontPath), 0xF2F3F5FF, ALIGN_CENTER);
++		fl->setMultiLine(TextComponent::MULTILINE);
++		fl->setHorizontalAlignment(ALIGN_CENTER);
++		fl->setVerticalAlignment(ALIGN_CENTER);
++		mTileFallbackLabels.push_back(fl);
++
++		auto fav = std::make_shared<ImageComponent>(mWindow, true, false);
++		fav->onShow();
++		fav->setImage(heartSprite);
++		fav->setColor(0xFF3C50FF);
++		fav->setAllowFading(false);
++		mTileFavBadges.push_back(fav);
 +	};
 +
-+	// 通用展开规则：<=5 全摆游戏；>5 摆前 4 个游戏 + 一个带图标的“更多”（点更多进对应列表）
-+	auto addGameEntries = [&](std::vector<FileData*> games, const std::string& labelSuffix, SystemData* targetSys, const std::string& moreIcon)
++	struct GroupEntry
 +	{
-+		std::sort(games.begin(), games.end(), [](FileData* a, FileData* b) { return Utils::String::toLower(a->getName()) < Utils::String::toLower(b->getName()); });
-+		const int total = (int)games.size();
-+		if (total == 0 || targetSys == nullptr)
-+			return;
-+		const int showCount = (total > 5) ? 4 : total;
-+		for (int i = 0; i < showCount; i++)
-+		{
-+			FileData* g = games[i];
-+			std::string ic = v168_first_existing({ g->getThumbnailPath(false), g->getImagePath(), g->getMarqueePath(), defaultGameCover });
-+			std::string lbl = labelSuffix.empty() ? g->getName() : (g->getName() + std::string(1, (char)10) + "（" + labelSuffix + "）");
-+			addTile(lbl, ic, g, targetSys, false);
-+		}
-+		if (total > 5)
-+			addTile("更多", v168_first_existing({ moreIcon, defaultGameCover }), nullptr, targetSys, true);
++		std::vector<FileData*> games;
++		std::string name;
++		SystemData* sys;
++		std::string icon;
++		std::string lastPlayed;
 +	};
 +
-+	// 1) 中间一行直接放游戏：
-+	//    a) 非工具类的真实游戏系统（如 ports 里的星露谷）直接摆游戏（不摆机种分类卡；跳过工具/音乐/看图等非游戏系统）
++	std::vector<GroupEntry> groups;
++	std::unordered_set<std::string> seenPaths;
++
++	auto collectGroup = [&](std::vector<FileData*> raw, const std::string& name, SystemData* targetSys, const std::string& icon)
++	{
++		if (targetSys == nullptr)
++			return;
++		GroupEntry g;
++		g.name = name;
++		g.sys = targetSys;
++		g.icon = icon;
++		for (auto f : raw)
++		{
++			if (f == nullptr || f->getType() != GAME || f->isPlaceHolder())
++				continue;
++			if (!seenPaths.insert(f->getFullPath()).second)
++				continue; // 同一游戏跨合集/机种只在首页出现一次
++			g.games.push_back(f);
++			const std::string lp = f->getMetadata(MetaDataId::LastPlayed);
++			if (lp > g.lastPlayed)
++				g.lastPlayed = lp;
++		}
++		if (g.games.empty())
++			return;
++		// Switch 软件排：最近玩过的排前面，其余按名称
++		std::sort(g.games.begin(), g.games.end(), [](FileData* a, FileData* b) {
++			const std::string la = a->getMetadata(MetaDataId::LastPlayed);
++			const std::string lb = b->getMetadata(MetaDataId::LastPlayed);
++			if ((la.empty()) != (lb.empty()))
++				return !la.empty();
++			if (la != lb)
++				return la > lb;
++			return Utils::String::toLower(a->getName()) < Utils::String::toLower(b->getName());
++		});
++		groups.push_back(g);
++	};
++
++	// 1) 非工具类的真实游戏系统里的游戏
 +	for (auto sys : SystemData::sSystemVector)
 +	{
 +		if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
@@ -2378,18 +2561,14 @@ index a7eafe4..5e12591 100644
 +		std::string nm = v168_lower(sys->getName());
 +		if (nm == "tools" || nm == "music" || nm == "musicplayer" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8")
 +			continue;
-+		std::vector<FileData*> games;
-+		std::unordered_set<std::string> seen;
-+		auto all = sys->getRootFolder()->getFilesRecursive(GAME);
-+		for (auto f : all)
-+			if (f != nullptr && f->getType() == GAME && seen.insert(f->getFullPath()).second)
-+				games.push_back(f);
-+		std::string sysLogo = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString(), defaultGameCover });
-+		addGameEntries(games, "", sys, sysLogo);
++		std::vector<FileData*> games = sys->getRootFolder()->getFilesRecursive(GAME);
++		std::string sysName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
++		std::string sysLogo = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString() });
++		collectGroup(games, sysName, sys, sysLogo);
 +	}
 +
-+	//    b) 启用的非收藏游戏合集展开成游戏（名字后缀合集名）
-+	auto addCollectionTiles = [&](SystemData* sys, bool autoPop, CollectionSystemData* autoData)
++	// 2) 启用的非收藏游戏合集展开成游戏
++	auto addCollectionGroup = [&](SystemData* sys, bool autoPop, CollectionSystemData* autoData)
 +	{
 +		if (!sys || !sys->isCollection() || sys->getRootFolder() == nullptr)
 +			return;
@@ -2399,229 +2578,371 @@ index a7eafe4..5e12591 100644
 +		if (sys->getName() == "favorites" || nm.find("fav") != std::string::npos || nm.find("收藏") != std::string::npos)
 +			return;
 +		if (v168_lower(sys->getName()) == "all")
-+			return; // 搜索用的“所有游戏”合集不占首页卡片（否则游戏会在首页重复一遍）
-+		std::vector<FileData*> games;
-+		std::unordered_set<std::string> seen;
-+		auto all = sys->getRootFolder()->getFilesRecursive(GAME);
-+		for (auto f : all)
-+			if (f != nullptr && f->getType() == GAME && seen.insert(f->getFullPath()).second)
-+				games.push_back(f);
++			return;
 +		std::string colName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
 +		std::string colIcon = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString(), sys->getProperty("image").toString(), themeDir + "/_inc/logos/custom-collections.png" });
-+		addGameEntries(games, colName, sys, colIcon);
++		collectGroup(sys->getRootFolder()->getFilesRecursive(GAME), colName, sys, colIcon);
 +	};
 +
 +	auto& autoCols = CollectionSystemManager::get()->getAutoCollectionSystems();
 +	for (auto& it : autoCols)
 +		if (it.second.isEnabled)
-+			addCollectionTiles(it.second.system, true, &it.second);
++			addCollectionGroup(it.second.system, true, &it.second);
 +
 +	auto customCols = CollectionSystemManager::get()->getCustomCollectionSystems();
 +	for (auto it : customCols)
 +		if (it.second.isEnabled)
-+			addCollectionTiles(it.second.system, false, nullptr);
++			addCollectionGroup(it.second.system, false, nullptr);
 +
-+	// 2) 底部 Switch 风格控制条（7 个圆图标）：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具Tools、设置、电源
-+	const char* barFiles[V168_BAR_COUNT] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
-+	const char* barNames[V168_BAR_COUNT] = { "收藏", "Wi-Fi", "手柄", "搜索", "工具", "设置", "电源" };
++	// 最近有游玩记录的合集/分组排前面
++	std::sort(groups.begin(), groups.end(), [](const GroupEntry& a, const GroupEntry& b) {
++		if (a.lastPlayed != b.lastPlayed)
++			return a.lastPlayed > b.lastPlayed;
++		return Utils::String::toLower(a.name) < Utils::String::toLower(b.name);
++	});
++
++	for (const auto& g : groups)
++	{
++		const int total = (int)g.games.size();
++		const int showCount = (total > 6) ? 5 : total;
++		for (int i = 0; i < showCount; i++)
++		{
++			FileData* game = g.games[i];
++			std::string ic = v168_first_existing({ game->getThumbnailPath(false), game->getImagePath(), game->getMarqueePath() });
++			std::string sub = g.name;
++			if (game->getFavorite())
++				sub += "  ·  已收藏";
++			addTile(game->getName(), sub, ic, ic.empty(), total, game, g.sys, false);
++		}
++		if (total > 6)
++		{
++			std::string moreIcon = g.icon.empty() ? defaultGameCover : g.icon;
++			addTile("更多", g.name + "（共 " + std::to_string(total) + " 款）", moreIcon, false, total, nullptr, g.sys, true);
++		}
++	}
++
++	if (mHomeCursor < 0)
++		mHomeCursor = 0;
++	if (mHomeCursor >= (int)mHomeTiles.size())
++		mHomeCursor = mHomeTiles.empty() ? 0 : (int)mHomeTiles.size() - 1;
++	mRowScroll = (float)mHomeCursor;
++	mHomeTouchDown = false;
++
++	mTileSelFrame = std::make_shared<ImageComponent>(mWindow, true, false);
++	mTileSelFrame->onShow();
++	mTileSelFrame->setImage(frameSprite);
++	mTileSelFrame->setColor(0x00C3E3FF);
++	mTileSelFrame->setAllowFading(false);
++
++	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mHomeSub = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_LEFT);
++	mBarFocusLabel = std::make_shared<TextComponent>(mWindow, "", Font::get(24, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++
++	mFooterLine = std::make_shared<ImageComponent>(mWindow, true, false);
++	mFooterLine->onShow();
++	mFooterLine->setImage(whiteTex);
++	mFooterLine->setColor(0x4A4B52FF);
++	mFooterLine->setAllowFading(false);
++
++	// 底部 7 个圆形快捷图标：收藏、Wi-Fi、手柄、搜索、工具、设置、电源
++	const char* barFiles[V168_HOME_BAR_COUNT] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
 +	const std::string circleSprite = themeDir + "/_inc/bar/circle.png";
 +	const std::string barDir = themeDir + "/_inc/bar/";
 +
-+	mBarRings.clear(); mBarBgs.clear(); mBarIcons.clear(); mBarLabels.clear();
-+	for (int i = 0; i < V168_BAR_COUNT; i++)
++	mBarRings.clear(); mBarBgs.clear(); mBarIcons.clear();
++	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
 +	{
 +		auto ring = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ring->onShow();
 +		ring->setImage(circleSprite);
-+		ring->setColor(0x00E5CCFF);
++		ring->setColor(0x00C3E3FF);
++		ring->setAllowFading(false);
 +		mBarRings.push_back(ring);
 +
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(circleSprite);
-+		bg->setColor(0x3C4048FF);
++		bg->setColor(0x45464BFF);
++		bg->setAllowFading(false);
 +		mBarBgs.push_back(bg);
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ic->onShow();
 +		ic->setImage(barDir + barFiles[i]);
 +		ic->setColor(0xFFFFFFFF);
++		ic->setAllowFading(false);
 +		mBarIcons.push_back(ic);
-+
-+		auto lb = std::make_shared<TextComponent>(mWindow, barNames[i], Font::get(FONT_SIZE_SMALL, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xD8DCE4FF, ALIGN_CENTER);
-+		mBarLabels.push_back(lb);
 +	}
 +
-+	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(FONT_SIZE_MEDIUM, "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf"), 0xF2F4F8FF, ALIGN_LEFT);
-+
-+	for (auto& x : mTileCardBgs) x->setAllowFading(false);
-+	for (auto& x : mTileCardFrames) x->setAllowFading(false);
-+	for (auto& x : mTileIcons) x->setAllowFading(false);
-+	for (auto& x : mBarRings) x->setAllowFading(false);
-+	for (auto& x : mBarBgs) x->setAllowFading(false);
-+	for (auto& x : mBarIcons) x->setAllowFading(false);
-+
-+	const std::string fontPath = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
-+	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
-+	auto mkImg = [&](const std::string& path, unsigned int col) {
-+		auto im = std::make_shared<ImageComponent>(mWindow, true, false);
-+		im->onShow();
-+		im->setImage(path);
-+		im->setColor(col);
-+		im->setAllowFading(false);
-+		return im;
-+	};
-+	mPmDim = mkImg(whiteTex, 0x000000B8);
-+	mPmPanelBorder = mkImg(whiteTex, 0x3A404BFF);
-+	mPmPanel = mkImg(whiteTex, 0x252932FF);
-+	mPmTitle = std::make_shared<TextComponent>(mWindow, "电源", Font::get(FONT_SIZE_MEDIUM, fontPath), 0xECEEF2FF, ALIGN_CENTER);
-+	mPmHint = std::make_shared<TextComponent>(mWindow, "", Font::get(FONT_SIZE_SMALL, fontPath), 0xA8B0BCFF, ALIGN_CENTER);
++	const std::string fontPathSmall = fontPath;
++	mPmTitle = std::make_shared<TextComponent>(mWindow, "电源", Font::get(28, fontPathSmall), 0xF4F5F8FF, ALIGN_CENTER);
++	mPmHint = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPathSmall), 0xB4B7BFFF, ALIGN_CENTER);
++	mPmDim = std::make_shared<ImageComponent>(mWindow, true, false);
++	mPmDim->onShow();
++	mPmDim->setImage(whiteTex);
++	mPmDim->setColor(0x000000B8);
++	mPmDim->setAllowFading(false);
++	mPmPanel = std::make_shared<ImageComponent>(mWindow, true, false);
++	mPmPanel->onShow();
++	mPmPanel->setImage(whiteTex);
++	mPmPanel->setAllowFading(false);
++	mPmPanelBorder = std::make_shared<ImageComponent>(mWindow, true, false);
++	mPmPanelBorder->onShow();
++	mPmPanelBorder->setImage(whiteTex);
++	mPmPanelBorder->setAllowFading(false);
 +
 +	const char* pmIcons[4] = { "pm-restart-es.png", "pm-reboot.png", "pm-sleep.png", "pm-poweroff.png" };
 +	const char* pmNames[4] = { "重启桌面", "重启", "休眠", "关机" };
 +	mPmRings.clear(); mPmBgs.clear(); mPmIcons.clear(); mPmLabels.clear();
 +	for (int i = 0; i < 4; i++)
 +	{
-+		mPmRings.push_back(mkImg(circleSprite, 0x00E5CCFF));
-+		mPmBgs.push_back(mkImg(circleSprite, 0x3B3F47FF));
++		auto mkImg = [&](const std::string& path, unsigned int col) {
++			auto im = std::make_shared<ImageComponent>(mWindow, true, false);
++			im->onShow();
++			im->setImage(path);
++			im->setColor(col);
++			im->setAllowFading(false);
++			return im;
++		};
++		mPmRings.push_back(mkImg(circleSprite, 0x00C3E3FF));
++		mPmBgs.push_back(mkImg(circleSprite, 0x45464BFF));
 +		mPmIcons.push_back(mkImg(barDir + pmIcons[i], 0xFFFFFFFF));
-+		auto lb = std::make_shared<TextComponent>(mWindow, pmNames[i], Font::get(FONT_SIZE_SMALL, fontPath), 0xECEEF2FF, ALIGN_CENTER);
++		auto lb = std::make_shared<TextComponent>(mWindow, pmNames[i], Font::get(21, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
 +		mPmLabels.push_back(lb);
 +	}
 +}
 +
 +void SystemView::renderSwitchHome(const Transform4x4f& parentTrans)
 +{
-+	if (mBarBgs.empty())
++	(void)parentTrans;
++	if (mBarBgs.empty() || mTileCardBgs.size() != mHomeTiles.size())
 +		buildSwitchHome();
 +	Transform4x4f trans = Transform4x4f::Identity();
 +	const float W = (float)Renderer::getScreenWidth();
 +	const float H = (float)Renderer::getScreenHeight();
 +
-+	// 顶部标题行（选中游戏名或底栏提示）
-+	const float cardW = W * 0.165f;
-+	const float cardH = H * 0.28f;
-+	const float step = cardW + W * 0.018f;
-+	const float baseX = W * 0.06f;
-+	const float rowY = H * 0.235f;
++	// 顶栏头像/用户名/时间/电量/Wi-Fi 与背景渐变仍由主题静态 extra 提供（白名单避免其它主题元素混入）
++	auto renderStaticNamed = [&](bool backgroundOnly) {
++		if (mCarousel.getCursorIndex() >= 0 && mCarousel.getCursorIndex() < (int)mEntries.size())
++		{
++			for (auto extra : mEntries.at(mCarousel.getCursorIndex()).backgroundExtras)
++			{
++				if (!extra->isStaticExtra())
++					continue;
++				const std::string tag = extra->getTag();
++				const bool isBg = (tag == "s2-bg");
++				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-username" || tag == "s2-status");
++				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
++					extra->render(trans);
++			}
++		}
++	};
++	renderStaticNamed(true);
++	renderStaticNamed(false);
 +
-+	int n = (int)mHomeTiles.size();
++	const float cardS = H * 0.335f;
++	const float pitch = cardS + W * 0.022f;
++	const float baseX = W * 0.052f;
++	const float rowY = H * 0.215f;
++
++	const int n = (int)mHomeTiles.size();
 +	if (mHomeCursor < 0) mHomeCursor = 0;
 +	if (mHomeCursor >= n && n > 0) mHomeCursor = n - 1;
 +
-+	if (mHomeTitle)
-+	{
-+		if (mBarFocus)
-+			mHomeTitle->setText(std::string("快捷功能：") + mBarLabels[mBarIndex]->getText());
-+		else if (n > 0 && mHomeCursor < n)
-+		{
-+			std::string title = mHomeTiles[mHomeCursor].label;
-+			for (auto& ch : title) if (ch == (char)10) ch = ' ';
-+			mHomeTitle->setText(title);
-+		}
-+		else
-+			mHomeTitle->setText("");
-+		mHomeTitle->setSize(W * 0.86f, H * 0.055f);
-+		mHomeTitle->setPosition(baseX, H * 0.15f);
-+		mHomeTitle->render(trans);
-+	}
-+
 +	for (int i = 0; i < n; i++)
 +	{
-+		const float x = baseX + (float)(i - mHomeCursor) * step;
-+		if (x + cardW < 0 || x > W)
++		const float tileX = baseX + ((float)i - mRowScroll) * pitch;
++		if (tileX + cardS < -cardS || tileX > W + cardS)
 +			continue;
 +
++		const auto& t = mHomeTiles[i];
 +		const bool sel = (!mBarFocus && i == mHomeCursor);
-+		const float framePad = sel ? W * 0.004f : 0.0f;
-+
-+		auto frame = mTileCardFrames[i];
-+		frame->setVisible(sel);
-+		if (sel)
-+		{
-+			frame->setSize(cardW + framePad * 2, cardH + framePad * 2);
-+			frame->setPosition(x - framePad, rowY - framePad);
-+			frame->render(trans);
-+		}
++		const float sz = sel ? cardS * 1.06f : cardS;
++		const float cx = tileX + cardS * 0.5f;
++		const float cy = rowY + cardS * 0.5f;
 +
 +		auto bg = mTileCardBgs[i];
-+		bg->setColor(0x2A2D34FF); // 选中不改底色，靠青色边框圈标识
-+		bg->setSize(cardW, cardH);
-+		bg->setPosition(x, rowY);
++		bg->setOrigin(0.0f, 0.0f);
++		bg->setSize(sz, sz);
++		bg->setPosition(cx - sz * 0.5f, cy - sz * 0.5f);
 +		bg->render(trans);
 +
-+		const auto& t = mHomeTiles[i];
-+		bool hasIcon = !t.iconPath.empty();
-+		if (hasIcon)
++		auto ic = mTileIcons[i];
++		ic->setOrigin(0.5f, 0.5f);
++		// 图片路径在 build 时已设置；按类型分别用 maxSize（保比例）或 minSize（方形铺满居中裁剪）
++		if (t.isMore)
 +		{
-+			auto ic = mTileIcons[i];
-+			const float iconH = cardH * 0.78f;
-+			const float iconW = iconH;
-+			ic->setSize(iconW, iconH);
-+			ic->setPosition(x + (cardW - iconW) * 0.5f, rowY + cardH * 0.09f);
++			ic->setMaxSize(sz * 0.52f, sz * 0.52f);
++			ic->setPosition(cx, cy - sz * 0.10f);
++			ic->setVisible(true);
 +			ic->render(trans);
 +
-+			mTileLabels[i]->setSize(cardW * 1.10f, H * 0.11f);
-+			mTileLabels[i]->setPosition(x - cardW * 0.05f, rowY + cardH + H * 0.006f);
-+			mTileLabels[i]->render(trans);
++			auto fl = mTileFallbackLabels[i];
++			fl->setText("更多");
++			fl->setSize(sz * 0.88f, sz * 0.24f);
++			fl->setPosition(cx - sz * 0.44f, cy + sz * 0.20f);
++			fl->render(trans);
++		}
++		else if (!t.isFallbackIcon)
++		{
++			ic->setVisible(true);
++			ic->setMinSize(sz, sz);
++			ic->setPosition(cx, cy);
++			ic->render(trans);
++			mTileFallbackLabels[i]->setVisible(false);
 +		}
 +		else
 +		{
-+			mTileLabels[i]->setSize(cardW * 0.94f, cardH * 0.5f);
-+			mTileLabels[i]->setPosition(x + cardW * 0.03f, rowY + cardH * 0.25f);
-+			mTileLabels[i]->render(trans);
++			// 无封面游戏：圆角卡片内直接显示游戏名，避免一排重复的灰色手柄图标
++			ic->setVisible(false);
++			auto fl = mTileFallbackLabels[i];
++			fl->setVisible(true);
++			fl->setText(t.label);
++			fl->setSize(sz * 0.86f, sz * 0.64f);
++			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.32f);
++			fl->render(trans);
++		}
++
++		if (t.game != nullptr && t.game->getFavorite() && !t.isMore)
++		{
++			auto fav = mTileFavBadges[i];
++			fav->setVisible(true);
++			const float bw = 30.0f;
++			fav->setSize(bw, bw);
++			fav->setPosition(cx + cardS * 0.5f - bw - 6.0f, cy - cardS * 0.5f + 6.0f);
++			fav->render(trans);
++		}
++		else
++			mTileFavBadges[i]->setVisible(false);
++
++		if (sel)
++		{
++			const float fsz = sz + 16.0f;
++			mTileSelFrame->setOrigin(0.0f, 0.0f);
++			mTileSelFrame->setSize(fsz, fsz);
++			mTileSelFrame->setPosition(cx - fsz * 0.5f, cy - fsz * 0.5f);
++			mTileSelFrame->setVisible(true);
++			mTileSelFrame->render(trans);
 +		}
 +	}
 +
-+	// 底部控制条（7 个图标均匀居中排布，上方避开卡片，下方远离屏幕底边）
-+	const float dia = W * 0.056f;
-+	const float gap = W * 0.092f;
-+	const float totalW = gap * (V168_BAR_COUNT - 1);
-+	const float startCx = W * 0.5f - totalW * 0.5f;
-+	const float cy = H * 0.76f;
-+
-+	for (int i = 0; i < V168_BAR_COUNT; i++)
++	// 选中游戏标题与副标题（Switch 不在每张卡片下面塞文字，只在排下方显示当前项）
++	static const char* barTipNames[V168_HOME_BAR_COUNT] = { "收藏夹", "Wi-Fi 网络", "手柄与蓝牙", "搜索游戏", "工具箱", "系统设置", "电源选项" };
++	if (mBarFocus)
 +	{
-+		const float cx = startCx + i * gap - dia * 0.5f;
-+		const bool cur = (mBarFocus && i == mBarIndex);
-+		const float ringPad = dia * 0.11f;
++		mHomeTitle->setText("快捷功能");
++		mHomeSub->setText(barTipNames[mBarIndex]);
++	}
++	else if (n > 0 && mHomeCursor < n)
++	{
++		mHomeTitle->setText(mHomeTiles[mHomeCursor].label);
++		mHomeSub->setText(mHomeTiles[mHomeCursor].subtitle);
++	}
++	else
++	{
++		mHomeTitle->setText("没有可显示的游戏");
++		mHomeSub->setText("把游戏放进 roms 目录后按 Select / 刷新游戏列表");
++	}
++	mHomeTitle->setSize(W * 0.88f, H * 0.055f);
++	mHomeTitle->setPosition(baseX, H * 0.595f);
++	mHomeTitle->render(trans);
++	mHomeSub->setSize(W * 0.88f, H * 0.04f);
++	mHomeSub->setPosition(baseX, H * 0.655f);
++	mHomeSub->render(trans);
 +
-+		auto ring = mBarRings[i];
++	// 右下 Switch 圆形快捷栏；左下在聚焦快捷栏时显示对应功能名
++	const float dia = W * 0.050f;
++	const float cy = H * 0.79f;
++	mBarFocusLabel->setText(mBarFocus ? barTipNames[mBarIndex] : "");
++	if (mBarFocus)
++	{
++		mBarFocusLabel->setSize(W * 0.42f, H * 0.06f);
++		mBarFocusLabel->setPosition(W * 0.052f, cy - H * 0.03f);
++		mBarFocusLabel->render(trans);
++	}
++
++	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
++	{
++		const float cx = v168BarCenterX(i);
++		const bool cur = (mBarFocus && i == mBarIndex);
++		const float ringPad = dia * 0.12f;
++
 +		if (cur)
 +		{
-+			ring->setSize(dia + ringPad * 2, dia + ringPad * 2);
-+			ring->setPosition(cx - ringPad, cy - ringPad);
-+			ring->render(trans);
++			mBarRings[i]->setOrigin(0.0f, 0.0f);
++			mBarRings[i]->setSize(dia + ringPad * 2, dia + ringPad * 2);
++			mBarRings[i]->setPosition(cx - dia * 0.5f - ringPad, cy - dia * 0.5f - ringPad);
++			mBarRings[i]->render(trans);
 +		}
 +
 +		auto bg = mBarBgs[i];
-+		bg->setColor(0x3B3F47FF); // 选中不改底色（不做反色），靠青色圈标识
++		bg->setOrigin(0.0f, 0.0f);
 +		bg->setSize(dia, dia);
-+		bg->setPosition(cx, cy);
++		bg->setPosition(cx - dia * 0.5f, cy - dia * 0.5f);
 +		bg->render(trans);
 +
-+		const float gd = dia * 0.56f;
 +		auto ic = mBarIcons[i];
-+		if (i == 0)
-+			ic->setColor(cur ? 0xE5334AFF : 0xFF4D6AFF);
-+		else
-+			ic->setColor(0xFFFFFFFF);
++		ic->setOrigin(0.0f, 0.0f);
++		const float gd = dia * 0.54f;
++		ic->setColor(i == 0 ? 0xFF4D6AFF : 0xFFFFFFFF);
 +		ic->setSize(gd, gd);
-+		ic->setPosition(cx + (dia - gd) * 0.5f, cy + (dia - gd) * 0.5f);
++		ic->setPosition(cx - gd * 0.5f, cy - gd * 0.5f);
 +		ic->render(trans);
-+
-+		auto lb = mBarLabels[i];
-+		lb->setSize(dia * 2.2f, H * 0.05f);
-+		lb->setPosition(cx - dia * 0.6f, cy + dia + H * 0.008f);
-+		lb->render(trans);
 +	}
++
++	mFooterLine->setOrigin(0.0f, 0.0f);
++	mFooterLine->setSize(W * 0.91f, 2.0f);
++	mFooterLine->setPosition(W * 0.045f, H * 0.875f);
++	mFooterLine->render(trans);
 +
 +	if (mPowerMenuOpen)
 +		v168RenderPowerMenu();
 +}
 +
++void SystemView::activateSwitchHomeTile(int index)
++{
++	if (index < 0 || index >= (int)mHomeTiles.size())
++		return;
++	mBarFocus = false;
++	mHomeCursor = index;
++	v168_playSound("select");
++	const auto& t = mHomeTiles[index];
++	if (!t.isMore && t.game != nullptr)
++	{
++		ViewController::get()->launch(t.game);
++	}
++	else if (t.sys != nullptr)
++	{
++		if (!t.sys->getTheme())
++			t.sys->loadTheme();
++		mHomeNeedsRefresh = true;
++		ViewController::get()->goToGameList(t.sys, true);
++	}
++	refreshSwitchHelp();
++}
++
++void SystemView::openSwitchHomeOptions(int index)
++{
++	if (index < 0 || index >= (int)mHomeTiles.size())
++		return;
++	const auto& t = mHomeTiles[index];
++	if (t.isMore || t.game == nullptr)
++		return;
++	mHomeTouchDown = false;
++	mHomeNeedsRefresh = true;
++	v168_playSound("select");
++	mWindow->pushGui(new GuiGameOptions(mWindow, t.game));
++}
++
++void SystemView::refreshSwitchHelp()
++{
++	if (mWindow && mWindow->peekGui() == ViewController::get())
++		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
++}
++
 +void SystemView::activateSwitchBar(int index)
 +{
++	mHomeNeedsRefresh = true;
 +	switch (index)
 +	{
 +		case 0: // 爱心：收藏夹合集
@@ -2665,8 +2986,8 @@ index a7eafe4..5e12591 100644
 +			v168OpenPowerMenu();
 +			break;
 +	}
++	refreshSwitchHelp();
 +}
-+
 +
 +static std::string v168_trimLine(std::string s)
 +{
@@ -2895,7 +3216,7 @@ index a7eafe4..5e12591 100644
 +		mPmIcons[i]->setPosition(cx + (dia - gd) * 0.5f, cy + (dia - gd) * 0.5f);
 +		mPmIcons[i]->render(trans);
 +
-+		mPmLabels[i]->setColor(cur ? 0x00E5CCFF : 0xF2F3F5FF);
++		mPmLabels[i]->setColor(cur ? 0x00C3E3FF : 0xF4F5F8FF);
 +		mPmLabels[i]->setSize(dia * 2.5f, H * 0.05f);
 +		mPmLabels[i]->setPosition(center - dia * 1.25f, cy + dia + H * 0.03f);
 +		mPmLabels[i]->render(trans);
@@ -2904,12 +3225,12 @@ index a7eafe4..5e12591 100644
 +	if (mPowerConfirmAction >= 0 && mPowerConfirmAction < 4)
 +	{
 +		mPmHint->setText("确认「" + mPmLabels[mPowerConfirmAction]->getText() + "」？再按一次执行，按返回取消");
-+		mPmHint->setColor(0x00E5CCFF);
++		mPmHint->setColor(0x00C3E3FF);
 +	}
 +	else
 +	{
 +		mPmHint->setText("休眠立即生效 · 任意键或触摸唤醒 · 按返回关闭");
-+		mPmHint->setColor(0xA8B0BCFF);
++		mPmHint->setColor(0xB4B7BFFF);
 +	}
 +	mPmHint->setSize(W * 0.9f, H * 0.05f);
 +	mPmHint->setPosition(W * 0.05f, H * 0.73f);
@@ -2981,7 +3302,7 @@ index a7eafe4..5e12591 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..34a9105 100644
+index 407aaf4..7ed6778 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,7 @@
@@ -3000,16 +3321,19 @@ index 407aaf4..34a9105 100644
  class VideoVlcComponent;
  
  struct SystemViewData
-@@ -137,6 +139,64 @@ private:
+@@ -137,6 +139,82 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
 +
-+	// V168 Switch Home (custom card row + focusable bottom control bar)
++	// V168 Switch Home (Switch 原生风格软件封面横排 + 右下圆形快捷栏 + 选中信息栏)
 +	struct SwitchHomeTile
 +	{
 +		std::string label;
++		std::string subtitle;
 +		std::string iconPath;
++		bool isFallbackIcon;
++		int totalCount;
 +		FileData* game;
 +		SystemData* sys;
 +		bool isMore;
@@ -3017,24 +3341,39 @@ index 407aaf4..34a9105 100644
 +
 +	bool mSwitchHome;
 +	int mHomeCursor;
++	float mRowScroll;
 +	bool mBarFocus;
 +	int mBarIndex;
 +
++	bool mHomeTouchDown;
++	int mHomeTouchIndex;
++	float mHomeTouchStartX;
++	float mHomeTouchLastX;
++	int mHomeTouchMs;
++	bool mHomeLongPressDone;
++	bool mHomeNeedsRefresh;
++
 +	std::vector<SwitchHomeTile> mHomeTiles;
 +	std::vector<std::shared_ptr<ImageComponent>> mTileCardBgs;
-+	std::vector<std::shared_ptr<ImageComponent>> mTileCardFrames;
 +	std::vector<std::shared_ptr<ImageComponent>> mTileIcons;
-+	std::vector<std::shared_ptr<TextComponent>> mTileLabels;
++	std::vector<std::shared_ptr<TextComponent>> mTileFallbackLabels;
++	std::vector<std::shared_ptr<ImageComponent>> mTileFavBadges;
++	std::shared_ptr<ImageComponent> mTileSelFrame;
 +	std::shared_ptr<TextComponent> mHomeTitle;
++	std::shared_ptr<TextComponent> mHomeSub;
++	std::shared_ptr<TextComponent> mBarFocusLabel;
++	std::shared_ptr<ImageComponent> mFooterLine;
 +
 +	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
 +	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
 +	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
-+	std::vector<std::shared_ptr<TextComponent>> mBarLabels;
 +
 +	void buildSwitchHome();
 +	void renderSwitchHome(const Transform4x4f& parentTrans);
 +	void activateSwitchBar(int index);
++	void activateSwitchHomeTile(int index);
++	void openSwitchHomeOptions(int index);
++	void refreshSwitchHelp();
 +
 +	bool mSoftSleep;
 +	int mSoftSleepSavedBright;
@@ -3066,7 +3405,7 @@ index 407aaf4..34a9105 100644
  
  #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
 diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
-index 59153c8..05aabd9 100644
+index 59153c8..54ee254 100644
 --- a/es-app/src/views/ViewController.cpp
 +++ b/es-app/src/views/ViewController.cpp
 @@ -350,6 +350,20 @@ void ViewController::playViewTransition(bool forceImmediate)
@@ -3090,19 +3429,849 @@ index 59153c8..05aabd9 100644
  	Vector3f target(Vector3f::Zero());
  	if(mCurrentView)
  		target = mCurrentView->getPosition();
-@@ -729,6 +743,8 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
+@@ -729,6 +743,10 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
  		}
  	}
  
-+	// V168: New-Switch2 grid view uses Batocera-only tags causing SIGSEGV on ROCKNIX; use BasicGameListView
-+	viewPreference = "basic";
++	// V168: New-Switch2 Switch 模式下由 BasicGameListView 自绘 Switch 方形封面网格（规避 Batocera XML grid 崩溃）；
++	// 用户切到其它主题（如 Alekfull-NX）时不强制 basic，保留原主题自带的列表样式。
++	if (system->getTheme()->getElement("system", "swbar1", "image") != nullptr || Settings::getInstance()->getString("ThemeSet") == "New-Switch2")
++		viewPreference = "basic";
  	if (viewPreference.compare("basic") == 0)
  		selectedViewType = BASIC;
  	else if (viewPreference.compare("detailed") == 0)
+diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
+index ceb4e6e..2c30d0e 100644
+--- a/es-app/src/views/gamelist/BasicGameListView.cpp
++++ b/es-app/src/views/gamelist/BasicGameListView.cpp
+@@ -11,10 +11,23 @@
+ #include "LocaleES.h"
+ #include "GameNameFormatter.h"
+ #include "TextToSpeech.h"
++#include "Sound.h"
++#include <cmath>
++#include <algorithm>
++
++static const int V168_GRID_COLS = 5;
++static const int V168_GRID_PER_PAGE = 10;
+ 
+ BasicGameListView::BasicGameListView(Window* window, FolderData* root)
+ 	: ISimpleGameListView(window, root), mList(window)
+ {
++	mSwitchGrid = false;
++	mGridTouchDown = false;
++	mGridTouchIndex = -1;
++	mGridTouchStartX = 0.0f;
++	mGridTouchStartY = 0.0f;
++	mGridTouchMs = 0;
++	mGridLongPressDone = false;
+ 	mList.longMouseClick += this;
+ 
+ 	mList.setSize(mSize.x(), mSize.y() * 0.8f);
+@@ -43,6 +56,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
+ 	using namespace ThemeFlags;
+ 	mList.applyTheme(theme, getName(), "gamelist", ALL);
+ 
++	mSwitchGrid = (theme && (theme->getElement("system", "swbar1", "image") != nullptr || Settings::getInstance()->getString("ThemeSet") == "New-Switch2"));
++	mList.setVisible(!mSwitchGrid);
++	if (mSwitchGrid && mGridCards.size() != V168_GRID_PER_PAGE)
++		buildSwitchGridUi();
++
+ 	sortChildren();
+ }
+ 
+@@ -84,6 +102,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
+ 		addPlaceholder();
+ 	}
+ 
++	mGridItems = mList.getObjects();
++	mGridNames.clear();
++	{
++		GameNameFormatter fmt(mRoot->getSystem());
++		for (size_t gi = 0; gi < mGridItems.size(); gi++)
++		{
++			FileData* gf = mGridItems[gi];
++			if (gf == nullptr) { mGridNames.push_back(""); continue; }
++			if (mCursorStack.size() && gf->getType() == FOLDER && gf->getName() == "..")
++				mGridNames.push_back(". .");
++			else
++				mGridNames.push_back(fmt.getDisplayName(gf));
++		}
++	}
++	mGridSlotFiles.assign(V168_GRID_PER_PAGE, nullptr);
++	mGridArtPaths.assign(V168_GRID_PER_PAGE, "");
++
+ 	updateFolderPath();
+ 
+ 	if (mShowing)
+@@ -152,6 +187,11 @@ void BasicGameListView::addPlaceholder()
+ 	// empty list - add a placeholder
+ 	FileData* placeholder = createNoEntriesPlaceholder();
+ 	mList.add(placeholder->getName(), placeholder, true);
++	mGridItems = mList.getObjects();
++	mGridNames.clear();
++	mGridNames.push_back(placeholder->getName());
++	mGridSlotFiles.assign(V168_GRID_PER_PAGE, nullptr);
++	mGridArtPaths.assign(V168_GRID_PER_PAGE, "");
+ }
+ 
+ std::string BasicGameListView::getQuickSystemSelectRightButton()
+@@ -224,4 +264,556 @@ void BasicGameListView::onShow()
+ 		if (selectedGame != nullptr)
+ 			selectedGame->setSelectedGame();
+ 	}
+-}
+\ No newline at end of file
++}
++
++// ===================== V168 Switch 风格游戏网格列表（New-Switch2 主题） =====================
++// 5 列 × 2 行一页的方形圆角封面网格：页内光标即全局 mList 光标，翻页直接跟随光标所在页。
++// 同时支持十字键/摇杆、LB/RB 翻页、触屏点选（再点一次启动）、长按 550ms 游戏选项、页码两侧翻页按钮与底部可触摸帮助栏。
++
++static std::string v168GridFontPath()
++{
++	static std::string cached;
++	if (cached.empty())
++	{
++		const std::string noto = "/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf";
++		cached = Utils::FileSystem::exists(noto) ? noto : std::string("/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf");
++	}
++	return cached;
++}
++
++static std::string v168GridFirstExisting(const std::vector<std::string>& paths)
++{
++	for (const auto& p : paths)
++		if (!p.empty() && Utils::FileSystem::exists(p) && Utils::FileSystem::getFileSize(p) > 64)
++			return p;
++	return "";
++}
++
++static void v168GridSound(const char* name)
++{
++	if (!Settings::getInstance()->getBool("EnableSounds"))
++		return;
++	static std::string base;
++	if (base.empty())
++	{
++		base = "/usr/share/themes/New-Switch2";
++		if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/sounds/clique/move.wav"))
++			base = "/storage/.config/emulationstation/themes/New-Switch2";
++	}
++	const std::string p = base + "/_inc/sounds/clique/" + name + ".wav";
++	if (Utils::FileSystem::exists(p))
++		Sound::get(p)->play();
++}
++
++static float v168GridTileS()
++{
++	return (float)Renderer::getScreenHeight() * 0.27f;
++}
++static float v168GridPitchX()
++{
++	return v168GridTileS() + (float)Renderer::getScreenWidth() * 0.02f;
++}
++static float v168GridPitchY()
++{
++	return v168GridTileS() + (float)Renderer::getScreenHeight() * 0.026f;
++}
++static float v168GridOriginX()
++{
++	const float W = (float)Renderer::getScreenWidth();
++	return (W - (4.0f * v168GridPitchX() + v168GridTileS())) * 0.5f;
++}
++static float v168GridRow0Y()
++{
++	return (float)Renderer::getScreenHeight() * 0.135f;
++}
++
++static void v168GridPageButtonRect(int btn, float& bx, float& by, float& bw, float& bh)
++{
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	bw = W * 0.05f;
++	bh = H * 0.064f;
++	bx = (btn == 0) ? W * 0.80f : W * 0.90f;
++	by = H * 0.042f;
++}
++
++int BasicGameListView::switchGridPageCount() const
++{
++	const int n = (int)mGridItems.size();
++	if (n <= 0)
++		return 1;
++	return (n + V168_GRID_PER_PAGE - 1) / V168_GRID_PER_PAGE;
++}
++
++void BasicGameListView::buildSwitchGridUi()
++{
++	mGridCards.clear(); mGridArts.clear(); mGridLabels.clear(); mGridFavs.clear(); mGridArtPaths.clear(); mGridSlotFiles.clear();
++	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png")
++		? "/storage/.config/emulationstation/themes/New-Switch2" : "/usr/share/themes/New-Switch2";
++	const std::string cardSprite = themeDir + "/_inc/ui/tile-card.png";
++	const std::string frameSprite = themeDir + "/_inc/ui/tile-frame.png";
++	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
++	const std::string pillSprite = themeDir + "/_inc/ui/pill.png";
++	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
++	const std::string fontPath = v168GridFontPath();
++
++	for (int k = 0; k < V168_GRID_PER_PAGE; k++)
++	{
++		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
++		bg->onShow();
++		bg->setImage(cardSprite);
++		bg->setColor(0x3A3B40FF);
++		bg->setAllowFading(false);
++		mGridCards.push_back(bg);
++
++		auto art = std::make_shared<ImageComponent>(mWindow, true, false);
++		art->onShow();
++		art->setRoundCorners(0.08f);
++		art->setColor(0xFFFFFFFF);
++		art->setAllowFading(false);
++		mGridArts.push_back(art);
++
++		auto lb = std::make_shared<TextComponent>(mWindow, "", Font::get(17, fontPath), 0xF2F3F5FF, ALIGN_CENTER);
++		lb->setMultiLine(TextComponent::MULTILINE);
++		lb->setHorizontalAlignment(ALIGN_CENTER);
++		lb->setVerticalAlignment(ALIGN_CENTER);
++		mGridLabels.push_back(lb);
++
++		auto fav = std::make_shared<ImageComponent>(mWindow, true, false);
++		fav->onShow();
++		fav->setImage(heartSprite);
++		fav->setColor(0xFF3C50FF);
++		fav->setAllowFading(false);
++		mGridFavs.push_back(fav);
++
++		mGridArtPaths.push_back("");
++		mGridSlotFiles.push_back(nullptr);
++	}
++
++	mGridSelFrame = std::make_shared<ImageComponent>(mWindow, true, false);
++	mGridSelFrame->onShow();
++	mGridSelFrame->setImage(frameSprite);
++	mGridSelFrame->setColor(0x00C3E3FF);
++	mGridSelFrame->setAllowFading(false);
++
++	mGridFooterLine = std::make_shared<ImageComponent>(mWindow, true, false);
++	mGridFooterLine->onShow();
++	mGridFooterLine->setImage(whiteTex);
++	mGridFooterLine->setColor(0x4A4B52FF);
++	mGridFooterLine->setAllowFading(false);
++
++	mGridPageBtnBg.clear(); mGridPageBtnTxt.clear();
++	for (int i = 0; i < 2; i++)
++	{
++		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
++		bg->onShow();
++		bg->setImage(pillSprite);
++		bg->setColor(0x43444BFF);
++		bg->setAllowFading(false);
++		mGridPageBtnBg.push_back(bg);
++
++		auto txt = std::make_shared<TextComponent>(mWindow, i == 0 ? "<" : ">", Font::get(24, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
++		txt->setVerticalAlignment(ALIGN_CENTER);
++		mGridPageBtnTxt.push_back(txt);
++	}
++
++	mGridHeader = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mGridCount = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_RIGHT);
++	mGridPageInfo = std::make_shared<TextComponent>(mWindow, "", Font::get(18, fontPath), 0xB4B7BFFF, ALIGN_CENTER);
++	mGridPageInfo->setVerticalAlignment(ALIGN_CENTER);
++	mGridInfoTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mGridInfoSub = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_LEFT);
++}
++
++void BasicGameListView::renderSwitchGrid()
++{
++	if (mGridCards.size() != V168_GRID_PER_PAGE)
++		buildSwitchGridUi();
++
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	Transform4x4f trans = Transform4x4f::Identity();
++
++	Renderer::setMatrix(trans);
++	Renderer::drawRect(0.0f, 0.0f, W, H, 0x2E2E30FF, 0x28282AFF, false);
++
++	const int n = (int)mGridItems.size();
++	const int ci = n > 0 ? std::max(0, std::min(n - 1, mList.getCursorIndex())) : 0;
++	const int curPage = n > 0 ? (ci / V168_GRID_PER_PAGE) : 0;
++	const int start = curPage * V168_GRID_PER_PAGE;
++
++	const float S = v168GridTileS();
++	const float pitchX = v168GridPitchX();
++	const float pitchY = v168GridPitchY();
++	const float gx = v168GridOriginX();
++	const float gy = v168GridRow0Y();
++
++	for (int k = 0; k < V168_GRID_PER_PAGE; k++)
++	{
++		const int it = start + k;
++		if (it >= n)
++			continue;
++		FileData* f = mGridItems[it];
++		if (f == nullptr)
++			continue;
++
++		const int col = k % V168_GRID_COLS;
++		const int row = k / V168_GRID_COLS;
++		const float tileCx = gx + col * pitchX + S * 0.5f;
++		const float tileCy = gy + row * pitchY + S * 0.5f;
++		const bool sel = (it == ci);
++		const float sz = sel ? S * 1.06f : S;
++
++		auto bg = mGridCards[k];
++		bg->setOrigin(0.0f, 0.0f);
++		bg->setSize(sz, sz);
++		bg->setPosition(tileCx - sz * 0.5f, tileCy - sz * 0.5f);
++		bg->render(trans);
++
++		if (mGridSlotFiles[k] != f)
++		{
++			mGridSlotFiles[k] = f;
++			std::string artPath;
++			if (f->getType() == GAME && !f->isPlaceHolder())
++				artPath = v168GridFirstExisting({ f->getThumbnailPath(false), f->getImagePath(), f->getMarqueePath() });
++			mGridArtPaths[k] = artPath;
++			if (!artPath.empty())
++			{
++				mGridArts[k]->setImage(artPath);
++				mGridArts[k]->setVisible(true);
++			}
++		}
++
++		if (!mGridArtPaths[k].empty())
++		{
++			auto art = mGridArts[k];
++			art->setOrigin(0.5f, 0.5f);
++			art->setMinSize(sz, sz);
++			art->setPosition(tileCx, tileCy);
++			art->render(trans);
++		}
++		else
++		{
++			auto lb = mGridLabels[k];
++			const std::string name = (it < (int)mGridNames.size() && !mGridNames[it].empty()) ? mGridNames[it] : f->getName();
++			lb->setText(name);
++			lb->setSize(sz * 0.86f, sz * 0.64f);
++			lb->setPosition(tileCx - sz * 0.43f, tileCy - sz * 0.32f);
++			lb->render(trans);
++		}
++
++		if (f->getType() == GAME && !f->isPlaceHolder() && f->getFavorite())
++		{
++			auto fav = mGridFavs[k];
++			const float bw = 26.0f;
++			fav->setOrigin(0.0f, 0.0f);
++			fav->setSize(bw, bw);
++			fav->setPosition(tileCx + S * 0.5f - bw - 5.0f, tileCy - S * 0.5f + 5.0f);
++			fav->render(trans);
++		}
++
++		if (sel)
++		{
++			const float fsz = sz + 16.0f;
++			mGridSelFrame->setOrigin(0.0f, 0.0f);
++			mGridSelFrame->setSize(fsz, fsz);
++			mGridSelFrame->setPosition(tileCx - fsz * 0.5f, tileCy - fsz * 0.5f);
++			mGridSelFrame->render(trans);
++		}
++	}
++
++	// 顶部：当前机种/合集名、游戏数、翻页按钮与页码
++	std::string headerText;
++	if (mRoot && mRoot->getSystem())
++		headerText = mRoot->getSystem()->getFullName();
++	if (!mCursorStack.empty())
++	{
++		FolderData* top = mCursorStack.top();
++		if (top != nullptr && !mCursorStack.top()->getName().empty() && headerText != top->getName())
++			headerText = top->getName();
++	}
++	if (headerText.empty())
++		headerText = "游戏列表";
++	mGridHeader->setText(headerText);
++	mGridHeader->setSize(W * 0.62f, H * 0.065f);
++	mGridHeader->setPosition(W * 0.055f, H * 0.04f);
++	mGridHeader->render(trans);
++
++	mGridCount->setText("共 " + std::to_string(n) + " 款");
++	mGridCount->setSize(W * 0.30f, H * 0.064f);
++	mGridCount->setPosition(W * 0.48f, H * 0.042f);
++	mGridCount->render(trans);
++
++	const bool canPrev = (curPage > 0);
++	const bool canNext = (curPage + 1 < switchGridPageCount());
++	for (int i = 0; i < 2; i++)
++	{
++		float bx, by, bw, bh;
++		v168GridPageButtonRect(i, bx, by, bw, bh);
++		auto bg = mGridPageBtnBg[i];
++		bg->setColor((i == 0 ? canPrev : canNext) ? 0x43444BFF : 0x323338FF);
++		bg->setOrigin(0.0f, 0.0f);
++		bg->setSize(bw, bh);
++		bg->setPosition(bx, by);
++		bg->render(trans);
++		mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? 0xF4F5F8FF : 0x7A7B84FF);
++		mGridPageBtnTxt[i]->setSize(bw, bh);
++		mGridPageBtnTxt[i]->setPosition(bx, by);
++		mGridPageBtnTxt[i]->render(trans);
++	}
++
++	mGridPageInfo->setText(std::to_string(curPage + 1) + " / " + std::to_string(switchGridPageCount()));
++	mGridPageInfo->setSize(W * 0.05f, H * 0.064f);
++	mGridPageInfo->setPosition(W * 0.85f, H * 0.042f);
++	mGridPageInfo->render(trans);
++
++	// 选中项信息栏
++	FileData* cur = (n > 0) ? mGridItems[ci] : nullptr;
++	std::string title = (n > 0) ? mList.getSelectedName() : "暂无游戏";
++	if (title.empty() && cur != nullptr)
++		title = cur->getName();
++	std::string sub;
++	if (cur != nullptr && cur->getType() == FOLDER)
++		sub = "文件夹 · 按确定进入";
++	else if (cur != nullptr)
++	{
++		if (cur->getSystem() != nullptr)
++			sub = cur->getSystem()->getFullName();
++		if (cur->getFavorite())
++			sub += sub.empty() ? "已收藏" : "  ·  已收藏";
++		const std::string genre = cur->getGenre();
++		if (!genre.empty())
++			sub += "  ·  " + genre;
++	}
++	mGridInfoTitle->setText(title);
++	mGridInfoTitle->setSize(W * 0.89f, H * 0.055f);
++	mGridInfoTitle->setPosition(W * 0.055f, H * 0.745f);
++	mGridInfoTitle->render(trans);
++
++	mGridInfoSub->setText(sub);
++	mGridInfoSub->setSize(W * 0.89f, H * 0.04f);
++	mGridInfoSub->setPosition(W * 0.055f, H * 0.805f);
++	mGridInfoSub->render(trans);
++
++	mGridFooterLine->setOrigin(0.0f, 0.0f);
++	mGridFooterLine->setSize(W * 0.91f, 2.0f);
++	mGridFooterLine->setPosition(W * 0.045f, H * 0.875f);
++	mGridFooterLine->render(trans);
++}
++
++void BasicGameListView::moveSwitchGridCursor(int newIndex)
++{
++	const int n = (int)mGridItems.size();
++	if (n <= 0)
++		return;
++	newIndex = std::max(0, std::min(n - 1, newIndex));
++	if (newIndex == mList.getCursorIndex())
++		return;
++	mList.setCursorIndex(newIndex);
++	v168GridSound("move");
++	if (mWindow)
++		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
++}
++
++void BasicGameListView::goSwitchGridPage(int page)
++{
++	const int n = (int)mGridItems.size();
++	if (n <= 0)
++		return;
++	const int pages = switchGridPageCount();
++	page = std::max(0, std::min(pages - 1, page));
++	const int ci = mList.getCursorIndex();
++	int newIndex = page * V168_GRID_PER_PAGE + (ci % V168_GRID_PER_PAGE);
++	if (newIndex >= n)
++		newIndex = n - 1;
++	moveSwitchGridCursor(newIndex);
++}
++
++std::vector<HelpPrompt> BasicGameListView::getHelpPrompts()
++{
++	if (!mSwitchGrid)
++		return ISimpleGameListView::getHelpPrompts();
++
++	std::vector<HelpPrompt> prompts;
++	FileData* cur = getCursor();
++	if (cur != nullptr && !cur->isPlaceHolder())
++	{
++		const bool folder = (cur->getType() == FOLDER);
++		prompts.push_back(HelpPrompt(BUTTON_OK, folder ? "打开" : "启动", [this] { launchSelectedGame(); }));
++		if (cur->getType() == GAME)
++			prompts.push_back(HelpPrompt("x", "选项", [this] { showSelectedGameOptions(); }));
++	}
++	prompts.push_back(HelpPrompt("y", "搜索", [this] { showQuickSearch(); }));
++	prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { goBack(); }));
++	return prompts;
++}
++
++bool BasicGameListView::input(InputConfig* config, Input input)
++{
++	if (!mSwitchGrid)
++		return ISimpleGameListView::input(config, input);
++
++	const int n = (int)mGridItems.size();
++	if (config->isMappedLike("left", input) || config->isMappedLike("right", input) ||
++		config->isMappedLike("up", input) || config->isMappedLike("down", input))
++	{
++		if (input.value != 0 && n > 0)
++		{
++			const int ci = mList.getCursorIndex();
++			int next = ci;
++			if (config->isMappedLike("left", input))
++				next = (ci % V168_GRID_COLS == 0) ? ci : ci - 1;
++			else if (config->isMappedLike("right", input))
++				next = (ci % V168_GRID_COLS == V168_GRID_COLS - 1) ? ci : std::min(n - 1, ci + 1);
++			else if (config->isMappedLike("up", input))
++				next = std::max(0, ci - V168_GRID_COLS);
++			else if (config->isMappedLike("down", input))
++				next = std::min(n - 1, ci + V168_GRID_COLS);
++			moveSwitchGridCursor(next);
++		}
++		return true;
++	}
++	if (config->isMappedTo("leftshoulder", input) || config->isMappedTo("rightshoulder", input))
++	{
++		if (input.value != 0 && n > 0)
++		{
++			const int curPage = mList.getCursorIndex() / V168_GRID_PER_PAGE;
++			if (config->isMappedTo("leftshoulder", input))
++				goSwitchGridPage(curPage - 1);
++			else
++				goSwitchGridPage(curPage + 1);
++		}
++		return true;
++	}
++	return ISimpleGameListView::input(config, input);
++}
++
++void BasicGameListView::update(int deltaTime)
++{
++	ISimpleGameListView::update(deltaTime);
++	if (mSwitchGrid && mGridTouchDown && !mGridLongPressDone)
++	{
++		mGridTouchMs += deltaTime;
++		if (mGridTouchMs >= 550)
++		{
++			mGridLongPressDone = true;
++			mGridTouchDown = false;
++			FileData* cur = getCursor();
++			if (cur != nullptr && cur->getType() == GAME && !cur->isPlaceHolder())
++				showSelectedGameOptions();
++		}
++	}
++}
++
++void BasicGameListView::render(const Transform4x4f& parentTrans)
++{
++	if (!mSwitchGrid)
++	{
++		IGameListView::render(parentTrans);
++		return;
++	}
++	renderSwitchGrid();
++}
++
++bool BasicGameListView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
++{
++	if (!mSwitchGrid)
++		return ISimpleGameListView::hitTest(x, y, parentTransform, pResult);
++	if (pResult != nullptr)
++		pResult->push_back(this);
++	return true;
++}
++
++void BasicGameListView::onMouseMove(int x, int y)
++{
++	if (mSwitchGrid && mGridTouchDown)
++	{
++		if (std::abs((float)x - mGridTouchStartX) > 24.0f || std::abs((float)y - mGridTouchStartY) > 24.0f)
++			mGridLongPressDone = true;
++	}
++	ISimpleGameListView::onMouseMove(x, y);
++}
++
++bool BasicGameListView::onMouseClick(int button, bool pressed, int x, int y)
++{
++	if (!mSwitchGrid)
++		return ISimpleGameListView::onMouseClick(button, pressed, x, y);
++	if (button != 1)
++		return true;
++	if (mWindow->cancelScreenSaver())
++		return true;
++
++	const int n = (int)mGridItems.size();
++	const float W = (float)Renderer::getScreenWidth();
++	const float H = (float)Renderer::getScreenHeight();
++	(void)W; (void)H;
++
++	if (pressed)
++	{
++		// 翻页按钮：直接响应按下
++		for (int i = 0; i < 2; i++)
++		{
++			float bx, by, bw, bh;
++			v168GridPageButtonRect(i, bx, by, bw, bh);
++			if (x >= bx - 8 && x <= bx + bw + 4 && y >= by - 12 && y <= by + bh + 12)
++			{
++				mGridTouchDown = false;
++				const int curPage = (n > 0) ? (mList.getCursorIndex() / V168_GRID_PER_PAGE) : 0;
++				goSwitchGridPage(curPage + (i == 0 ? -1 : 1));
++				return true;
++			}
++		}
++	}
++
++	const float S = v168GridTileS();
++	const float pitchX = v168GridPitchX();
++	const float pitchY = v168GridPitchY();
++	const float gx = v168GridOriginX();
++	const float gy = v168GridRow0Y();
++
++	int hitItem = -1;
++	for (int k = 0; k < V168_GRID_PER_PAGE; k++)
++	{
++		const int col = k % V168_GRID_COLS;
++		const int row = k / V168_GRID_COLS;
++		const float tileCx = gx + col * pitchX + S * 0.5f;
++		const float tileCy = gy + row * pitchY + S * 0.5f;
++		if (std::abs((float)x - tileCx) <= pitchX * 0.5f && std::abs((float)y - tileCy) <= pitchY * 0.5f)
++		{
++			const int it = (n > 0) ? (mList.getCursorIndex() / V168_GRID_PER_PAGE) * V168_GRID_PER_PAGE + k : -1;
++			if (it >= 0 && it < n)
++				hitItem = it;
++			break;
++		}
++	}
++
++	if (pressed)
++	{
++		if (hitItem >= 0)
++		{
++			mGridTouchDown = true;
++			mGridTouchIndex = hitItem;
++			mGridTouchStartX = (float)x;
++			mGridTouchStartY = (float)y;
++			mGridTouchMs = 0;
++			mGridLongPressDone = false;
++		}
++		return true;
++	}
++
++	if (mGridTouchDown)
++	{
++		mGridTouchDown = false;
++		if (!mGridLongPressDone && mGridTouchIndex >= 0 && mGridTouchIndex < n)
++		{
++			if (mGridTouchIndex == mList.getCursorIndex())
++			{
++				v168GridSound("select");
++				launchSelectedGame();
++			}
++			else
++				moveSwitchGridCursor(mGridTouchIndex);
++		}
++	}
++	return true;
++}
+diff --git a/es-app/src/views/gamelist/BasicGameListView.h b/es-app/src/views/gamelist/BasicGameListView.h
+index 76e01d2..c7d02db 100644
+--- a/es-app/src/views/gamelist/BasicGameListView.h
++++ b/es-app/src/views/gamelist/BasicGameListView.h
+@@ -3,6 +3,8 @@
+ #define ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
+ 
+ #include "components/TextListComponent.h"
++#include "components/ImageComponent.h"
++#include "components/TextComponent.h"
+ #include "views/gamelist/ISimpleGameListView.h"
+ 
+ class BasicGameListView : public ISimpleGameListView, public ILongMouseClickEvent
+@@ -22,6 +24,13 @@ public:
+ 	virtual void resetLastCursor() override;
+ 	virtual bool onMouseWheel(int delta) override;
+ 	virtual void onShow() override;
++	virtual void update(int deltaTime) override;
++	virtual void render(const Transform4x4f& parentTrans) override;
++	virtual bool input(InputConfig* config, Input input) override;
++	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
++	virtual bool onMouseClick(int button, bool pressed, int x, int y) override;
++	virtual void onMouseMove(int x, int y) override;
++	virtual std::vector<HelpPrompt> getHelpPrompts() override;
+ 
+ 	virtual const char* getName() const override
+ 	{
+@@ -44,6 +53,39 @@ protected:
+ 	virtual void addPlaceholder();
+ 
+ 	TextListComponent<FileData*> mList;
++
++	// V168 Switch 风格方形封面网格模式（New-Switch2 主题启用）
++	bool mSwitchGrid;
++	std::vector<FileData*> mGridItems;
++	std::vector<std::string> mGridNames;
++	bool mGridTouchDown;
++	int mGridTouchIndex;
++	float mGridTouchStartX;
++	float mGridTouchStartY;
++	int mGridTouchMs;
++	bool mGridLongPressDone;
++
++	std::vector<std::shared_ptr<ImageComponent>> mGridCards;
++	std::vector<std::shared_ptr<ImageComponent>> mGridArts;
++	std::vector<std::shared_ptr<ImageComponent>> mGridFavs;
++	std::vector<std::shared_ptr<TextComponent>> mGridLabels;
++	std::vector<std::string> mGridArtPaths;
++	std::vector<FileData*> mGridSlotFiles;
++	std::shared_ptr<ImageComponent> mGridSelFrame;
++	std::shared_ptr<ImageComponent> mGridFooterLine;
++	std::vector<std::shared_ptr<ImageComponent>> mGridPageBtnBg;
++	std::vector<std::shared_ptr<TextComponent>> mGridPageBtnTxt;
++	std::shared_ptr<TextComponent> mGridHeader;
++	std::shared_ptr<TextComponent> mGridCount;
++	std::shared_ptr<TextComponent> mGridPageInfo;
++	std::shared_ptr<TextComponent> mGridInfoTitle;
++	std::shared_ptr<TextComponent> mGridInfoSub;
++
++	void buildSwitchGridUi();
++	void renderSwitchGrid();
++	void moveSwitchGridCursor(int newIndex);
++	int switchGridPageCount() const;
++	void goSwitchGridPage(int page);
+ };
+ 
+ #endif // ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
+diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
+index 62af564..bb8dab3 100644
+--- a/es-core/src/components/ComponentList.cpp
++++ b/es-core/src/components/ComponentList.cpp
+@@ -10,6 +10,11 @@
+ 
+ #define TOTAL_HORIZONTAL_PADDING_PX 20
+ 
++static float v168ListHorizPadding()
++{
++	return Renderer::ScreenSettings::fullScreenMenus() ? 32.0f : (float)TOTAL_HORIZONTAL_PADDING_PX;
++}
++
+ ComponentList::ComponentList(Window* window) : IList<ComponentListRow, std::string>(window, LIST_SCROLL_STYLE_SLOW, LIST_NEVER_LOOP), mScrollbar(window)
+ {
+ 	mHotRow = -1;
+@@ -365,10 +370,17 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 				if (selectorColor != bgColor && (selectorColor & 0xFF) != 0)
+ 				{
+ 					Renderer::setMatrix(trans);
+-					Renderer::drawRect(0.0f, mSelectorBarOffset, mSize.x(), rowHeight,
++					const bool fsMenu = Renderer::ScreenSettings::fullScreenMenus();
++					const float sx = fsMenu ? 6.0f : 0.0f;
++					const float sw = fsMenu ? (mSize.x() - 12.0f) : mSize.x();
++					const float sy = mSelectorBarOffset + (fsMenu ? 4.0f : 0.0f);
++					const float sh = rowHeight - (fsMenu ? 8.0f : 0.0f);
++					Renderer::drawRect(sx, sy, sw, sh,
+ 						selectorColor & 0xFFFFFF00 | (unsigned char)((selectorColor & 0xFF) * opacity),
+ 						selectorGradientColor & 0xFFFFFF00 | (unsigned char)((selectorGradientColor & 0xFF) * opacity),
+ 						selectorGradientHorz);
++					if (fsMenu)
++						Renderer::drawRect(sx, sy, 4.0f, sh, selectedColor & 0xFFFFFF00 | (unsigned char)((selectedColor & 0xFF) * opacity), selectedColor & 0xFFFFFF00 | (unsigned char)((selectedColor & 0xFF) * opacity), false);
+ 				}
+ 			}
+ 
+@@ -463,8 +475,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+ 	int sz = row.elements.size();
+ 	if (sz == 0)
+ 		return 0;
+-	else if (sz == 1)
+-		return row.elements[0].component->getSize().y();
+ 
+ 	// returns the highest component height found in the row
+ 	float height = 0;
+@@ -476,6 +486,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+ 			height = h;
+ 	}
+ 
++	// V168 Switch 全屏菜单：加大每行上下留白，接近 Switch 设置约 54~60px 的触控行高
++	if (Renderer::ScreenSettings::fullScreenMenus() && row.selectable)
++		height += Renderer::getScreenHeight() * 0.032f;
++
+ 	return height;
+ }
+ 
+@@ -500,7 +514,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+ 	// assumes updateElementSize has already been called
+ 	float rowHeight = getRowHeight(row);
+ 
+-	float x = row.selectable ? TOTAL_HORIZONTAL_PADDING_PX / 2 : 0;
++	float x = row.selectable ? v168ListHorizPadding() * 0.5f : 0.0f;
+ 	for(unsigned int i = 0; i < row.elements.size(); i++)
+ 	{
+ 		const auto comp = row.elements.at(i).component;
+@@ -513,7 +527,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+ 
+ void ComponentList::updateElementSize(const ComponentListRow& row)
+ {
+-	float width = mSize.x() - (row.selectable ? TOTAL_HORIZONTAL_PADDING_PX : 0);
++	float width = mSize.x() - (row.selectable ? v168ListHorizPadding() : 0);
+ 	std::vector< std::shared_ptr<GuiComponent> > resizeVec;
+ 
+ 	for(auto it = row.elements.cbegin(); it != row.elements.cend(); it++)
+diff --git a/es-core/src/components/HelpComponent.cpp b/es-core/src/components/HelpComponent.cpp
+index dba3764..7707fa3 100644
+--- a/es-core/src/components/HelpComponent.cpp
++++ b/es-core/src/components/HelpComponent.cpp
+@@ -254,6 +254,12 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+ 		Transform4x4f trans = parentTransform * getTransform() * mGrid->getTransform();
+ 
+ 		auto rect = Renderer::getScreenRect(trans, mGrid->getSize(), true);
++		if (rect.h < 64.0f)
++		{
++			const float cy = rect.y + rect.h * 0.5f;
++			rect.y = cy - 32.0f;
++			rect.h = 64.0f;
++		}
+ 
+ 		if (mStyle.font->getHeight(1.5f) > Renderer::getScreenHeight() - mGrid->getPosition().y())
+ 			rect.h = Renderer::getScreenHeight() - rect.y;
+@@ -283,6 +289,8 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+ 			int width = mGrid->getColWidth(i) + mGrid->getColWidth(i + 1) + mGrid->getColWidth(i + 2) + mGrid->getColWidth(i + 3);
+ 
+ 			auto rcItem = Renderer::getScreenRect(trans, Vector2f(width, rect.h), true);
++			rcItem.y = rect.y;
++			rcItem.h = rect.h;
+ 			if (rcItem.contains(x, y))
+ 			{
+ 				mHotItem = i / 4;
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 3d05e67..cce1342 100644
+index 3d05e67..281b048 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
+@@ -182,7 +182,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+ 
+ 	addMenuIcon(mWindow, row, iconName);
+ 
+-	auto text = std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(label), theme->Text.font, theme->Text.color);
++	auto text = std::make_shared<TextComponent>(mWindow, Renderer::ScreenSettings::fullScreenMenus() ? label : Utils::String::toUpper(label), theme->Text.font, theme->Text.color);
+ 	row.addElement(text, true);
+ 
+ 	if (EsLocale::isRTL())
+@@ -213,7 +213,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+ 		row.addElement(std::make_shared<MultiLineMenuEntry>(mWindow, Utils::String::toUpper(label), description, multiLine), true);
+ 	}
+ 	else
+-		row.addElement(std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(label), theme->Text.font, theme->Text.color), true);
++		row.addElement(std::make_shared<TextComponent>(mWindow, Renderer::ScreenSettings::fullScreenMenus() ? label : Utils::String::toUpper(label), theme->Text.font, theme->Text.color), true);
+ 
+ 	if (comp != nullptr)
+ 		row.addElement(comp, false);
+@@ -260,7 +260,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+ 
+ void MenuComponent::setTitle(const std::string& title, const std::shared_ptr<Font>& font)
+ {
+-	mTitle->setText(Utils::String::toUpper(title));
++	mTitle->setText(Renderer::ScreenSettings::fullScreenMenus() ? title : Utils::String::toUpper(title));
+ 	
+ 	if (font != nullptr)
+ 		mTitle->setFont(font);
 @@ -424,11 +424,14 @@ void MenuComponent::onSizeChanged()
  {
  	GuiComponent::onSizeChanged();
@@ -3116,20 +4285,22 @@ index 3d05e67..cce1342 100644
  	// update grid row/col sizes
  	mGrid.setRowHeight(0, TITLE_HEIGHT, false);
 -	mGrid.setRowHeight(3, getButtonGridHeight(), false);
-+	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 10.0f : 0.0f), false);
++	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 14.0f : 0.0f), false);
  
  	if (mTabs == nullptr || mTabs->size() == 0)
  		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +441,17 @@ void MenuComponent::onSizeChanged()
+@@ -438,7 +441,19 @@ void MenuComponent::onSizeChanged()
  		mGrid.setRowHeight(1, titleHeight * 2);
  	}
  
 -	mGrid.setSize(mSize);
 +	if (Renderer::ScreenSettings::fullScreenMenus())
 +	{
-+		const float marginX = mSize.x() * 0.03f;
++		const float marginX = mSize.x() * 0.045f;
 +		mGrid.setPosition(marginX, 0.0f);
 +		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y());
++		mTitle->setHorizontalAlignment(ALIGN_LEFT);
++		mTitle->setPadding(Vector4f(18.0f, 0.0f, 0.0f, 0.0f));
 +	}
 +	else
 +	{
