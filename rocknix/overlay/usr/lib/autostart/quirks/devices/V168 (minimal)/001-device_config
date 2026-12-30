@@ -29,8 +29,13 @@ THEME_LIST=/usr/share/themes/v168-theme-sets.txt
 if [ -r "${THEME_LIST}" ]; then
   mkdir -p /storage/.config/emulationstation/themes
   while read -r theme; do
-    [ -n "${theme}" ] && [ -d "/usr/share/themes/${theme}" ] && \
+    if [ -n "${theme}" ] && [ -d "/usr/share/themes/${theme}" ]; then
+      if [ -d "/storage/.config/emulationstation/themes/${theme}" ] && [ ! -L "/storage/.config/emulationstation/themes/${theme}" ]; then
+        # 清理升级设备 /storage 下残留的同名实体主题目录（非软链），避免挡住新包软链
+        rm -rf "/storage/.config/emulationstation/themes/${theme}"
+      fi
       ln -sfn "/usr/share/themes/${theme}" "/storage/.config/emulationstation/themes/${theme}"
+    fi
   done <"${THEME_LIST}"
 fi
 

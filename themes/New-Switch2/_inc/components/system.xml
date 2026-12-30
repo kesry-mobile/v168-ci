@@ -40,7 +40,6 @@
             <logoSize>0.16 1</logoSize>
             <logoPos>0.05 0</logoPos>
             <maxLogoCount>7</maxLogoCount>
-            <visible>false</visible>
         </carousel>
         <image name="system-info-panel" visible="false" />
         <text name="system-name" visible="false" />

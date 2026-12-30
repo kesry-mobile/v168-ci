@@ -8,9 +8,9 @@
 #    而 ES 的 isMappedLike("left") 只查 left 或 leftanalogleft，导致十字键能动、左模拟摇杆推不动菜单。
 #    另给 ShanWan Q34（精确 GUID ...11010000）补一份完整 XInput 映射块（仅在该块不存在时添加）。
 #
-# 通过标记只执行一次；v5 额外把升级设备（刷 rootfs 不清 /storage）一次性切到重构后的 New-Switch2
+# 通过标记只执行一次；v6 额外把升级设备（刷 rootfs 不清 /storage）一次性切到重构后的 New-Switch2
 # Switch 首页与 Switch 网格列表、全屏菜单和原生底部帮助提示（之后用户在 ES 里手动修改不会再被覆盖）。
-MARK=/storage/.cache/.v168-ui-prefs-v5
+MARK=/storage/.cache/.v168-ui-prefs-v6
 [ -f "$MARK" ] && exit 0
 
 mkdir -p /storage/.cache /storage/.config/emulationstation
@@ -115,7 +115,7 @@ PYEOF
 rc=$?
 if [ "$rc" -eq 0 ]; then
   touch "$MARK"
-  rm -f /storage/.cache/.v168-ui-prefs-v2 /storage/.cache/.v168-ui-prefs-v3 /storage/.cache/.v168-ui-prefs-v4
-  echo "v168: applied ui prefs v5 (Switch UI defaults, InvertButtons=false, analog stick nav)" >/dev/kmsg
+  rm -f /storage/.cache/.v168-ui-prefs-v2 /storage/.cache/.v168-ui-prefs-v3 /storage/.cache/.v168-ui-prefs-v4 /storage/.cache/.v168-ui-prefs-v5
+  echo "v168: applied ui prefs v6 (Switch UI defaults, InvertButtons=false, analog stick nav)" >/dev/kmsg
 fi
 exit 0

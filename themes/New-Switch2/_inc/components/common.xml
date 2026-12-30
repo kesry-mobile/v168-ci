@@ -55,19 +55,11 @@
             <zIndex>-100</zIndex>
         </image>
 
-        <!-- Perfil (canto superior esquerdo) -->
-        <image name="s2-avatar-ring" extra="static">
-            <origin>0.5 0.5</origin>
-            <pos>${avatarCenterX} 0.08</pos>
-            <size>${avatarRingW} ${avatarRingH}</size>
-            <path>${themePath}/_inc/ui/ring.png</path>
-            <color>${accentColor}</color>
-            <zIndex>100</zIndex>
-        </image>
+        <!-- Switch HOS 顶栏：左上是细圈圆头像（无昵称文字），右上是时钟、Wi-Fi、电量百分比与横向描边电池 -->
         <image name="s2-avatar" extra="static">
             <origin>0.5 0.5</origin>
-            <pos>${avatarCenterX} 0.08</pos>
-            <size>${avatarW} ${avatarH}</size>
+            <pos>0.062 0.095</pos>
+            <size>0.048 0.085</size>
             <path>${themePath}/_inc/images/ns-user.png</path>
             <path ifSubset="avatar:custom">${themePath}/custom-avatar.png</path>
             <path ifSubset="avatar:controle|estrela|raio|coracao|cogumelo|fantasma">${themePath}/_inc/avatars/${subset.avatar}.svg</path>
@@ -75,28 +67,13 @@
             <linearSmooth>true</linearSmooth>
             <zIndex>101</zIndex>
         </image>
-        <text name="s2-username" extra="static">
-            <origin>0 0.5</origin>
-            <pos>${userNameX} 0.08</pos>
-            <size>0.4 0.05</size>
-            <text>${custom.nick}</text>
-            <text ifSubset="username:cheevos">${global.cheevos.username}</text>
-            <text ifSubset="username:netplay">${global.netplay.username}</text>
-            <visible ifSubset="username:none">false</visible>
-            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
-            <fontSize>0.027</fontSize>
-            <color>${textColor}</color>
-            <alignment>left</alignment>
-            <zIndex>101</zIndex>
-        </text>
 
-        <!-- Status (canto superior direito): relógio, Wi-Fi e bateria -->
         <stackpanel name="s2-status" extra="static">
-            <pos>0.46 0.06</pos>
-            <size>0.5 0.04</size>
+            <pos>0.62 0.06</pos>
+            <size>0.34 0.05</size>
             <orientation>horizontal</orientation>
             <reverse>true</reverse>
-            <separator>0.014</separator>
+            <separator>0.012</separator>
             <zIndex>101</zIndex>
             <batteryIcon name="s2-battery-icon" extra="true">
                 <maxSize>1 1</maxSize>
@@ -122,7 +99,7 @@
             <clock name="s2-clock" extra="true">
                 <color>${textColor}</color>
                 <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
-                <fontSize>0.03</fontSize>
+                <fontSize>0.029</fontSize>
             </clock>
         </stackpanel>
 
@@ -146,12 +123,12 @@
 
         <helpsystem name="help">
             <!-- V168：底部分隔线(0.875H)下方的原生按键提示，支持手柄按键与触摸点击 -->
-            <origin>0 0.5</origin>
-            <pos>0.045 0.935</pos>
+            <origin>1 0.5</origin>
+            <pos>0.955 0.938</pos>
             <textColor>${textColor}</textColor>
             <iconColor>${textColor}</iconColor>
             <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
-            <fontSize>0.027</fontSize>
+            <fontSize>0.026</fontSize>
         </helpsystem>
 
         <!-- Fundo de fanart/vídeo (opcional, só nas listas de jogos) -->
@@ -193,18 +170,19 @@
         <menuBackground name="menubg">
             <color>${menuBgColor}</color>
             <cornerSize>0 0</cornerSize>
-            <scrollbarColor>00C3E3FF</scrollbarColor>
+            <scrollbarColor>8A8C92</scrollbarColor>
+            <scrollbarSize>0.004</scrollbarSize>
         </menuBackground>
         <menuText name="menutitle">
             <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
-            <fontSize>0.044</fontSize>
+            <fontSize>0.042</fontSize>
             <color>${textColor}</color>
         </menuText>
         <menuGroup name="menugroup">
             <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
             <fontSize>0.028</fontSize>
-            <color>00C3E3FF</color>
-            <separatorColor>3C3E45</separatorColor>
+            <color>${text2Color}</color>
+            <separatorColor>00000000</separatorColor>
             <backgroundColor>00000000</backgroundColor>
             <lineSpacing>1.4</lineSpacing>
         </menuGroup>
@@ -212,10 +190,10 @@
             <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
             <fontSize>0.033</fontSize>
             <color>${textColor}</color>
-            <separatorColor>3A3B42</separatorColor>
+            <separatorColor>00000000</separatorColor>
             <selectorColor>00C3E338</selectorColor>
             <selectorColorEnd>00C3E338</selectorColorEnd>
-            <selectedColor>00C3E3FF</selectedColor>
+            <selectedColor>${menuSelTextColor}</selectedColor>
         </menuText>
         <menuTextSmall name="menutextsmall">
             <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>

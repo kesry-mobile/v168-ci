@@ -1,45 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
- @project New Switch 2 · Tema para Batocera-EmulationStation
- @module Paleta de cores (esquema escuro/claro + cor de destaque)
- @author amaro-netto / Amaro Amarante da Silva Netto
- @company CTRL+3 · ctrl3.com.br (desenvolvedor da empresa)
- @contact contato@amaronetto.com.br
- @date 30/11/2026
- * Ficam resguardados os direitos morais do autor original, sendo vedada a
- remoção deste aviso de autoria do código-fonte (Lei 9.609/1998).
--->
 <theme>
     <formatVersion>7</formatVersion>
 
+    <!-- Switch HOS 官方配色：深色 #2D2D2D，浅色 #EBEBEB，纯平背景 -->
     <variables ifSubset="color-scheme:dark">
-        <bgColor>2E2E30</bgColor>
-        <bg2Color>28282A</bg2Color>
+        <bgColor>2D2D2D</bgColor>
+        <bg2Color>2D2D2D</bg2Color>
         <cardColor>3A3B40</cardColor>
-        <card2Color>46474D</card2Color>
+        <card2Color>45464D</card2Color>
         <textColor>F4F5F8</textColor>
         <text2Color>B4B7BF</text2Color>
-        <lineColor>46474D</lineColor>
+        <lineColor>44454B</lineColor>
         <shadowColor>000000</shadowColor>
-        <menuBgColor>2B2C30</menuBgColor>
-        <menuSelColor>3A3B40</menuSelColor>
-        <overlayColor>16171BD9</overlayColor>
+        <menuBgColor>2D2D2D</menuBgColor>
+        <menuSelColor>38393F</menuSelColor>
+        <menuSelTextColor>00C3E3</menuSelTextColor>
+        <overlayColor>00000080</overlayColor>
     </variables>
     <variables ifSubset="color-scheme:light">
-        <bgColor>EDEDEF</bgColor>
-        <bg2Color>DADBDF</bg2Color>
+        <bgColor>EBEBEB</bgColor>
+        <bg2Color>EBEBEB</bg2Color>
         <cardColor>FFFFFF</cardColor>
         <card2Color>F4F4F6</card2Color>
         <textColor>26272B</textColor>
-        <text2Color>6B6E76</text2Color>
-        <lineColor>C9CBD1</lineColor>
+        <text2Color>5F6168</text2Color>
+        <lineColor>CFD0D6</lineColor>
         <shadowColor>000000</shadowColor>
-        <menuBgColor>F7F7F9</menuBgColor>
-        <menuSelColor>E3E4E8</menuSelColor>
-        <overlayColor>EDEDEFD9</overlayColor>
+        <menuBgColor>EBEBEB</menuBgColor>
+        <menuSelColor>FFFFFF</menuSelColor>
+        <menuSelTextColor>0094C4</menuSelTextColor>
+        <overlayColor>00000040</overlayColor>
     </variables>
     <variables ifSubset="accent:turquesa"><accentColor>00C3E3</accentColor></variables>
-    <variables ifSubset="accent:azul"><accentColor>00B3FF</accentColor></variables>
+    <variables ifSubset="accent:azul"><accentColor>29C5F6</accentColor></variables>
     <variables ifSubset="accent:vermelho"><accentColor>FF3C50</accentColor></variables>
     <variables ifSubset="accent:amarelo"><accentColor>FFC400</accentColor></variables>
     <variables ifSubset="accent:verde"><accentColor>3CDC64</accentColor></variables>

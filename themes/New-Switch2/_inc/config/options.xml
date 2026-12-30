@@ -79,13 +79,13 @@
     </subset>
 
     <subset name="animated-bg" displayName="${s2.animbg}">
-        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animated-background.xml</include>
         <include name="no" displayName="${s2.no}" />
+        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animated-background.xml</include>
     </subset>
 
     <subset name="animations" displayName="${s2.anim}">
-        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animations.xml</include>
         <include name="no" displayName="${s2.no}" />
+        <include name="yes" displayName="${s2.yes}">${themePath}/_inc/options/animations.xml</include>
     </subset>
 
     <subset name="nav-sound" displayName="${s2.navsound}">

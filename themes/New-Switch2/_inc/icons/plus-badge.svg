@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+ <path fill-rule="evenodd" fill="#fff" d="M32 4a28 28 0 1 0 0 56 28 28 0 0 0 0-56zm-4 14h8v10h10v8H36v10h-8V36H18v-8h10z"/>
+</svg>
