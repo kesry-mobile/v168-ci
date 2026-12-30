@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..c49f416 100644
+index a7eafe4..68c95fb 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2464,7 +2464,7 @@ index a7eafe4..c49f416 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1992,987 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1992,991 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2680,24 +2680,28 @@ index a7eafe4..c49f416 100644
 +		return Utils::String::toLower(a.name) < Utils::String::toLower(b.name);
 +	});
 +
++	// Switch HOS 首页一条干净软件排（全局去重、最近游玩优先），不再出现多个「更多」卡；
++	// 排末尾只放一张「所有游戏」磁贴进入全库封面网格。
++	std::vector<FileData*> flatGames;
 +	for (const auto& g : groups)
++		for (FileData* game : g.games)
++			flatGames.push_back(game);
++
++	const int totalUnique = (int)flatGames.size();
++	const int rowCount = std::min(18, totalUnique);
++	for (int i = 0; i < rowCount; i++)
 +	{
-+		const int total = (int)g.games.size();
-+		const int showCount = (total > 6) ? 5 : total;
-+		for (int i = 0; i < showCount; i++)
-+		{
-+			FileData* game = g.games[i];
-+			std::string ic = v168_first_existing({ game->getThumbnailPath(false), game->getImagePath(), game->getMarqueePath() });
-+			std::string sub = g.name;
-+			if (game->getFavorite())
-+				sub += "  ·  已收藏";
-+			addTile(game->getName(), sub, ic, ic.empty(), total, game, g.sys, false);
-+		}
-+		if (total > 6)
-+		{
-+			std::string moreIcon = g.icon.empty() ? defaultGameCover : g.icon;
-+			addTile("更多", g.name + "（共 " + std::to_string(total) + " 款）", moreIcon, false, total, nullptr, g.sys, true);
-+		}
++		FileData* game = flatGames[i];
++		std::string ic = v168_first_existing({ game->getThumbnailPath(false), game->getImagePath(), game->getMarqueePath() });
++		SystemData* sys = game->getSystem();
++		std::string sub = sys ? sys->getFullName() : "";
++		if (game->getFavorite())
++			sub += (sub.empty() ? "" : "  ·  ") + std::string("已收藏");
++		addTile(game->getName(), sub, ic, ic.empty(), totalUnique, game, sys, false);
++	}
++	if (totalUnique > 0)
++	{
++		addTile("所有游戏", "共 " + std::to_string(totalUnique) + " 款游戏 · 打开游戏库", "", false, totalUnique, nullptr, SystemData::getSystem("all"), true);
 +	}
 +
 +	// 没有可展开游戏时：像 Switch 应用磁贴一样摆出彩色圆角入口卡片，首页永远不空屏
@@ -2991,14 +2995,14 @@ index a7eafe4..c49f416 100644
 +	{
 +		mHomeConsole = std::make_shared<ImageComponent>(mWindow, true, false);
 +		mHomeConsole->onShow();
-+		mHomeConsole->setImage(SwitchUI::asset("icons/s2/controller.svg"));
++		mHomeConsole->setImage(SwitchUI::asset("bar/bar2-pad.png"));
 +		mHomeConsole->setColor(SwitchUI::textSub());
 +		mHomeConsole->setAllowFading(false);
 +	}
 +	mHomeConsole->setColor(SwitchUI::textSub());
-+	mHomeConsole->setOrigin(0.0f, 0.0f);
-+	mHomeConsole->setSize(W * 0.05f, H * 0.036f);
-+	mHomeConsole->setPosition(W * 0.04f, H * 0.931f);
++	mHomeConsole->setOrigin(0.5f, 0.5f);
++	mHomeConsole->setMaxSize(W * 0.04f, H * 0.032f);
++	mHomeConsole->setPosition(W * 0.06f, H * 0.948f);
 +	mHomeConsole->render(trans);
 +
 +	if (mPowerMenuOpen)
@@ -4582,7 +4586,7 @@ index 7dba36c..6927a0a 100644
  	else
  	{
 diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
-index 62af564..c02f5fd 100644
+index 62af564..531835b 100644
 --- a/es-core/src/components/ComponentList.cpp
 +++ b/es-core/src/components/ComponentList.cpp
 @@ -1,4 +1,6 @@
@@ -4635,7 +4639,7 @@ index 62af564..c02f5fd 100644
 +						mSelRowFrame.setSize(sw, sh);
 +						mSelRowFrame.render(trans);
 +						Renderer::setMatrix(trans);
-+						Renderer::drawRect(sx + 11.0f, sy + 12.0f, 4.0f, (sh > 28.0f ? sh - 24.0f : 4.0f), SwitchUI::accent(), SwitchUI::accent(), false);
++						Renderer::drawRect(sx + 6.0f, sy + 12.0f, 3.5f, (sh > 28.0f ? sh - 24.0f : 4.0f), SwitchUI::accent(), SwitchUI::accent(), false);
 +					}
 +					else
 +					{
@@ -4656,16 +4660,49 @@ index 62af564..c02f5fd 100644
  				}
  			}
  
-@@ -395,7 +438,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+@@ -385,26 +428,31 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 			//	Renderer::drawRect(0.0f, y, mSize.x(), rowHeight, 0x00000010, 0x00000010);
+ 			}
+ 
++			bool seenText = false;
+ 			for (auto& element : entry.data.elements)
+-			{				
++			{
++				const bool isTxt = element.component->isKindOf<TextComponent>();
++				const bool isSel = (!mReadOnly && entry.data.selectable && mFocused && i == mCursor);
+ 				if (!mReadOnly && Settings::DebugMouse() && i == mHotRow)
+ 					element.component->setColor(0xFFFF00FF);
+-				else 
+-				if (entry.data.group)
++				else if (entry.data.group)
+ 					element.component->setColor(menuTheme->Group.color);
++				else if (SwitchUI::active())
++					element.component->setColor(isSel ? (isTxt && seenText ? SwitchUI::textSub() : SwitchUI::selRowText()) : (isTxt && seenText ? SwitchUI::textSub() : textColor));
++				else if (isSel)
++					element.component->setColor(selectedColor);
  				else
++					element.component->setColor(textColor);
++
++				if (isTxt)
  				{
- 					if (!mReadOnly && entry.data.selectable && mFocused && i == mCursor)
+-					if (!mReadOnly && entry.data.selectable && mFocused && i == mCursor)
 -						element.component->setColor(selectedColor);
-+						element.component->setColor(SwitchUI::active() ? SwitchUI::selRowText() : selectedColor);
- 					else
- 						element.component->setColor(textColor);
- 				}
-@@ -412,11 +455,26 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+-					else
+-						element.component->setColor(textColor);
+-				}
+-					
+-				if (element.component->isKindOf<TextComponent>())
++					seenText = true;
+ 					drawAfterCursor.push_back(element.component.get());
++				}
+ 				else
+ 					element.component->render(trans);
+ 			}
++
+ 		}
+ 		
+ 		y += rowHeight;
+@@ -412,11 +460,26 @@ void ComponentList::render(const Transform4x4f& parentTrans)
  			break;
  	}
  
@@ -4678,7 +4715,7 @@ index 62af564..c02f5fd 100644
 +			if (it->getPosition().x() < mSize.x() * 0.5f)
 +			{
 +				Transform4x4f t2 = trans;
-+				t2.translate(16.0f, 0.0f);
++				t2.translate(20.0f, 0.0f);
 +				it->render(t2);
 +			}
 +			else
@@ -4695,7 +4732,7 @@ index 62af564..c02f5fd 100644
  	{		
  		Renderer::setMatrix(trans);
  
-@@ -463,8 +521,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -463,8 +526,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  	int sz = row.elements.size();
  	if (sz == 0)
  		return 0;
@@ -4704,7 +4741,7 @@ index 62af564..c02f5fd 100644
  
  	// returns the highest component height found in the row
  	float height = 0;
-@@ -476,6 +532,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -476,6 +537,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  			height = h;
  	}
  
@@ -4715,7 +4752,7 @@ index 62af564..c02f5fd 100644
  	return height;
  }
  
-@@ -500,7 +560,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -500,7 +565,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  	// assumes updateElementSize has already been called
  	float rowHeight = getRowHeight(row);
  
@@ -4724,7 +4761,7 @@ index 62af564..c02f5fd 100644
  	for(unsigned int i = 0; i < row.elements.size(); i++)
  	{
  		const auto comp = row.elements.at(i).component;
-@@ -513,7 +573,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -513,7 +578,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  
  void ComponentList::updateElementSize(const ComponentListRow& row)
  {
@@ -4933,6 +4970,97 @@ index 3d05e67..81950a4 100644
  
  	// Fix size if the Title Image replaces the title
  	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+diff --git a/es-core/src/components/TextEditComponent.cpp b/es-core/src/components/TextEditComponent.cpp
+index f9749eb..9fb2832 100644
+--- a/es-core/src/components/TextEditComponent.cpp
++++ b/es-core/src/components/TextEditComponent.cpp
+@@ -34,7 +34,10 @@ TextEditComponent::TextEditComponent(Window* window) : GuiComponent(window),
+ void TextEditComponent::onFocusGained()
+ {
+ 	mFocused = true;
+-	mBox.setImagePath(ThemeData::getMenuTheme()->Icons.textinput_ninepatch_active);	
++	if (mCustomBoxSprite)
++		applyCustomBox();
++	else
++		mBox.setImagePath(ThemeData::getMenuTheme()->Icons.textinput_ninepatch_active);	
+ 
+ 	mWindow->postToUiThread([this]() { startEditing(); });
+ }
+@@ -42,7 +45,10 @@ void TextEditComponent::onFocusGained()
+ void TextEditComponent::onFocusLost()
+ {
+ 	mFocused = false;
+-	mBox.setImagePath(ThemeData::getMenuTheme()->Icons.textinput_ninepatch);
++	if (mCustomBoxSprite)
++		applyCustomBox();
++	else
++		mBox.setImagePath(ThemeData::getMenuTheme()->Icons.textinput_ninepatch);
+ 	
+ 	mWindow->postToUiThread([this]() { stopEditing(); });
+ }
+@@ -51,6 +57,8 @@ void TextEditComponent::onSizeChanged()
+ {
+ 	GuiComponent::onSizeChanged();
+ 	mBox.fitTo(mSize, Vector3f::Zero(), Vector2f(-34, -32 - TEXT_PADDING_VERT));
++	if (mCustomBoxSprite)
++		applyCustomBox();
+ 	onTextChanged(); // wrap point probably changed
+ }
+ 
+@@ -398,3 +406,22 @@ std::vector<HelpPrompt> TextEditComponent::getHelpPrompts()
+ 	
+ 	return prompts;
+ }
++
++
++void TextEditComponent::setBoxSprite(const std::string& path, unsigned int center, unsigned int edge, float corner)
++{
++	mCustomBoxSprite = true;
++	mCustomBoxPath = path;
++	mCustomBoxCenter = center;
++	mCustomBoxEdge = edge;
++	mCustomBoxCorner = corner;
++	applyCustomBox();
++}
++
++void TextEditComponent::applyCustomBox()
++{
++	mBox.setImagePath(mCustomBoxPath, false);
++	mBox.setCornerSize(Vector2f(mCustomBoxCorner, mCustomBoxCorner));
++	mBox.setCenterColor(mCustomBoxCenter);
++	mBox.setEdgeColor(mCustomBoxEdge);
++}
+diff --git a/es-core/src/components/TextEditComponent.h b/es-core/src/components/TextEditComponent.h
+index 1f4e2b2..b9a1746 100644
+--- a/es-core/src/components/TextEditComponent.h
++++ b/es-core/src/components/TextEditComponent.h
+@@ -31,6 +31,7 @@ public:
+ 	inline const std::shared_ptr<Font>& getFont() const { return mFont; }
+ 
+ 	void setCursor(size_t pos);
++	void setBoxSprite(const std::string& path, unsigned int center, unsigned int edge, float corner);
+ 
+ 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
+ 
+@@ -38,6 +39,7 @@ public:
+ 	void stopEditing(); 
+ 
+ private:
++	void applyCustomBox();
+ 	bool hasAnyKeyPressed();
+ 
+ 	void onTextChanged();
+@@ -61,6 +63,10 @@ private:
+ 	Vector2f mScrollOffset;
+ 
+ 	NinePatchComponent mBox;
++	bool mCustomBoxSprite = false;
++	std::string mCustomBoxPath;
++	unsigned int mCustomBoxCenter = 0xFFFFFFFF, mCustomBoxEdge = 0xFFFFFFFF;
++	float mCustomBoxCorner = 12.0f;
+ 
+ 	std::shared_ptr<Font> mFont;
+ 	std::unique_ptr<TextCache> mTextCache;
 diff --git a/es-core/src/guis/GuiMsgBox.cpp b/es-core/src/guis/GuiMsgBox.cpp
 index 45c12d4..4164bf7 100644
 --- a/es-core/src/guis/GuiMsgBox.cpp
@@ -5078,7 +5206,7 @@ index 45c12d4..4164bf7 100644
  	mGrid.setSize(mSize);
  
 diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
-index 5f7555d..6f7096a 100644
+index 5f7555d..ef0631f 100644
 --- a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
 +++ b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
 @@ -4,6 +4,8 @@
@@ -5114,7 +5242,7 @@ index 5f7555d..6f7096a 100644
  				button->setRenderNonFocusedBackground(false);
  				buttons.push_back(button);
  
-@@ -315,6 +323,40 @@ void GuiTextEditPopupKeyboard::onSizeChanged()
+@@ -315,6 +323,44 @@ void GuiTextEditPopupKeyboard::onSizeChanged()
  {
  	GuiComponent::onSizeChanged();
  
@@ -5138,6 +5266,10 @@ index 5f7555d..6f7096a 100644
 +		const float kbAreaH = Math::max(200.0f, gridH - titleRowH - textRowH);
 +
 +		mText->setSize(gridW, textH);
++		{
++			const unsigned int boxC = SwitchUI::light() ? 0xFFFFFFFF : 0x3A3B40FF;
++			mText->setBoxSprite(SwitchUI::asset("ui/hos-card.png"), boxC, boxC, 12.0f);
++		}
 +		mGrid.setPosition(marginX, topPad);
 +		mGrid.setRowHeight(0, titleRowH, false);
 +		mGrid.setRowHeight(1, textRowH, false);
