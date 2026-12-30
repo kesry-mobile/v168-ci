@@ -4247,21 +4247,22 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..6a89d3a 100644
+index 6b10fc8..c64388d 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
-@@ -1,4 +1,10 @@
+@@ -1,4 +1,11 @@
  #include "Window.h"
 +#include "utils/SwitchTheme.h"
 +#include "utils/FileSystemUtil.h"
 +#include <cstdlib>
 +#include <cstdio>
++#include <unistd.h>
 +
 +static bool g_v168WakeSwallowText = false;
  
  #include "components/HelpComponent.h"
  #include "components/ImageComponent.h"
-@@ -206,14 +212,58 @@ void Window::deinit(bool deinitRenderer)
+@@ -206,14 +213,58 @@ void Window::deinit(bool deinitRenderer)
  		Renderer::deinit();
  }
  
@@ -4269,7 +4270,7 @@ index 6b10fc8..6a89d3a 100644
 +
  void Window::textInput(const char* text)
 -{
-+{	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++{	if (access("/tmp/v168-sleep-on", F_OK) == 0)
 +	{
 +		v168WindowSoftSleepWakeNow();
 +		mSleeping = false;
@@ -4301,13 +4302,13 @@ index 6b10fc8..6a89d3a 100644
 +	}
 +	(void)system("iw dev wlan0 set power_save off >/dev/null 2>&1");
 +	g_v168WakeSwallowText = true;
-+	LOG(LogInfo) << "v168: soft sleep wake handled at Window level";
++	LOG(LogWarning) << "v168: soft sleep wake handled at Window level";
 +}
 +
  void Window::input(InputConfig* config, Input input)
  {
 +	// V168 Switch 软休眠：无论上层是否压着设置页/键盘，任意按键立即唤醒并吞掉本次输入
-+	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	if (access("/tmp/v168-sleep-on", F_OK) == 0)
 +	{
 +		if (input.value != 0)
 +		{
@@ -4321,7 +4322,7 @@ index 6b10fc8..6a89d3a 100644
  	if (config == nullptr)
  		return;
  	
-@@ -1030,6 +1080,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+@@ -1030,6 +1081,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
  		}
  	}
  
@@ -4351,11 +4352,11 @@ index 6b10fc8..6a89d3a 100644
  	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
  	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
  
-@@ -1421,6 +1494,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
+@@ -1421,6 +1495,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
  
  bool Window::processMouseButton(int button, bool down, int x, int y)
  {
-+	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	if (access("/tmp/v168-sleep-on", F_OK) == 0)
 +	{
 +		if (down)
 +		{
