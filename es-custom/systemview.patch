@@ -4970,6 +4970,30 @@ index 3d05e67..81950a4 100644
  
  	// Fix size if the Title Image replaces the title
  	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+diff --git a/es-core/src/components/OptionListComponent.h b/es-core/src/components/OptionListComponent.h
+index 43ca97e..2f53cf2 100644
+--- a/es-core/src/components/OptionListComponent.h
++++ b/es-core/src/components/OptionListComponent.h
+@@ -4,6 +4,7 @@
+ 
+ #include "GuiComponent.h"
+ #include "Log.h"
++#include "Settings.h"
+ #include "Window.h"
+ #include "LocaleES.h"
+ #include "ThemeData.h"
+@@ -601,7 +602,10 @@ private:
+ 			// display # selected
+ 		  	char strbuf[256];
+ 			int x = getSelectedObjects().size();
+-		  	snprintf(strbuf, 256, ngettext("%i SELECTED", "%i SELECTED", x), x);
++		  	if (Settings::getInstance()->getString("Language").find("zh") == 0)
++			snprintf(strbuf, 256, "已选 %i 项", x);
++		else
++			snprintf(strbuf, 256, ngettext("%i SELECTED", "%i SELECTED", x), x);
+ 			mText.setText(strbuf);
+ 
+ 			mText.setSize(0, mText.getSize().y());
 diff --git a/es-core/src/components/TextEditComponent.cpp b/es-core/src/components/TextEditComponent.cpp
 index f9749eb..9fb2832 100644
 --- a/es-core/src/components/TextEditComponent.cpp
