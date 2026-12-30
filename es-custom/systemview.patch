@@ -46,1886 +46,6 @@ index 8ecafc4..0311efc 100644
  	}
  	else
  	{
-diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
-new file mode 100644
-index 0000000..2ef0e0a
---- /dev/null
-+++ b/es-app/src/guis/GuiV168Migu.cpp
-@@ -0,0 +1,580 @@
-+#include "guis/GuiV168Migu.h"
-+#include "guis/GuiV168PadTest.h"
-+
-+#include "Window.h"
-+#include "renderers/Renderer.h"
-+#include "resources/Font.h"
-+#include "components/ImageComponent.h"
-+#include "components/TextComponent.h"
-+#include "utils/FileSystemUtil.h"
-+#include "utils/StringUtil.h"
-+
-+#include <algorithm>
-+#include <chrono>
-+#include <cstdint>
-+#include <cstdlib>
-+
-+namespace
-+{
-+	const char* V168_MIGU_CFG = "/storage/.config/v168-migupad.json";
-+	const char* V168_MIGU_STATUS = "/run/v168-migupad-status.json";
-+	const char* V168_MIGU_SCAN_REQ = "/run/v168-migupad-scan-req";
-+	const char* V168_MIGU_SCAN_RES = "/run/v168-migupad-scan.json";
-+	const char* V168_UI_FONT = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
-+	const char* V168_WHITE_TEX = "/usr/config/emulationstation/resources/white.png";
-+
-+	int64_t v168NowMs()
-+	{
-+		return std::chrono::duration_cast<std::chrono::milliseconds>(
-+			std::chrono::steady_clock::now().time_since_epoch()).count();
-+	}
-+
-+	std::string v168NormalizeMac(const std::string& in)
-+	{
-+		std::string h;
-+		for (char c : in)
-+		{
-+			if (c >= '0' && c <= '9') h += c;
-+			else if (c >= 'a' && c <= 'f') h += (char)(c - 'a' + 'A');
-+			else if (c >= 'A' && c <= 'F') h += c;
-+		}
-+		if (h.size() != 12) return "";
-+		std::string out;
-+		for (int i = 0; i < 12; i += 2)
-+		{
-+			if (!out.empty()) out += ":";
-+			out += h[i];
-+			out += h[i + 1];
-+		}
-+		return out;
-+	}
-+
-+	std::string v168FindJsonStr(const std::string& s, const std::string& key)
-+	{
-+		const std::string needle = "\"" + key + "\"";
-+		size_t p = s.find(needle);
-+		if (p == std::string::npos) return "";
-+		p = s.find(':', p + needle.size());
-+		if (p == std::string::npos) return "";
-+		p = s.find('"', p + 1);
-+		if (p == std::string::npos) return "";
-+		size_t e = s.find('"', p + 1);
-+		if (e == std::string::npos) return "";
-+		return s.substr(p + 1, e - p - 1);
-+	}
-+
-+	long v168FindJsonInt(const std::string& s, const std::string& key)
-+	{
-+		const std::string needle = "\"" + key + "\"";
-+		size_t p = s.find(needle);
-+		if (p == std::string::npos) return -1;
-+		p = s.find(':', p + needle.size());
-+		if (p == std::string::npos) return -1;
-+		p = s.find_first_not_of(" \t\r\n", p + 1);
-+		if (p == std::string::npos || s[p] == 'n') return -1;
-+		return std::strtol(s.c_str() + p, nullptr, 10);
-+	}
-+
-+	bool v168FindJsonBool(const std::string& s, const std::string& key)
-+	{
-+		const std::string needle = "\"" + key + "\"";
-+		size_t p = s.find(needle);
-+		if (p == std::string::npos) return false;
-+		p = s.find(':', p + needle.size());
-+		if (p == std::string::npos) return false;
-+		p = s.find_first_not_of(" \t\r\n", p + 1);
-+		return p != std::string::npos && s.compare(p, 4, "true") == 0;
-+	}
-+
-+	/* 从守护输出的扁平 status JSON 里取 "p1":{...} 块（块内无嵌套对象） */
-+	std::string v168SlotBlock(const std::string& json, const char* slot)
-+	{
-+		size_t p = json.find(std::string("\"") + slot + "\"");
-+		if (p == std::string::npos) return "";
-+		size_t a = json.find('{', p);
-+		if (a == std::string::npos) return "";
-+		size_t b = json.find('}', a);
-+		if (b == std::string::npos || b <= a + 1) return "";
-+		return json.substr(a + 1, b - a - 1);
-+	}
-+
-+	std::string v168ExtractSlotMac(const std::string& json, const char* slot)
-+	{
-+		return v168NormalizeMac(v168FindJsonStr(v168SlotBlock(json, slot), "mac"));
-+	}
-+
-+	std::string v168ShortUtf8(const std::string& s, int maxChars)
-+	{
-+		size_t i = 0;
-+		int n = 0;
-+		while (i < s.size() && n < maxChars)
-+		{
-+			unsigned char c = (unsigned char)s[i];
-+			size_t step = 1;
-+			if ((c & 0xE0) == 0xC0) step = 2;
-+			else if ((c & 0xF0) == 0xE0) step = 3;
-+			else if ((c & 0xF8) == 0xF0) step = 4;
-+			if (i + step > s.size()) break;
-+			i += step;
-+			n++;
-+		}
-+		if (i < s.size()) return s.substr(0, i) + "...";
-+		return s;
-+	}
-+
-+	std::string v168StatusLabel(const std::string& statusJson, const char* slot)
-+	{
-+		const std::string blk = v168SlotBlock(statusJson, slot);
-+		if (blk.empty()) return "未设置";
-+		const std::string st = v168FindJsonStr(blk, "state");
-+		std::string text = v168FindJsonStr(blk, "text");
-+		if (st == "on")
-+		{
-+			text = "已连接";
-+			const long batt = v168FindJsonInt(blk, "batt");
-+			if (batt >= 0 && batt <= 100)
-+				text += " " + std::to_string(batt) + "%";
-+			else if (v168FindJsonBool(blk, "charging"))
-+				text += " 充电中";
-+		}
-+		else if (st == "unbound" || text.empty())
-+		{
-+			text = "未连接";
-+		}
-+		return v168ShortUtf8(text, 14);
-+	}
-+
-+	bool v168RectContains(const float rect[4], int x, int y)
-+	{
-+		return x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
-+	}
-+}
-+
-+void v168OpenMiguSettings(Window* window)
-+{
-+	window->pushGui(new GuiV168Migu(window));
-+}
-+
-+GuiV168Migu::GuiV168Migu(Window* window, int initialSlot)
-+	: GuiComponent(window), mPage(0), mCursor(0), mOffset(0), mArmClear(0),
-+	  mArmClearMs(0), mLastPollMs(0), mScanStartMs(0), mToastMs(0),
-+	  mScanning(false)
-+{
-+	mBg = std::make_shared<ImageComponent>(window, true, false);
-+	mBg->onShow();
-+	mBg->setImage(V168_WHITE_TEX);
-+	mBg->setColor(0x1B1E24FF);
-+	mBg->setAllowFading(false);
-+
-+	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
-+	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
-+
-+	mTitle = std::make_shared<TextComponent>(window, "咪咕手柄", font, 0x00C3E3FF, ALIGN_LEFT);
-+	mSubtitle = std::make_shared<TextComponent>(window, "", smallFont, 0xB8C0CCFF, ALIGN_LEFT);
-+	mTitle->setVerticalAlignment(ALIGN_CENTER);
-+	mSubtitle->setVerticalAlignment(ALIGN_CENTER);
-+
-+	for (int i = 0; i < POOL_SIZE; i++)
-+	{
-+		mRowBg[i] = std::make_shared<ImageComponent>(window, true, false);
-+		mRowBg[i]->onShow();
-+		mRowBg[i]->setImage(V168_WHITE_TEX);
-+		mRowBg[i]->setAllowFading(false);
-+		mLeftText[i] = std::make_shared<TextComponent>(window, "", font, 0xF2F4F8FF, ALIGN_LEFT);
-+		mRightText[i] = std::make_shared<TextComponent>(window, "", smallFont, 0xB8C0CCFF, ALIGN_RIGHT);
-+		mLeftText[i]->setVerticalAlignment(ALIGN_CENTER);
-+		mRightText[i]->setVerticalAlignment(ALIGN_CENTER);
-+		mRowRects[i][0] = mRowRects[i][1] = mRowRects[i][2] = mRowRects[i][3] = 0.0f;
-+	}
-+
-+	mFooter = std::make_shared<TextComponent>(window, "A 选择 · B 返回 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
-+	mToastText = std::make_shared<TextComponent>(window, "", smallFont, 0x00C3E3FF, ALIGN_CENTER);
-+	mFooter->setVerticalAlignment(ALIGN_CENTER);
-+	mToastText->setVerticalAlignment(ALIGN_CENTER);
-+
-+	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-+	setPosition(0.0f, 0.0f);
-+
-+	refreshStatus();
-+	if (initialSlot == 1 || initialSlot == 2)
-+		openPick(initialSlot);
-+	else
-+		rebuildRows();
-+}
-+
-+void GuiV168Migu::closeSelf()
-+{
-+	delete this;
-+}
-+
-+void GuiV168Migu::setToast(const std::string& text, int ms)
-+{
-+	mToast = text;
-+	mToastMs = v168NowMs() + ms;
-+}
-+
-+void GuiV168Migu::refreshStatus()
-+{
-+	const std::string s = Utils::FileSystem::readAllText(V168_MIGU_STATUS);
-+	mP1StateCache = s;
-+	mP2StateCache = s;
-+	const std::string cfg = Utils::FileSystem::readAllText(V168_MIGU_CFG);
-+	mP1MacCache = v168ExtractSlotMac(cfg, "p1");
-+	mP2MacCache = v168ExtractSlotMac(cfg, "p2");
-+
-+	std::string sub;
-+	if (mPage == 0)
-+	{
-+		sub = "1P：" + v168StatusLabel(s, "p1");
-+		if (mP1MacCache.empty()) sub = "1P：未设置";
-+		sub += "      2P：" + (mP2MacCache.empty() ? std::string("未设置") : v168StatusLabel(s, "p2"));
-+	}
-+	mSubtitle->setText(sub);
-+}
-+
-+std::string GuiV168Migu::slotMac(int slotIdx) const
-+{
-+	return slotIdx == 1 ? mP1MacCache : mP2MacCache;
-+}
-+
-+std::string GuiV168Migu::slotStatusText(int slotIdx, bool shortForm) const
-+{
-+	(void)shortForm;
-+	const char* tag = slotIdx == 1 ? "p1" : "p2";
-+	const std::string label = v168StatusLabel(mP1StateCache, tag);
-+	return slotMac(slotIdx).empty() ? std::string("未设置") : label;
-+}
-+
-+void GuiV168Migu::writeSlotMac(int slotIdx, const std::string& mac) const
-+{
-+	std::string p1 = v168ExtractSlotMac(Utils::FileSystem::readAllText(V168_MIGU_CFG), "p1");
-+	std::string p2 = v168ExtractSlotMac(Utils::FileSystem::readAllText(V168_MIGU_CFG), "p2");
-+	if (slotIdx == 1) p1 = mac; else p2 = mac;
-+	const std::string out = std::string("{\"p1\":{\"mac\":\"") + p1 + "\"},\"p2\":{\"mac\":\"" + p2 + "\"}}\n";
-+	Utils::FileSystem::writeAllText(V168_MIGU_CFG, out);
-+	/* 后台重启咪咕守护使新配置生效（只重启这个服务，不影响其它蓝牙设备） */
-+	(void)std::system("systemctl restart v168-migupad.service >/dev/null 2>&1 &");
-+}
-+
-+void GuiV168Migu::clearSlotMac(int slotIdx)
-+{
-+	writeSlotMac(slotIdx, "");
-+	mArmClear = 0;
-+	refreshStatus();
-+	setToast(std::string("已清除 ") + (slotIdx == 1 ? "1P" : "2P") + " 绑定");
-+}
-+
-+void GuiV168Migu::openPick(int slotIdx)
-+{
-+	mPage = slotIdx;
-+	mCursor = 0;
-+	mOffset = 0;
-+	mArmClear = 0;
-+	startScan();
-+	rebuildRows();
-+}
-+
-+void GuiV168Migu::startScan()
-+{
-+	mScanToken = std::to_string(v168NowMs());
-+	mDevices.clear();
-+	Utils::FileSystem::writeAllText(V168_MIGU_SCAN_REQ, mScanToken);
-+	mScanning = true;
-+	mScanStartMs = v168NowMs();
-+}
-+
-+void GuiV168Migu::pollScan()
-+{
-+	if (!mScanning)
-+		return;
-+	const std::string raw = Utils::FileSystem::readAllText(V168_MIGU_SCAN_RES);
-+	if (!raw.empty() && v168FindJsonStr(raw, "req") == mScanToken)
-+	{
-+		mDevices.clear();
-+		size_t dpos = raw.find("\"devices\"");
-+		if (dpos != std::string::npos)
-+		{
-+			size_t p = dpos;
-+			while ((p = raw.find('{', p)) != std::string::npos)
-+			{
-+				size_t e = raw.find('}', p);
-+				if (e == std::string::npos) break;
-+				const std::string obj = raw.substr(p + 1, e - p - 1);
-+				const std::string mac = v168NormalizeMac(v168FindJsonStr(obj, "mac"));
-+				if (!mac.empty())
-+				{
-+					MDevice d;
-+					d.mac = mac;
-+					d.name = v168FindJsonStr(obj, "name");
-+					if (d.name.empty()) d.name = mac;
-+					d.migu = v168FindJsonBool(obj, "migu");
-+					d.paired = v168FindJsonBool(obj, "paired");
-+					mDevices.push_back(d);
-+				}
-+				p = e + 1;
-+			}
-+		}
-+		mScanning = false;
-+		rebuildRows();
-+		return;
-+	}
-+	if (v168NowMs() - mScanStartMs > 20000)
-+	{
-+		mScanning = false;
-+		setToast("搜索超时：请确认蓝牙已开启，点「重新搜索」再试", 4000);
-+		rebuildRows();
-+	}
-+}
-+
-+void GuiV168Migu::rebuildRows()
-+{
-+	mRows.clear();
-+	if (mPage == 0)
-+	{
-+		mRows.push_back({"1P 手柄（点这里选择）", slotMac(1).empty() ? std::string("未设置") : slotMac(1),
-+			[this]() { openPick(1); }, true});
-+		if (!mP1MacCache.empty())
-+			mRows.push_back({mArmClear == 1 ? "再点一次确认清除 1P" : "清除 1P 绑定",
-+				mArmClear == 1 ? "确认解绑" : "", [this]() {
-+					if (mArmClear == 1) { clearSlotMac(1); rebuildRows(); }
-+					else { mArmClear = 1; mArmClearMs = v168NowMs() + 3000; rebuildRows(); }
-+				}, true});
-+		mRows.push_back({"2P 手柄（点这里选择）", slotMac(2).empty() ? std::string("未设置") : slotMac(2),
-+			[this]() { openPick(2); }, true});
-+		if (!mP2MacCache.empty())
-+			mRows.push_back({mArmClear == 2 ? "再点一次确认清除 2P" : "清除 2P 绑定",
-+				mArmClear == 2 ? "确认解绑" : "", [this]() {
-+					if (mArmClear == 2) { clearSlotMac(2); rebuildRows(); }
-+					else { mArmClear = 2; mArmClearMs = v168NowMs() + 3000; rebuildRows(); }
-+				}, true});
-+		mRows.push_back({"手柄检测（按键 / 摇杆测试）", "Switch 风格示意图 ›",
-+			[this]() { v168OpenPadTest(mWindow); }, true});
-+		mTitle->setText("咪咕手柄");
-+		mSubtitle->setText("1P：" + (mP1MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP1StateCache, "p1")) +
-+			"      2P：" + (mP2MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP2StateCache, "p2")));
-+	}
-+	else
-+	{
-+		const int slotIdx = mPage;
-+		mTitle->setText(std::string("选择 ") + (slotIdx == 1 ? "1P" : "2P") + " 咪咕手柄");
-+		mRows.push_back({"重新搜索附近手柄", mScanning ? "搜索中…（约 8 秒）" : "点击刷新",
-+			[this]() { startScan(); rebuildRows(); }, true});
-+
-+		const std::string otherMac = slotMac(slotIdx == 1 ? 2 : 1);
-+		for (const auto& d : mDevices)
-+		{
-+			const bool usedByOther = (!otherMac.empty() && d.mac == otherMac);
-+			std::string left = (d.migu ? "[咪咕] " : "") + v168ShortUtf8(d.name, 18);
-+			std::string right = d.mac;
-+			if (usedByOther) right = "另一槽位已绑";
-+			const std::string mac = d.mac;
-+			mRows.push_back({left, right, [this, mac, usedByOther]() {
-+				if (usedByOther)
-+				{
-+					setToast("这只手柄已绑定给另一个槽位，请先清除绑定");
-+					return;
-+				}
-+				writeSlotMac(mPage, mac);
-+				mPage = 0;
-+				mCursor = 0;
-+				mOffset = 0;
-+				refreshStatus();
-+				rebuildRows();
-+				setToast("已绑定并下发，后台自动配对连接中…", 4000);
-+			}, !usedByOther});
-+		}
-+		mSubtitle->setText(mScanning ? "正在搜索附近蓝牙手柄，请确认咪咕手柄已开机（灯亮）…"
-+			: ("共找到 " + std::to_string(mDevices.size()) + " 台设备 · [咪咕] 为名字像咪咕的手柄"));
-+	}
-+
-+	if (mCursor >= (int)mRows.size()) mCursor = (int)mRows.size() - 1;
-+	if (mCursor < 0) mCursor = 0;
-+	if (mCursor < mOffset) mOffset = mCursor;
-+	if (mCursor >= mOffset + MAX_VISIBLE) mOffset = mCursor - MAX_VISIBLE + 1;
-+}
-+
-+void GuiV168Migu::doAction(int rowIndex)
-+{
-+	if (rowIndex < 0 || rowIndex >= (int)mRows.size())
-+		return;
-+	const auto fn = mRows[rowIndex].fn;
-+	if (fn)
-+		fn();
-+}
-+
-+void GuiV168Migu::moveCursor(int delta)
-+{
-+	if (mRows.empty())
-+		return;
-+	int next = mCursor + delta;
-+	if (next < 0) next = 0;
-+	if (next >= (int)mRows.size()) next = (int)mRows.size() - 1;
-+	mCursor = next;
-+	if (mCursor < mOffset) mOffset = mCursor;
-+	if (mCursor >= mOffset + MAX_VISIBLE) mOffset = mCursor - MAX_VISIBLE + 1;
-+}
-+
-+void GuiV168Migu::update(int deltaTime)
-+{
-+	GuiComponent::update(deltaTime);
-+	const int64_t now = v168NowMs();
-+
-+	if (mArmClear != 0 && now > mArmClearMs)
-+	{
-+		mArmClear = 0;
-+		rebuildRows();
-+	}
-+	if (!mToast.empty() && now > mToastMs)
-+		mToast.clear();
-+
-+	if (now - mLastPollMs >= 500)
-+	{
-+		mLastPollMs = now;
-+		refreshStatus();
-+		if (mPage != 0)
-+			pollScan();
-+		if (mPage == 0)
-+		{
-+			/* 主页只更新副标题状态，不打乱行结构 */
-+			mSubtitle->setText("1P：" + (mP1MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP1StateCache, "p1")) +
-+				"      2P：" + (mP2MacCache.empty() ? std::string("未设置") : v168StatusLabel(mP2StateCache, "p2")));
-+		}
-+	}
-+}
-+
-+void GuiV168Migu::render(const Transform4x4f& parentTrans)
-+{
-+	(void)parentTrans;
-+	const float W = (float)Renderer::getScreenWidth();
-+	const float H = (float)Renderer::getScreenHeight();
-+	Transform4x4f trans = Transform4x4f::Identity();
-+
-+	mBg->setSize(W, H);
-+	mBg->setPosition(0.0f, 0.0f);
-+	mBg->render(trans);
-+
-+	mTitle->setSize(W * 0.84f, H * 0.075f);
-+	mTitle->setPosition(W * 0.08f, H * 0.045f);
-+	mTitle->render(trans);
-+
-+	mSubtitle->setSize(W * 0.84f, H * 0.05f);
-+	mSubtitle->setPosition(W * 0.08f, H * 0.118f);
-+	mSubtitle->render(trans);
-+
-+	const float rx = W * 0.08f;
-+	const float rw = W * 0.84f;
-+	const float y0 = H * 0.19f;
-+	const float rh = H * 0.078f;
-+	const float step = H * 0.092f;
-+
-+	const int count = (int)mRows.size();
-+	const int end = std::min(count, mOffset + MAX_VISIBLE);
-+	int slotRow = 0;
-+	for (int i = mOffset; i < end && slotRow < POOL_SIZE; i++, slotRow++)
-+	{
-+		const float y = y0 + slotRow * step;
-+		mRowRects[slotRow][0] = rx;
-+		mRowRects[slotRow][1] = y;
-+		mRowRects[slotRow][2] = rw;
-+		mRowRects[slotRow][3] = rh;
-+
-+		const bool focus = (i == mCursor);
-+		const unsigned int bg = focus ? 0x00C3E3FF : 0x252932FF;
-+		const unsigned int fgL = focus ? 0x101820FF : 0xF2F4F8FF;
-+		const unsigned int fgR = focus ? 0x102020FF : 0xB8C0CCFF;
-+
-+		mRowBg[slotRow]->setColor(bg);
-+		mRowBg[slotRow]->setSize(rw, rh);
-+		mRowBg[slotRow]->setPosition(rx, y);
-+		mRowBg[slotRow]->render(trans);
-+
-+		mLeftText[slotRow]->setColor(fgL);
-+		mLeftText[slotRow]->setText(mRows[i].left);
-+		mLeftText[slotRow]->setSize(rw * 0.52f, rh);
-+		mLeftText[slotRow]->setPosition(rx + rw * 0.035f, y);
-+		mLeftText[slotRow]->render(trans);
-+
-+		mRightText[slotRow]->setColor(fgR);
-+		mRightText[slotRow]->setText(mRows[i].right);
-+		mRightText[slotRow]->setSize(rw * 0.43f, rh);
-+		mRightText[slotRow]->setPosition(rx + rw * 0.525f, y);
-+		mRightText[slotRow]->render(trans);
-+	}
-+
-+	mFooter->setSize(W * 0.9f, H * 0.05f);
-+	mFooter->setPosition(W * 0.05f, H * 0.91f);
-+	mFooter->render(trans);
-+
-+	mToastText->setText(mToast.empty() ? std::string("") : mToast);
-+	mToastText->setSize(W * 0.9f, H * 0.05f);
-+	mToastText->setPosition(W * 0.05f, H * 0.85f);
-+	mToastText->render(trans);
-+}
-+
-+bool GuiV168Migu::input(InputConfig* config, Input input)
-+{
-+	if (input.value == 0)
-+		return true;
-+
-+	if (config->isMappedLike("up", input))
-+	{
-+		moveCursor(-1);
-+		return true;
-+	}
-+	if (config->isMappedLike("down", input))
-+	{
-+		moveCursor(1);
-+		return true;
-+	}
-+	if (config->isMappedTo(BUTTON_BACK, input))
-+	{
-+		if (mPage != 0)
-+		{
-+			mPage = 0;
-+			mCursor = 0;
-+			mOffset = 0;
-+			mScanning = false;
-+			rebuildRows();
-+		}
-+		else
-+		{
-+			closeSelf();
-+		}
-+		return true;
-+	}
-+	if (config->isMappedTo(BUTTON_OK, input))
-+	{
-+		doAction(mCursor);
-+		return true;
-+	}
-+	return true;
-+}
-+
-+bool GuiV168Migu::onMouseClick(int button, bool pressed, int x, int y)
-+{
-+	if (button != 1 || !pressed)
-+		return true;
-+
-+	const int end = std::min((int)mRows.size(), mOffset + MAX_VISIBLE);
-+	int slotRow = 0;
-+	for (int i = mOffset; i < end && slotRow < POOL_SIZE; i++, slotRow++)
-+	{
-+		if (v168RectContains(mRowRects[slotRow], x, y))
-+		{
-+			mCursor = i;
-+			if (mCursor < mOffset) mOffset = mCursor;
-+			if (mCursor >= mOffset + MAX_VISIBLE) mOffset = mCursor - MAX_VISIBLE + 1;
-+			doAction(i);
-+			return true;
-+		}
-+	}
-+	return true;
-+}
-+
-+std::vector<HelpPrompt> GuiV168Migu::getHelpPrompts()
-+{
-+	std::vector<HelpPrompt> prompts;
-+	prompts.push_back(HelpPrompt(BUTTON_OK, "选择"));
-+	prompts.push_back(HelpPrompt(BUTTON_BACK, "返回"));
-+	return prompts;
-+}
-diff --git a/es-app/src/guis/GuiV168Migu.h b/es-app/src/guis/GuiV168Migu.h
-new file mode 100644
-index 0000000..b6a7ca5
---- /dev/null
-+++ b/es-app/src/guis/GuiV168Migu.h
-@@ -0,0 +1,104 @@
-+#pragma once
-+#ifndef ES_APP_GUIS_GUI_V168_MIGU_H
-+#define ES_APP_GUIS_GUI_V168_MIGU_H
-+#include <cstdint>
-+
-+#include "GuiComponent.h"
-+
-+#include <functional>
-+#include <memory>
-+#include <string>
-+#include <vector>
-+
-+class ImageComponent;
-+class TextComponent;
-+
-+/*
-+ * V168: 咪咕手柄设置页（Switch 风格极简页，和「USB OTG 模式」并列在系统设置里）。
-+ *
-+ * 1P 与 2P 完全对称：都必须在这里手动选中某一只咪咕手柄才会绑定并接管；
-+ * 未绑定的槽位不扫描、不配对、不连接。不依赖系统蓝牙列表的交互 agent，
-+ * 选定 MAC 后由 v168-migupad.service（后台 Python 守护）完成 PIN 0000 配对与回连。
-+ */
-+void v168OpenMiguSettings(Window* window);
-+
-+class GuiV168Migu : public GuiComponent
-+{
-+public:
-+	explicit GuiV168Migu(Window* window, int initialSlot = -1);
-+	~GuiV168Migu() override = default;
-+
-+	void update(int deltaTime) override;
-+	void render(const Transform4x4f& parentTrans) override;
-+	bool input(InputConfig* config, Input input) override;
-+	bool onMouseClick(int button, bool pressed, int x, int y) override;
-+	std::vector<HelpPrompt> getHelpPrompts() override;
-+	std::string getValue() const override { return "GuiV168Migu"; }
-+
-+private:
-+	struct MRow
-+	{
-+		std::string left;
-+		std::string right;
-+		std::function<void()> fn;
-+		bool enabled;
-+	};
-+
-+	struct MDevice
-+	{
-+		std::string mac;
-+		std::string name;
-+		bool migu;
-+		bool paired;
-+	};
-+
-+	void rebuildRows();
-+	void doAction(int rowIndex);
-+	void moveCursor(int delta);
-+	void openPick(int slotIdx); /* slotIdx: 1 = 1P, 2 = 2P */
-+	void startScan();
-+	void pollScan();
-+	void refreshStatus();
-+	void writeSlotMac(int slotIdx, const std::string& mac) const;
-+	void clearSlotMac(int slotIdx);
-+	std::string slotMac(int slotIdx) const;
-+	std::string slotStatusText(int slotIdx, bool shortForm = false) const;
-+	void setToast(const std::string& text, int ms = 3500);
-+	void closeSelf();
-+
-+	static constexpr int MAX_VISIBLE = 7;
-+	static constexpr int POOL_SIZE = 16;
-+
-+	int mPage;        /* 0 = 主页面，1 = 选 1P 设备，2 = 选 2P 设备 */
-+	int mCursor;
-+	int mOffset;
-+	int mArmClear;    /* 0 无，1/2 对应 1P/2P 已进入二次确认 */
-+	int64_t mArmClearMs;
-+	int64_t mLastPollMs;
-+	int64_t mScanStartMs;
-+	std::string mToast;
-+	int64_t mToastMs;
-+
-+	std::string mP1MacCache;
-+	std::string mP2MacCache;
-+	std::string mP1StateCache;
-+	std::string mP2StateCache;
-+
-+	bool mScanning;
-+	std::string mScanToken;
-+	std::vector<MDevice> mDevices;
-+	std::vector<MRow> mRows;
-+
-+	float mRowRects[POOL_SIZE][4];
-+
-+	std::shared_ptr<ImageComponent> mBg;
-+	std::shared_ptr<ImageComponent> mRowBg[POOL_SIZE];
-+	std::shared_ptr<TextComponent> mTitle;
-+	std::shared_ptr<TextComponent> mSubtitle;
-+	std::shared_ptr<TextComponent> mLeftText[POOL_SIZE];
-+	std::shared_ptr<TextComponent> mRightText[POOL_SIZE];
-+	std::shared_ptr<TextComponent> mFooter;
-+	std::shared_ptr<TextComponent> mToastText;
-+};
-+
-+#endif
-diff --git a/es-app/src/guis/GuiV168Otg.cpp b/es-app/src/guis/GuiV168Otg.cpp
-new file mode 100644
-index 0000000..192794c
---- /dev/null
-+++ b/es-app/src/guis/GuiV168Otg.cpp
-@@ -0,0 +1,388 @@
-+#include "guis/GuiV168Otg.h"
-+
-+#include "Window.h"
-+#include "renderers/Renderer.h"
-+#include "resources/Font.h"
-+#include "components/ImageComponent.h"
-+#include "components/TextComponent.h"
-+#include "components/SwitchComponent.h"
-+#include "guis/GuiSettings.h"
-+#include "utils/FileSystemUtil.h"
-+#include "utils/StringUtil.h"
-+
-+namespace
-+{
-+	const char* V168_OTG_STATE_FILE = "/run/v168-usb-otg";
-+	const char* V168_OTG_REQ_FILE = "/run/v168-usb-otg-req";
-+	const char* V168_OTG_CFG_FILE = "/storage/.config/v168-usb-otg";
-+	const char* V168_UI_FONT = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
-+	const char* V168_WHITE_TEX = "/usr/config/emulationstation/resources/white.png";
-+
-+	std::string v168ThemeDir()
-+	{
-+		if (Utils::FileSystem::exists("/usr/share/themes/New-Switch2/_inc/ui/panel.png", false))
-+			return "/usr/share/themes/New-Switch2";
-+		if (Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/panel.png", false))
-+			return "/storage/.config/emulationstation/themes/New-Switch2";
-+		return "/usr/share/themes/New-Switch2";
-+	}
-+
-+	bool v168OtgManualOn()
-+	{
-+		/* 后台脚本尚未消费完请求时优先读请求文件，重进页面不会闪回旧状态 */
-+		std::string req = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_REQ_FILE));
-+		if (req == "on")
-+			return true;
-+		if (req == "off")
-+			return false;
-+
-+		std::string state = Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_STATE_FILE));
-+		if (!state.empty())
-+			return state == "1";
-+		return Utils::String::trim(Utils::FileSystem::readAllText(V168_OTG_CFG_FILE)) == "1";
-+	}
-+
-+	void v168OtgRequest(bool on)
-+	{
-+		Utils::FileSystem::writeAllText(V168_OTG_REQ_FILE, on ? "on" : "off");
-+	}
-+
-+	std::string v168RoleNow()
-+	{
-+		for (const auto& entry : Utils::FileSystem::getDirContent("/sys/class/usb_role", false, true))
-+		{
-+			if (entry.size() > 5 && entry.compare(entry.size() - 5, 5, "/role") == 0)
-+			{
-+				std::string role = Utils::String::trim(Utils::FileSystem::readAllText(entry));
-+				if (!role.empty())
-+					return role;
-+			}
-+		}
-+		return "";
-+	}
-+
-+	std::string v168StatusText()
-+	{
-+		const std::string role = v168RoleNow();
-+		const bool manual = v168OtgManualOn();
-+
-+		if (manual)
-+		{
-+			if (role == "host")
-+				return "手动主机 · 输出 5V";
-+			return "手动主机（切换中…）";
-+		}
-+
-+		if (role == "host")
-+			return "自动主机 · OTG 已连接";
-+		if (role == "device")
-+			return "设备模式 · 可充电";
-+		return "自动识别（空闲）";
-+	}
-+
-+	bool v168RectContains(const float rect[4], int x, int y)
-+	{
-+		return x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
-+	}
-+
-+	/* 两行极简设置页：第 1 行 USB OTG 开关，第 2 行实时状态（不加多余分组/说明条目） */
-+	class GuiV168OtgPage : public GuiSettings
-+	{
-+	public:
-+		explicit GuiV168OtgPage(Window* window)
-+			: GuiSettings(window, "USB OTG 模式"), mTickMs(0)
-+		{
-+			mGuard = std::make_shared<bool>(false);
-+			mDialogOpen = std::make_shared<bool>(false);
-+
-+			mSwitch = std::make_shared<SwitchComponent>(window);
-+			/* 上游 SwitchComponent(bool) 构造函数写死 off 图标；在绑回调前先 setState 刷对图标 */
-+			mSwitch->setState(v168OtgManualOn());
-+
-+			addWithDescription("USB OTG 模式",
-+				"开：主机模式，输出 5V；关：自动识别（插 OTG 适配器自动主机，平时为设备充电）",
-+				mSwitch);
-+
-+			mStatusText = std::make_shared<TextComponent>(window, v168StatusText(),
-+				Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT), 0x00C3E3FF, ALIGN_RIGHT);
-+			mStatusText->setVerticalAlignment(ALIGN_CENTER);
-+			addWithLabel("当前状态", mStatusText);
-+
-+			std::weak_ptr<SwitchComponent> weakSw(mSwitch);
-+			auto guard = mGuard;
-+			auto dialogOpen = mDialogOpen;
-+			Window* win = window;
-+
-+			mSwitch->setOnChangedCallback([weakSw, guard, dialogOpen, win]()
-+			{
-+				if (*guard)
-+					return;
-+				auto sw = weakSw.lock();
-+				if (!sw)
-+					return;
-+
-+				if (!sw->getState())
-+				{
-+					/* 手动关闭：直接回自动模式，不弹窗 */
-+					v168OtgRequest(false);
-+					return;
-+				}
-+
-+				/* 手动打开：先复位开关为关，弹 5V 确认框；确认后才写 on 请求 */
-+				*guard = true;
-+				sw->setState(false);
-+				*guard = false;
-+
-+				if (*dialogOpen)
-+					return;
-+				*dialogOpen = true;
-+
-+				win->pushGui(new GuiV168OtgConfirm(win,
-+					[dialogOpen]() { v168OtgRequest(true); *dialogOpen = false; },
-+					[dialogOpen]() { *dialogOpen = false; }));
-+			});
-+		}
-+
-+		void update(int deltaTime) override
-+		{
-+			GuiSettings::update(deltaTime);
-+			mTickMs += deltaTime;
-+			if (mTickMs < 200)
-+				return;
-+			mTickMs = 0;
-+
-+			/* 弹窗关闭后按后端真实状态同步开关（setState 带 guard，不会重复发请求） */
-+			if (!*mDialogOpen && mSwitch)
-+			{
-+				const bool want = v168OtgManualOn();
-+				if (mSwitch->getState() != want)
-+				{
-+					*mGuard = true;
-+					mSwitch->setState(want);
-+					*mGuard = false;
-+				}
-+			}
-+
-+			if (mStatusText)
-+			{
-+				const std::string s = v168StatusText();
-+				if (mStatusText->getText() != s)
-+					mStatusText->setText(s);
-+			}
-+		}
-+
-+	private:
-+		std::shared_ptr<SwitchComponent> mSwitch;
-+		std::shared_ptr<TextComponent> mStatusText;
-+		std::shared_ptr<bool> mGuard;
-+		std::shared_ptr<bool> mDialogOpen;
-+		int mTickMs;
-+	};
-+}
-+
-+void v168OpenOtgSettings(Window* window)
-+{
-+	window->pushGui(new GuiV168OtgPage(window));
-+}
-+
-+GuiV168OtgConfirm::GuiV168OtgConfirm(Window* window,
-+                                     const std::function<void()>& onConfirm,
-+                                     const std::function<void()>& onCancel)
-+	: GuiComponent(window), mFocus(0), mOnConfirm(onConfirm), mOnCancel(onCancel)
-+{
-+	const std::string themeDir = v168ThemeDir();
-+	const std::string panelPath = themeDir + "/_inc/ui/panel.png";
-+	const std::string pillPath = themeDir + "/_inc/ui/pill.png";
-+
-+	auto mkImg = [window](const std::string& path, unsigned int color)
-+	{
-+		auto img = std::make_shared<ImageComponent>(window, true, false);
-+		img->onShow();
-+		img->setImage(path);
-+		img->setColor(color);
-+		img->setAllowFading(false);
-+		return img;
-+	};
-+
-+	mDim = mkImg(V168_WHITE_TEX, 0x000000C8);
-+	mPanel = mkImg(panelPath, 0x252932FF);
-+	mBtnBg[0] = mkImg(pillPath, 0x3A3F48FF);
-+	mBtnBg[1] = mkImg(pillPath, 0x3A3F48FF);
-+
-+	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
-+	auto smallFont = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
-+
-+	mTitle = std::make_shared<TextComponent>(window, "开启 USB OTG 模式？", font, 0xF2F4F8FF, ALIGN_CENTER);
-+	mBody = std::make_shared<TextComponent>(window,
-+		"USB 口将切换为主机模式并输出 5V 供电。\n请确认外接设备支持 5V 供电，避免损坏设备。",
-+		font, 0xC8CCD4FF, ALIGN_CENTER);
-+	mBtnText[0] = std::make_shared<TextComponent>(window, "取消", font, 0xF2F4F8FF, ALIGN_CENTER);
-+	mBtnText[1] = std::make_shared<TextComponent>(window, "开启", font, 0xF2F4F8FF, ALIGN_CENTER);
-+	mHint = std::make_shared<TextComponent>(window, "A 确认 · B 取消 · 也可触摸", smallFont, 0xA8B0BCFF, ALIGN_CENTER);
-+
-+	mTitle->setVerticalAlignment(ALIGN_CENTER);
-+	mBody->setVerticalAlignment(ALIGN_CENTER);
-+	mBtnText[0]->setVerticalAlignment(ALIGN_CENTER);
-+	mBtnText[1]->setVerticalAlignment(ALIGN_CENTER);
-+	mHint->setVerticalAlignment(ALIGN_CENTER);
-+
-+	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-+	setPosition(0.0f, 0.0f);
-+	for (int i = 0; i < 4; i++)
-+	{
-+		mPanelRect[i] = 0.0f;
-+		mBtnRect[0][i] = 0.0f;
-+		mBtnRect[1][i] = 0.0f;
-+	}
-+}
-+
-+void GuiV168OtgConfirm::layout()
-+{
-+	const float W = (float)Renderer::getScreenWidth();
-+	const float H = (float)Renderer::getScreenHeight();
-+
-+	const float pw = W * 0.62f;
-+	const float ph = H * 0.46f;
-+	const float px = (W - pw) * 0.5f;
-+	const float py = (H - ph) * 0.5f;
-+
-+	mPanelRect[0] = px;
-+	mPanelRect[1] = py;
-+	mPanelRect[2] = pw;
-+	mPanelRect[3] = ph;
-+
-+	const float bw = W * 0.15f;
-+	const float bh = H * 0.075f;
-+	const float gap = W * 0.035f;
-+	const float total = bw * 2.0f + gap;
-+	const float bx0 = (W - total) * 0.5f;
-+	const float by = py + ph * 0.68f;
-+
-+	for (int i = 0; i < 2; i++)
-+	{
-+		mBtnRect[i][0] = bx0 + i * (bw + gap);
-+		mBtnRect[i][1] = by;
-+		mBtnRect[i][2] = bw;
-+		mBtnRect[i][3] = bh;
-+	}
-+}
-+
-+void GuiV168OtgConfirm::render(const Transform4x4f& parentTrans)
-+{
-+	layout();
-+
-+	const float W = (float)Renderer::getScreenWidth();
-+	const float H = (float)Renderer::getScreenHeight();
-+	const float pw = mPanelRect[2];
-+	const float ph = mPanelRect[3];
-+	const float px = mPanelRect[0];
-+	const float py = mPanelRect[1];
-+
-+	Transform4x4f trans = Transform4x4f::Identity();
-+
-+	mDim->setSize(W, H);
-+	mDim->setPosition(0.0f, 0.0f);
-+	mDim->render(trans);
-+
-+	mPanel->setSize(pw, ph);
-+	mPanel->setPosition(px, py);
-+	mPanel->render(trans);
-+
-+	mTitle->setSize(pw * 0.88f, H * 0.075f);
-+	mTitle->setPosition(px + pw * 0.06f, py + ph * 0.11f);
-+	mTitle->render(trans);
-+
-+	mBody->setSize(pw * 0.84f, H * 0.16f);
-+	mBody->setPosition(px + pw * 0.08f, py + ph * 0.28f);
-+	mBody->render(trans);
-+
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const bool focus = (i == mFocus);
-+		const unsigned int bg = focus ? 0x00C3E3FF : 0x3A3F48FF;
-+		const unsigned int fg = focus ? 0x101820FF : 0xF2F4F8FF;
-+
-+		mBtnBg[i]->setColor(bg);
-+		mBtnBg[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
-+		mBtnBg[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
-+		mBtnBg[i]->render(trans);
-+
-+	mBtnText[i]->setColor(fg);
-+	mBtnText[i]->setSize(mBtnRect[i][2], mBtnRect[i][3]);
-+		mBtnText[i]->setPosition(mBtnRect[i][0], mBtnRect[i][1]);
-+		mBtnText[i]->render(trans);
-+	}
-+
-+	mHint->setSize(pw * 0.9f, H * 0.045f);
-+	mHint->setPosition(px + pw * 0.05f, py + ph * 0.86f);
-+	mHint->render(trans);
-+}
-+
-+void GuiV168OtgConfirm::finish(bool confirm)
-+{
-+	auto callback = confirm ? mOnConfirm : mOnCancel;
-+	mOnConfirm = nullptr;
-+	mOnCancel = nullptr;
-+
-+	delete this;
-+
-+	if (callback)
-+		callback();
-+}
-+
-+bool GuiV168OtgConfirm::input(InputConfig* config, Input input)
-+{
-+	if (input.value == 0)
-+		return true;
-+
-+	if (config->isMappedLike("left", input) || config->isMappedLike("right", input))
-+	{
-+		mFocus = 1 - mFocus;
-+		return true;
-+	}
-+
-+	if (config->isMappedTo(BUTTON_BACK, input))
-+	{
-+		finish(false);
-+		return true;
-+	}
-+
-+	if (config->isMappedTo(BUTTON_OK, input))
-+	{
-+		finish(mFocus == 1);
-+		return true;
-+	}
-+
-+	return true;
-+}
-+
-+bool GuiV168OtgConfirm::onMouseClick(int button, bool pressed, int x, int y)
-+{
-+	if (button != 1 || !pressed)
-+		return true;
-+
-+	if (v168RectContains(mBtnRect[0], x, y))
-+	{
-+		finish(false);
-+		return true;
-+	}
-+	if (v168RectContains(mBtnRect[1], x, y))
-+	{
-+		finish(true);
-+		return true;
-+	}
-+
-+	/* 点弹窗面板外面：取消 */
-+	if (!v168RectContains(mPanelRect, x, y))
-+		finish(false);
-+
-+	return true;
-+}
-+
-+std::vector<HelpPrompt> GuiV168OtgConfirm::getHelpPrompts()
-+{
-+	std::vector<HelpPrompt> prompts;
-+	prompts.push_back(HelpPrompt(BUTTON_OK, "确认"));
-+	prompts.push_back(HelpPrompt(BUTTON_BACK, "取消"));
-+	return prompts;
-+}
-diff --git a/es-app/src/guis/GuiV168Otg.h b/es-app/src/guis/GuiV168Otg.h
-new file mode 100644
-index 0000000..9e4e292
---- /dev/null
-+++ b/es-app/src/guis/GuiV168Otg.h
-@@ -0,0 +1,57 @@
-+#pragma once
-+#ifndef ES_APP_GUIS_GUI_V168_OTG_H
-+#define ES_APP_GUIS_GUI_V168_OTG_H
-+
-+#include "GuiComponent.h"
-+
-+#include <functional>
-+#include <memory>
-+#include <string>
-+
-+class ImageComponent;
-+class TextComponent;
-+
-+/*
-+ * V168: USB OTG 模式设置页（Switch 风格）。
-+ *
-+ * 打开一个全屏深色设置页：一个「手动 OTG 模式」开关 + 当前状态说明。
-+ * 手动开启 OTG 模式（强制 USB host + 输出 5V）时弹出 Switch 风格确认框；
-+ * 关闭直接生效。自动识别 OTG 设备（插入 OTG 适配器自动 host）由内核完成，
-+ * 不经过本页面、也不弹窗。
-+ */
-+void v168OpenOtgSettings(Window* window);
-+
-+/* Switch 风格的确认弹窗：告知用户 USB 口将输出 5V。默认焦点在「取消」。 */
-+class GuiV168OtgConfirm : public GuiComponent
-+{
-+public:
-+	GuiV168OtgConfirm(Window* window, const std::function<void()>& onConfirm,
-+	                  const std::function<void()>& onCancel = nullptr);
-+
-+	bool input(InputConfig* config, Input input) override;
-+	void render(const Transform4x4f& parentTrans) override;
-+	bool onMouseClick(int button, bool pressed, int x, int y) override;
-+	std::vector<HelpPrompt> getHelpPrompts() override;
-+	std::string getValue() const override { return "GuiV168OtgConfirm"; }
-+
-+private:
-+	void finish(bool confirm);
-+	void layout();
-+
-+	std::shared_ptr<ImageComponent> mDim;
-+	std::shared_ptr<ImageComponent> mPanel;
-+	std::shared_ptr<ImageComponent> mBtnBg[2];
-+	std::shared_ptr<TextComponent> mTitle;
-+	std::shared_ptr<TextComponent> mBody;
-+	std::shared_ptr<TextComponent> mBtnText[2];
-+	std::shared_ptr<TextComponent> mHint;
-+
-+	int mFocus; /* 0 = 取消（默认），1 = 开启 */
-+	float mBtnRect[2][4]; /* x, y, w, h */
-+	float mPanelRect[4];
-+
-+	std::function<void()> mOnConfirm;
-+	std::function<void()> mOnCancel;
-+};
-+
-+#endif
-diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
-new file mode 100644
-index 0000000..ced92a5
---- /dev/null
-+++ b/es-app/src/guis/GuiV168PadTest.cpp
-@@ -0,0 +1,595 @@
-+#include "guis/GuiV168PadTest.h"
-+
-+#include "Window.h"
-+#include "renderers/Renderer.h"
-+#include "resources/Font.h"
-+#include "components/ImageComponent.h"
-+#include "components/TextComponent.h"
-+#include "utils/FileSystemUtil.h"
-+
-+#include <algorithm>
-+#include <chrono>
-+#include <cmath>
-+#include <cstdio>
-+
-+namespace
-+{
-+	const char* V168_WHITE_TEX = "/usr/config/emulationstation/resources/white.png";
-+	const char* V168_UI_FONT = "/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf";
-+	const char* V168_UI_DIR1 = "/usr/share/themes/New-Switch2/_inc/ui/";
-+	const char* V168_UI_DIR2 = "/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/";
-+
-+	const unsigned int COL_BG = 0x161A22FF;
-+	const unsigned int COL_BODY_OUT = 0x3A4354FF;
-+	const unsigned int COL_BODY = 0x242934FF;
-+	const unsigned int COL_OFF = 0x3A4150FF;
-+	const unsigned int COL_ON = 0x00C3E3FF;
-+	const unsigned int COL_TEXT = 0xF2F4F8FF;
-+	const unsigned int COL_TEXT_DIM = 0x9AA4B4FF;
-+	const unsigned int COL_DARK_TEXT = 0x101820FF;
-+
-+	int64_t v168PadNowMs()
-+	{
-+		return std::chrono::duration_cast<std::chrono::milliseconds>(
-+			std::chrono::steady_clock::now().time_since_epoch()).count();
-+	}
-+
-+	std::string v168UiTex(const char* name)
-+	{
-+		const std::string p1 = std::string(V168_UI_DIR1) + name;
-+		if (Utils::FileSystem::exists(p1, false))
-+			return p1;
-+		const std::string p2 = std::string(V168_UI_DIR2) + name;
-+		if (Utils::FileSystem::exists(p2, false))
-+			return p2;
-+		return V168_WHITE_TEX;
-+	}
-+
-+	float v168Clamp1(float v)
-+	{
-+		if (v > 1.0f) return 1.0f;
-+		if (v < -1.0f) return -1.0f;
-+		return v;
-+	}
-+
-+	std::string v168SignedPct(float v)
-+	{
-+		int p = (int)(v * 100.0f + (v >= 0.0f ? 0.5f : -0.5f));
-+		char buf[24];
-+		std::snprintf(buf, sizeof(buf), "%+d%%", p);
-+		return std::string(buf);
-+	}
-+
-+	std::string v168PlainPct(int v)
-+	{
-+		if (v < 0) v = 0;
-+		if (v > 32767) v = 32767;
-+		return std::to_string((int)(v * 100.0f / 32767.0f + 0.5f)) + "%";
-+	}
-+}
-+
-+void v168OpenPadTest(Window* window)
-+{
-+	window->pushGui(new GuiV168PadTest(window));
-+}
-+
-+GuiV168PadTest::GuiV168PadTest(Window* window)
-+	: GuiComponent(window), mActive(0), mLastSwitchMs(0), mOpenMs(v168PadNowMs()),
-+	  mLastScanMs(0), mSnap(emptySnap()), mHasPadCache(false)
-+{
-+	mBg = std::make_shared<ImageComponent>(window, true, false);
-+	mBg->onShow();
-+	mBg->setImage(V168_WHITE_TEX);
-+	mBg->setColor(COL_BG);
-+	mBg->setAllowFading(false);
-+
-+	auto mk = [window](const std::string& tex, unsigned int col)
-+	{
-+		auto img = std::make_shared<ImageComponent>(window, true, false);
-+		img->onShow();
-+		img->setImage(tex);
-+		img->setColor(col);
-+		img->setAllowFading(false);
-+		return img;
-+	};
-+
-+	mBodyOuter = mk(v168UiTex("ninepatch-card.png"), COL_BODY_OUT);
-+	mBody = mk(v168UiTex("ninepatch-card.png"), COL_BODY);
-+	mSidePanel[0] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
-+	mSidePanel[1] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
-+
-+	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
-+	auto small = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
-+
-+	auto mkText = [window, font](const std::string& t, unsigned int col, Alignment al)
-+	{
-+		auto x = std::make_shared<TextComponent>(window, t, font, col, al);
-+		x->setVerticalAlignment(ALIGN_CENTER);
-+		return x;
-+	};
-+	auto mkSmallText = [window, small](const std::string& t, unsigned int col, Alignment al)
-+	{
-+		auto x = std::make_shared<TextComponent>(window, t, small, col, al);
-+		x->setVerticalAlignment(ALIGN_CENTER);
-+		return x;
-+	};
-+
-+	mBackBg = mk(v168UiTex("pill.png"), 0x2C333FFF);
-+	mBackTxt = mkSmallText("返回", COL_TEXT, ALIGN_CENTER);
-+	mBackRect[0] = mBackRect[1] = mBackRect[2] = mBackRect[3] = 0.0f;
-+
-+	mTitle = mkText("手柄检测", COL_ON, ALIGN_LEFT);
-+	mPadNameTxt = mkSmallText("", COL_TEXT_DIM, ALIGN_LEFT);
-+
-+	const char* tNames[2] = { "LT", "RT" };
-+	const char* bNames[2] = { "LB", "RB" };
-+	for (int i = 0; i < 2; i++)
-+	{
-+		mTrigBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mTrigTxt[i] = mkSmallText(tNames[i], COL_TEXT, ALIGN_CENTER);
-+		mBumpBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mBumpTxt[i] = mkSmallText(bNames[i], COL_TEXT, ALIGN_CENTER);
-+	}
-+
-+	const char* dNames[4] = { "上", "下", "左", "右" };
-+	for (int i = 0; i < 4; i++)
-+	{
-+		mDpadBg[i] = mk(v168UiTex("ninepatch-card.png"), COL_OFF);
-+		mDpadTxt[i] = mkSmallText(dNames[i], COL_TEXT, ALIGN_CENTER);
-+	}
-+
-+	const char* fNames[4] = { "Y", "X", "A", "B" };
-+	for (int i = 0; i < 4; i++)
-+	{
-+		mFaceBg[i] = mk(v168UiTex("circle.png"), COL_OFF);
-+		mFaceTxt[i] = mkText(fNames[i], COL_TEXT, ALIGN_CENTER);
-+	}
-+
-+	const char* sLabels[2] = { "L3", "R3" };
-+	for (int i = 0; i < 2; i++)
-+	{
-+		mStickRing[i] = mk(v168UiTex("ring.png"), 0x556071FF);
-+		mStickDot[i] = mk(v168UiTex("circle.png"), 0xE2E8F0FF);
-+		mStickLabel[i] = mkSmallText(sLabels[i], COL_TEXT_DIM, ALIGN_CENTER);
-+	}
-+
-+	const char* mLabels[2] = { "BACK", "START" };
-+	for (int i = 0; i < 2; i++)
-+	{
-+		mMetaBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mMetaTxt[i] = mkSmallText(mLabels[i], COL_TEXT, ALIGN_CENTER);
-+	}
-+
-+	const char* sideTitles[2] = { "左摇杆", "右摇杆" };
-+	for (int i = 0; i < 2; i++)
-+	{
-+		mSideTitle[i] = mkText(sideTitles[i], COL_TEXT, ALIGN_LEFT);
-+		mSideLine1[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
-+		mSideLine2[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
-+	}
-+	mSideTrig = mkSmallText("", COL_ON, ALIGN_LEFT);
-+
-+	mPressedTxt = mkText("", COL_ON, ALIGN_CENTER);
-+	mHintTxt1 = mkSmallText("所有手柄按键（含 B）仅用于点亮测试，不会退出页面", COL_TEXT_DIM, ALIGN_CENTER);
-+	mHintTxt2 = mkSmallText("退出：触摸右上「返回」或同时按 BACK+START   ·   按其它手柄任意键自动切换检测对象", COL_TEXT_DIM, ALIGN_CENTER);
-+
-+	refreshPads();
-+	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-+	setPosition(0.0f, 0.0f);
-+}
-+
-+GuiV168PadTest::~GuiV168PadTest()
-+{
-+	for (auto& p : mPads)
-+	{
-+		if (p.gc)
-+			SDL_GameControllerClose(p.gc);
-+	}
-+	mPads.clear();
-+}
-+
-+GuiV168PadTest::PadSnap GuiV168PadTest::emptySnap()
-+{
-+	PadSnap s;
-+	s.a = s.b = s.x = s.y = false;
-+	s.up = s.down = s.left = s.right = false;
-+	s.lb = s.rb = s.back = s.start = s.l3 = s.r3 = false;
-+	s.lx = s.ly = s.rx = s.ry = 0.0f;
-+	s.lt = s.rt = 0;
-+	return s;
-+}
-+
-+void GuiV168PadTest::refreshPads()
-+{
-+	/* 先关闭已拔出的手柄（只关本页 Open 的那份引用，SDL 引用计数保护 ES 自己的句柄） */
-+	for (size_t i = mPads.size(); i > 0; i--)
-+	{
-+		const size_t idx = i - 1;
-+		if (!mPads[idx].gc || !SDL_GameControllerGetAttached(mPads[idx].gc))
-+		{
-+			if (mPads[idx].gc)
-+				SDL_GameControllerClose(mPads[idx].gc);
-+			mPads.erase(mPads.begin() + idx);
-+		}
-+	}
-+
-+	/* 再补开新插入的手柄（已在 mPads 里的不重复 Open） */
-+	const int n = SDL_NumJoysticks();
-+	for (int i = 0; i < n; i++)
-+	{
-+		const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
-+		if (id < 0)
-+			continue;
-+		bool known = false;
-+		for (const auto& p : mPads)
-+			if (p.instanceId == id) { known = true; break; }
-+		if (known)
-+			continue;
-+		if (!SDL_IsGameController(i))
-+			continue;
-+		SDL_GameController* gc = SDL_GameControllerOpen(i);
-+		if (!gc)
-+			continue;
-+		TrackedPad tp;
-+		tp.gc = gc;
-+		tp.instanceId = id;
-+		const char* nm = SDL_GameControllerName(gc);
-+		tp.name = (nm && *nm) ? std::string(nm) : std::string("Gamepad");
-+		mPads.push_back(tp);
-+	}
-+
-+	if (mPads.empty())
-+		mActive = 0;
-+	else if (mActive >= mPads.size())
-+		mActive = mPads.size() - 1;
-+}
-+
-+GuiV168PadTest::PadSnap GuiV168PadTest::readPad(size_t idx) const
-+{
-+	PadSnap s = emptySnap();
-+	if (idx >= mPads.size() || !mPads[idx].gc)
-+		return s;
-+	SDL_GameController* gc = mPads[idx].gc;
-+	auto btn = [gc](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(gc, b) != 0; };
-+
-+	s.a = btn(SDL_CONTROLLER_BUTTON_A);
-+	s.b = btn(SDL_CONTROLLER_BUTTON_B);
-+	s.x = btn(SDL_CONTROLLER_BUTTON_X);
-+	s.y = btn(SDL_CONTROLLER_BUTTON_Y);
-+	s.up = btn(SDL_CONTROLLER_BUTTON_DPAD_UP);
-+	s.down = btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
-+	s.left = btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
-+	s.right = btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-+	s.lb = btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-+	s.rb = btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-+	s.back = btn(SDL_CONTROLLER_BUTTON_BACK);
-+	s.start = btn(SDL_CONTROLLER_BUTTON_START);
-+	s.l3 = btn(SDL_CONTROLLER_BUTTON_LEFTSTICK);
-+	s.r3 = btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
-+
-+	auto axis = [gc](SDL_GameControllerAxis a) {
-+		const int v = (int)SDL_GameControllerGetAxis(gc, a);
-+		return v >= 0 ? ((float)v / 32767.0f) : ((float)v / 32768.0f);
-+	};
-+	s.lx = v168Clamp1(axis(SDL_CONTROLLER_AXIS_LEFTX));
-+	s.ly = v168Clamp1(axis(SDL_CONTROLLER_AXIS_LEFTY));
-+	s.rx = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTX));
-+	s.ry = v168Clamp1(axis(SDL_CONTROLLER_AXIS_RIGHTY));
-+
-+	s.lt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-+	s.rt = (int)SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-+	if (s.lt < 0) s.lt = 0;
-+	if (s.rt < 0) s.rt = 0;
-+	return s;
-+}
-+
-+void GuiV168PadTest::update(int deltaTime)
-+{
-+	GuiComponent::update(deltaTime);
-+	const int64_t now = v168PadNowMs();
-+
-+	if (now - mLastScanMs >= 1000)
-+	{
-+		mLastScanMs = now;
-+		refreshPads();
-+	}
-+
-+	/* 自动跟随活动手柄：只认明确的按键按下（摇杆漂移不抢切换），0.5 秒防抖 */
-+	if (mPads.size() > 1 && now - mLastSwitchMs >= 500)
-+	{
-+		for (size_t i = 0; i < mPads.size(); i++)
-+		{
-+			if (i == mActive)
-+				continue;
-+			if (readPad(i).anyButton())
-+			{
-+				mActive = i;
-+				mLastSwitchMs = now;
-+				break;
-+			}
-+		}
-+	}
-+
-+	if (mActive < mPads.size())
-+	{
-+		mSnap = readPad(mActive);
-+		/* 组合退出：同时按住 BACK + START（避开进入页面瞬间误触） */
-+		if (mSnap.back && mSnap.start && now - mOpenMs > 1000)
-+		{
-+			delete this;
-+			return;
-+		}
-+	}
-+	else
-+	{
-+		mSnap = emptySnap();
-+	}
-+
-+	mPadLabelCache = mPads.empty()
-+		? "未检测到手柄（请连接手柄或开机手柄）"
-+		: (mPads[mActive].name + "    (" + std::to_string(mActive + 1) + "/" + std::to_string(mPads.size()) + " 只手柄)");
-+
-+	/* 同步文本显示（update 里设一次，render 只负责排版渲染） */
-+	mPadNameTxt->setText(mPadLabelCache);
-+	mPressedTxt->setText(std::string("当前按下：") +
-+		([&]() {
-+			std::string out;
-+			auto add = [&out](bool on, const char* name) {
-+				if (!on) return;
-+				if (!out.empty()) out += "、";
-+				out += name;
-+			};
-+			add(mSnap.a, "A"); add(mSnap.b, "B"); add(mSnap.x, "X"); add(mSnap.y, "Y");
-+			add(mSnap.up, "十字上"); add(mSnap.down, "十字下"); add(mSnap.left, "十字左"); add(mSnap.right, "十字右");
-+			add(mSnap.lb, "LB"); add(mSnap.rb, "RB"); add(mSnap.back, "BACK"); add(mSnap.start, "START");
-+			add(mSnap.l3, "L3"); add(mSnap.r3, "R3");
-+			return out.empty() ? std::string("无") : out;
-+		})());
-+}
-+
-+void GuiV168PadTest::drawStick(int which, float cx, float cy, float ringD, float x, float y,
-+                               bool pressed, const Transform4x4f& trans)
-+{
-+	const bool active = pressed || std::fabs(x) > 0.06f || std::fabs(y) > 0.06f;
-+	mStickRing[which]->setColor(active ? COL_ON : 0x556071FF);
-+	mStickRing[which]->setSize(ringD, ringD);
-+	mStickRing[which]->setPosition(cx - ringD * 0.5f, cy - ringD * 0.5f);
-+	mStickRing[which]->render(trans);
-+
-+	const float dotD = ringD * 0.40f;
-+	const float maxOff = ringD * 0.20f;
-+	mStickDot[which]->setColor(active ? COL_ON : 0xE2E8F0FF);
-+	mStickDot[which]->setSize(dotD, dotD);
-+	mStickDot[which]->setPosition(cx + x * maxOff - dotD * 0.5f, cy + y * maxOff - dotD * 0.5f);
-+	mStickDot[which]->render(trans);
-+}
-+
-+void GuiV168PadTest::render(const Transform4x4f& parentTrans)
-+{
-+	(void)parentTrans;
-+	const float W = (float)Renderer::getScreenWidth();
-+	const float H = (float)Renderer::getScreenHeight();
-+	Transform4x4f trans = Transform4x4f::Identity();
-+
-+	mBg->setSize(W, H);
-+	mBg->setPosition(0.0f, 0.0f);
-+	mBg->render(trans);
-+
-+	mTitle->setSize(W * 0.7f, H * 0.065f);
-+	mTitle->setPosition(W * 0.035f, H * 0.035f);
-+	mTitle->render(trans);
-+
-+	mPadNameTxt->setSize(W * 0.78f, H * 0.044f);
-+	mPadNameTxt->setPosition(W * 0.035f, H * 0.098f);
-+	mPadNameTxt->render(trans);
-+
-+	mBackRect[0] = W * 0.855f;
-+	mBackRect[1] = H * 0.045f;
-+	mBackRect[2] = W * 0.105f;
-+	mBackRect[3] = H * 0.065f;
-+	mBackBg->setSize(mBackRect[2], mBackRect[3]);
-+	mBackBg->setPosition(mBackRect[0], mBackRect[1]);
-+	mBackBg->render(trans);
-+	mBackTxt->setColor(COL_TEXT);
-+	mBackTxt->setSize(mBackRect[2], mBackRect[3]);
-+	mBackTxt->setPosition(mBackRect[0], mBackRect[1]);
-+	mBackTxt->render(trans);
-+
-+	/* 机身位置 */
-+	const float bw = W * 0.52f;
-+	const float bx = (W - bw) * 0.5f;
-+	const float by = H * 0.22f;
-+	const float bh = H * 0.55f;
-+
-+	mBodyOuter->setSize(bw + 6.0f, bh + 6.0f);
-+	mBodyOuter->setPosition(bx - 3.0f, by - 3.0f);
-+	mBodyOuter->render(trans);
-+	mBody->setSize(bw, bh);
-+	mBody->setPosition(bx, by);
-+	mBody->render(trans);
-+
-+	/* 左右信息侧栏 */
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const float sw = W * 0.195f;
-+		const float sx = i == 0 ? W * 0.02f : W * 0.785f;
-+		const float sy = H * 0.24f;
-+		const float sh = H * 0.44f;
-+		mSidePanel[i]->setSize(sw, sh);
-+		mSidePanel[i]->setPosition(sx, sy);
-+		mSidePanel[i]->render(trans);
-+
-+		mSideTitle[i]->setSize(sw * 0.86f, H * 0.055f);
-+		mSideTitle[i]->setPosition(sx + sw * 0.07f, sy + H * 0.025f);
-+		mSideTitle[i]->render(trans);
-+	}
-+
-+	mSideLine1[0]->setText("X：" + v168SignedPct(mSnap.lx));
-+	mSideLine2[0]->setText("Y：" + v168SignedPct(mSnap.ly));
-+	mSideLine1[1]->setText("X：" + v168SignedPct(mSnap.rx));
-+	mSideLine2[1]->setText("Y：" + v168SignedPct(mSnap.ry));
-+
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const float sw = W * 0.195f;
-+		const float sx = i == 0 ? W * 0.02f : W * 0.785f;
-+		const float sy = H * 0.24f;
-+		mSideLine1[i]->setSize(sw * 0.86f, H * 0.05f);
-+		mSideLine1[i]->setPosition(sx + sw * 0.07f, sy + H * 0.11f);
-+		mSideLine1[i]->render(trans);
-+		mSideLine2[i]->setSize(sw * 0.86f, H * 0.05f);
-+		mSideLine2[i]->setPosition(sx + sw * 0.07f, sy + H * 0.17f);
-+		mSideLine2[i]->render(trans);
-+	}
-+	mSideTrig->setText("LT：" + v168PlainPct(mSnap.lt) + "   RT：" + v168PlainPct(mSnap.rt));
-+	mSideTrig->setSize(W * 0.17f, H * 0.05f);
-+	mSideTrig->setPosition(W * 0.795f, H * 0.24f + H * 0.26f);
-+	mSideTrig->render(trans);
-+
-+	/* 扳机 LT/RT（顶部）与肩键 LB/RB */
-+	const float tw = bw * 0.24f;
-+	const float th = H * 0.048f;
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const float tx = i == 0 ? bx + bw * 0.07f : bx + bw * 0.69f;
-+		const bool on = (i == 0 ? mSnap.lt : mSnap.rt) > 100;
-+		mTrigBg[i]->setColor(on ? COL_ON : COL_OFF);
-+		mTrigBg[i]->setSize(tw, th);
-+		mTrigBg[i]->setPosition(tx, by - th - H * 0.008f);
-+		mTrigBg[i]->render(trans);
-+		mTrigTxt[i]->setColor(on ? COL_DARK_TEXT : COL_TEXT);
-+		mTrigTxt[i]->setSize(tw, th);
-+		mTrigTxt[i]->setPosition(tx, by - th - H * 0.008f);
-+		mTrigTxt[i]->render(trans);
-+
-+		const float bwid = bw * 0.20f;
-+		const float bh2 = H * 0.046f;
-+		const float bx2 = i == 0 ? bx + bw * 0.09f : bx + bw * 0.71f;
-+		const bool bon = i == 0 ? mSnap.lb : mSnap.rb;
-+		mBumpBg[i]->setColor(bon ? COL_ON : COL_OFF);
-+		mBumpBg[i]->setSize(bwid, bh2);
-+		mBumpBg[i]->setPosition(bx2, by + bh * 0.06f);
-+		mBumpBg[i]->render(trans);
-+		mBumpTxt[i]->setColor(bon ? COL_DARK_TEXT : COL_TEXT);
-+		mBumpTxt[i]->setSize(bwid, bh2);
-+		mBumpTxt[i]->setPosition(bx2, by + bh * 0.06f);
-+		mBumpTxt[i]->render(trans);
-+	}
-+
-+	/* 十字键（0 上 1 下 2 左 3 右） */
-+	const float dcx = bx + bw * 0.22f;
-+	const float dcy = by + bh * 0.36f;
-+	const float dstep = bw * 0.072f;
-+	const float dsize = dstep * 0.94f;
-+	const float dpos[4][2] = {
-+		{ dcx, dcy - dstep }, { dcx, dcy + dstep }, { dcx - dstep, dcy }, { dcx + dstep, dcy }
-+	};
-+	const bool dvals[4] = { mSnap.up, mSnap.down, mSnap.left, mSnap.right };
-+	for (int i = 0; i < 4; i++)
-+	{
-+		const float x = dpos[i][0] - dsize * 0.5f;
-+		const float y = dpos[i][1] - dsize * 0.5f;
-+		mDpadBg[i]->setColor(dvals[i] ? COL_ON : COL_OFF);
-+		mDpadBg[i]->setSize(dsize, dsize);
-+		mDpadBg[i]->setPosition(x, y);
-+		mDpadBg[i]->render(trans);
-+		mDpadTxt[i]->setColor(dvals[i] ? COL_DARK_TEXT : COL_TEXT);
-+		mDpadTxt[i]->setSize(dsize, dsize);
-+		mDpadTxt[i]->setPosition(x, y);
-+		mDpadTxt[i]->render(trans);
-+	}
-+
-+	/* ABXY（0 Y 上, 1 X 左, 2 A 下, 3 B 右） */
-+	const float ax = bx + bw * 0.78f;
-+	const float ay = by + bh * 0.355f;
-+	const float ar = bw * 0.068f;
-+	const float ad = bw * 0.084f;
-+	const float apos[4][2] = {
-+		{ ax, ay - ar }, { ax - ar, ay }, { ax, ay + ar }, { ax + ar, ay }
-+	};
-+	const bool avals[4] = { mSnap.y, mSnap.x, mSnap.a, mSnap.b };
-+	for (int i = 0; i < 4; i++)
-+	{
-+		const float x = apos[i][0] - ad * 0.5f;
-+		const float y = apos[i][1] - ad * 0.5f;
-+		mFaceBg[i]->setColor(avals[i] ? COL_ON : COL_OFF);
-+		mFaceBg[i]->setSize(ad, ad);
-+		mFaceBg[i]->setPosition(x, y);
-+		mFaceBg[i]->render(trans);
-+		mFaceTxt[i]->setColor(avals[i] ? COL_DARK_TEXT : COL_TEXT);
-+		mFaceTxt[i]->setSize(ad, ad);
-+		mFaceTxt[i]->setPosition(x, y);
-+		mFaceTxt[i]->render(trans);
-+	}
-+
-+	/* 左右摇杆圆环 + 移动圆点 */
-+	const float ringD = H * 0.17f;
-+	const float lsy = by + bh * 0.74f;
-+	drawStick(0, bx + bw * 0.22f, lsy, ringD, mSnap.lx, mSnap.ly, mSnap.l3, trans);
-+	drawStick(1, bx + bw * 0.78f, lsy, ringD, mSnap.rx, mSnap.ry, mSnap.r3, trans);
-+
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const bool on = i == 0 ? mSnap.l3 : mSnap.r3;
-+		mStickLabel[i]->setColor(on ? COL_ON : COL_TEXT_DIM);
-+		const float cx = i == 0 ? bx + bw * 0.22f : bx + bw * 0.78f;
-+		mStickLabel[i]->setSize(ringD, H * 0.036f);
-+		mStickLabel[i]->setPosition(cx - ringD * 0.5f, lsy + ringD * 0.5f);
-+		mStickLabel[i]->render(trans);
-+	}
-+
-+	/* BACK / START */
-+	const float mw = bw * 0.12f;
-+	const float mh = H * 0.042f;
-+	const bool mvals[2] = { mSnap.back, mSnap.start };
-+	for (int i = 0; i < 2; i++)
-+	{
-+		const float mx = i == 0 ? bx + bw * 0.37f : bx + bw * 0.53f;
-+		const float my = by + bh * 0.61f;
-+		mMetaBg[i]->setColor(mvals[i] ? COL_ON : COL_OFF);
-+		mMetaBg[i]->setSize(mw, mh);
-+		mMetaBg[i]->setPosition(mx, my);
-+		mMetaBg[i]->render(trans);
-+		mMetaTxt[i]->setColor(mvals[i] ? COL_DARK_TEXT : COL_TEXT);
-+		mMetaTxt[i]->setSize(mw, mh);
-+		mMetaTxt[i]->setPosition(mx, my);
-+		mMetaTxt[i]->render(trans);
-+	}
-+
-+	mPressedTxt->setSize(W * 0.94f, H * 0.05f);
-+	mPressedTxt->setPosition(W * 0.03f, H * 0.81f);
-+	mPressedTxt->render(trans);
-+
-+	mHintTxt1->setSize(W * 0.94f, H * 0.042f);
-+	mHintTxt1->setPosition(W * 0.03f, H * 0.875f);
-+	mHintTxt1->render(trans);
-+	mHintTxt2->setSize(W * 0.94f, H * 0.042f);
-+	mHintTxt2->setPosition(W * 0.03f, H * 0.92f);
-+	mHintTxt2->render(trans);
-+}
-+
-+bool GuiV168PadTest::input(InputConfig* config, Input input)
-+{
-+	(void)config;
-+	(void)input;
-+	/* 吞掉一切手柄事件：B 键等只点亮示意图，不触发 ES 菜单或返回；退出用触摸或 BACK+START */
-+	return true;
-+}
-+
-+bool GuiV168PadTest::onMouseClick(int button, bool pressed, int x, int y)
-+{
-+	if (button != 1 || !pressed)
-+		return true;
-+	if (x >= mBackRect[0] && x <= mBackRect[0] + mBackRect[2] &&
-+		y >= mBackRect[1] && y <= mBackRect[1] + mBackRect[3])
-+	{
-+		delete this;
-+		return true;
-+	}
-+	return true;
-+}
-+
-+std::vector<HelpPrompt> GuiV168PadTest::getHelpPrompts()
-+{
-+	return std::vector<HelpPrompt>();
-+}
-diff --git a/es-app/src/guis/GuiV168PadTest.h b/es-app/src/guis/GuiV168PadTest.h
-new file mode 100644
-index 0000000..ab1d3da
---- /dev/null
-+++ b/es-app/src/guis/GuiV168PadTest.h
-@@ -0,0 +1,120 @@
-+#pragma once
-+#ifndef ES_APP_GUIS_GUI_V168_PAD_TEST_H
-+#define ES_APP_GUIS_GUI_V168_PAD_TEST_H
-+
-+#include "GuiComponent.h"
-+
-+#include <cstddef>
-+#include <cstdint>
-+#include <memory>
-+#include <string>
-+#include <vector>
-+
-+#include <SDL.h>
-+
-+class ImageComponent;
-+class TextComponent;
-+
-+/*
-+ * V168: Switch 风格「手柄检测」页（测试输入设备）。
-+ *
-+ * - 中间手柄示意图：ABXY 四圆、十字四键、LB/RB 肩键、LT/RT 扳机、SELECT/START、
-+ *   左右摇杆圆环 + 实时移动圆点；按下哪个键图上哪个就点亮成柔青色。
-+ * - 自动跟随活动手柄：拿哪只手柄按下任意按键，画面就切换成那只手柄（摇杆漂移不触发切换）。
-+ * - 页面上所有手柄按键（含 B）仅用于测试、吞掉不传给下层菜单；退出方式：
-+ *   触摸右上角「返回」按钮，或同时按住 SELECT + START。
-+ */
-+void v168OpenPadTest(Window* window);
-+
-+class GuiV168PadTest : public GuiComponent
-+{
-+public:
-+	explicit GuiV168PadTest(Window* window);
-+	~GuiV168PadTest() override;
-+
-+	void update(int deltaTime) override;
-+	void render(const Transform4x4f& parentTrans) override;
-+	bool input(InputConfig* config, Input input) override;
-+	bool onMouseClick(int button, bool pressed, int x, int y) override;
-+	std::vector<HelpPrompt> getHelpPrompts() override;
-+	std::string getValue() const override { return "GuiV168PadTest"; }
-+
-+private:
-+	struct TrackedPad
-+	{
-+		SDL_GameController* gc;
-+		SDL_JoystickID instanceId;
-+		std::string name;
-+	};
-+
-+	struct PadSnap
-+	{
-+		bool a, b, x, y;
-+		bool up, down, left, right;
-+		bool lb, rb, back, start, l3, r3;
-+		float lx, ly, rx, ry; /* -1..1 */
-+		int lt, rt;           /* 0..32767 */
-+		bool anyButton() const
-+		{
-+			return a || b || x || y || up || down || left || right ||
-+				lb || rb || back || start || l3 || r3;
-+		}
-+	};
-+
-+	void refreshPads();
-+	PadSnap readPad(size_t idx) const;
-+	static PadSnap emptySnap();
-+	void drawStick(int which, float cx, float cy, float ringD, float x, float y, bool pressed,
-+	               const Transform4x4f& trans);
-+
-+	std::vector<TrackedPad> mPads;
-+	size_t mActive;
-+	int64_t mLastSwitchMs;
-+	int64_t mOpenMs;
-+	int64_t mLastScanMs;
-+
-+	PadSnap mSnap;
-+	std::string mPadLabelCache;
-+	bool mHasPadCache;
-+
-+	std::shared_ptr<ImageComponent> mBg;
-+	std::shared_ptr<ImageComponent> mBodyOuter;
-+	std::shared_ptr<ImageComponent> mBody;
-+	std::shared_ptr<ImageComponent> mSidePanel[2];
-+
-+	std::shared_ptr<ImageComponent> mBackBg;
-+	std::shared_ptr<TextComponent> mBackTxt;
-+	float mBackRect[4];
-+
-+	std::shared_ptr<TextComponent> mTitle;
-+	std::shared_ptr<TextComponent> mPadNameTxt;
-+
-+	std::shared_ptr<ImageComponent> mTrigBg[2];
-+	std::shared_ptr<TextComponent> mTrigTxt[2];
-+	std::shared_ptr<ImageComponent> mBumpBg[2];
-+	std::shared_ptr<TextComponent> mBumpTxt[2];
-+
-+	std::shared_ptr<ImageComponent> mDpadBg[4]; /* 0 上 1 下 2 左 3 右 */
-+	std::shared_ptr<TextComponent> mDpadTxt[4];
-+
-+	std::shared_ptr<ImageComponent> mFaceBg[4]; /* 0 Y(上) 1 X(左) 2 A(下) 3 B(右) */
-+	std::shared_ptr<TextComponent> mFaceTxt[4];
-+
-+	std::shared_ptr<ImageComponent> mStickRing[2];
-+	std::shared_ptr<ImageComponent> mStickDot[2];
-+	std::shared_ptr<TextComponent> mStickLabel[2]; /* L3 / R3 */
-+
-+	std::shared_ptr<ImageComponent> mMetaBg[2]; /* SELECT / START */
-+	std::shared_ptr<TextComponent> mMetaTxt[2];
-+
-+	std::shared_ptr<TextComponent> mSideTitle[2];
-+	std::shared_ptr<TextComponent> mSideLine1[2];
-+	std::shared_ptr<TextComponent> mSideLine2[2];
-+	std::shared_ptr<TextComponent> mSideTrig;
-+
-+	std::shared_ptr<TextComponent> mPressedTxt;
-+	std::shared_ptr<TextComponent> mHintTxt1;
-+	std::shared_ptr<TextComponent> mHintTxt2;
-+};
-+
-+#endif
 diff --git a/es-app/src/main.cpp b/es-app/src/main.cpp
 index edd28e1..8e24a3c 100644
 --- a/es-app/src/main.cpp
@@ -1942,7 +62,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..bdeb8e6 100644
+index a7eafe4..ce1b070 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -1953,7 +73,7 @@ index a7eafe4..bdeb8e6 100644
  #include "animations/LambdaAnimation.h"
  #include "guis/GuiMsgBox.h"
  #include "views/UIModeController.h"
-@@ -28,11 +30,52 @@
+@@ -28,11 +30,57 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
@@ -1961,6 +81,7 @@ index a7eafe4..bdeb8e6 100644
 +#include "guis/GuiWifi.h"
 +#include "guis/GuiControllersSettings.h"
 +#include "guis/GuiGameOptions.h"
++#include "utils/SwitchTheme.h"
 +#include "Sound.h"
 +#include "guis/GuiSettings.h"
 +#include "utils/Platform.h"
@@ -1979,6 +100,10 @@ index a7eafe4..bdeb8e6 100644
 +static void v168_playSound(const char* name);
 +static std::string v168UiFontPath();
 +static float v168BarCenterX(int i);
++static inline float v168HomeCardS()  { return (float)Renderer::getScreenHeight() * 0.31f; }
++static inline float v168HomePitch()  { return v168HomeCardS() + (float)Renderer::getScreenWidth() * 0.02f; }
++static inline float v168HomeBaseX()  { return (float)Renderer::getScreenWidth() * 0.05f; }
++static inline float v168HomeRowY()   { return (float)Renderer::getScreenHeight() * 0.27f; }
  
  SystemView::SystemView(Window* window) : GuiComponent(window),
  	mViewNeedsReload(true),
@@ -2006,7 +131,7 @@ index a7eafe4..bdeb8e6 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +292,24 @@ void SystemView::populate()
+@@ -249,6 +297,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2031,7 +156,7 @@ index a7eafe4..bdeb8e6 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +436,88 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +441,88 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2120,7 +245,7 @@ index a7eafe4..bdeb8e6 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +746,56 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +751,56 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2161,7 +286,7 @@ index a7eafe4..bdeb8e6 100644
 +
 +		if (mHomeTitle) mHomeTitle->update(deltaTime);
 +		if (mHomeSub) mHomeSub->update(deltaTime);
-+		if (mBarFocusLabel) mBarFocusLabel->update(deltaTime);
++		if (mTileSelGlow) mTileSelGlow->update(deltaTime);
 +		if (mTileSelFrame) mTileSelFrame->update(deltaTime);
 +		if (mFooterLine) mFooterLine->update(deltaTime);
 +		for (auto& x : mTileCardBgs) x->update(deltaTime);
@@ -2177,7 +302,7 @@ index a7eafe4..bdeb8e6 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1065,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1070,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2199,7 +324,7 @@ index a7eafe4..bdeb8e6 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1097,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1102,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2210,15 +335,15 @@ index a7eafe4..bdeb8e6 100644
 +			return prompts;
 +		if (mBarFocus)
 +		{
++			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { mBarFocus = false; refreshSwitchHelp(); }));
 +			prompts.push_back(HelpPrompt(BUTTON_OK, "打开", [this] { activateSwitchBar(mBarIndex); }));
-+			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回游戏", [this] { mBarFocus = false; refreshSwitchHelp(); }));
-+			return prompts;
++						return prompts;
 +		}
 +		if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size())
 +		{
 +			const auto& t = mHomeTiles[mHomeCursor];
-+			prompts.push_back(HelpPrompt(BUTTON_OK, t.isMore ? "进入" : "启动", [this] { activateSwitchHomeTile(mHomeCursor); }));
-+			if (!t.isMore && t.game != nullptr)
++			prompts.push_back(HelpPrompt(BUTTON_OK, t.isMore ? "进入" : (t.appAction >= 0 ? "打开" : "启动"), [this] { activateSwitchHomeTile(mHomeCursor); }));
++			if (!t.isMore && t.game != nullptr && t.appAction < 0)
 +				prompts.push_back(HelpPrompt("x", "选项", [this] { openSwitchHomeOptions(mHomeCursor); }));
 +		}
 +		prompts.push_back(HelpPrompt("y", "搜索", [this] { showQuickSearch(); }));
@@ -2227,7 +352,7 @@ index a7eafe4..bdeb8e6 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1657,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1662,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2240,7 +365,7 @@ index a7eafe4..bdeb8e6 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1678,7 @@ void SystemView::onShow()
+@@ -1443,6 +1683,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2248,7 +373,7 @@ index a7eafe4..bdeb8e6 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1691,11 @@ void SystemView::onHide()
+@@ -1455,6 +1696,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2260,7 +385,7 @@ index a7eafe4..bdeb8e6 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1768,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1773,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2273,7 +398,7 @@ index a7eafe4..bdeb8e6 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1792,114 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1797,109 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2299,7 +424,7 @@ index a7eafe4..bdeb8e6 100644
 +		const float H = (float)Renderer::getScreenHeight();
 +
 +		// 右下圆形快捷栏：触摸单击即打开（保留快捷入口的一步直达体验）
-+		if (y >= H * 0.715f && y <= H * 0.865f)
++		if (y >= H * 0.735f && y <= H * 0.865f)
 +		{
 +			if (pressed)
 +			{
@@ -2322,10 +447,10 @@ index a7eafe4..bdeb8e6 100644
 +		}
 +
 +		// 软件封面横排：点一下选中并平滑滚到该卡片，再点一次启动；左右滑动翻页；长按 550ms 弹出游戏选项
-+		const float cardS = H * 0.335f;
-+		const float pitch = cardS + W * 0.022f;
-+		const float baseX = W * 0.052f;
-+		const float rowY = H * 0.215f;
++		const float cardS = v168HomeCardS();
++		const float pitch = v168HomePitch();
++		const float baseX = v168HomeBaseX();
++		const float rowY = v168HomeRowY();
 +		const int n = (int)mHomeTiles.size();
 +
 +		if (pressed)
@@ -2372,15 +497,10 @@ index a7eafe4..bdeb8e6 100644
 +			}
 +			if (mHomeTouchIndex >= 0 && mHomeTouchIndex < n)
 +			{
-+				if (!mBarFocus && mHomeTouchIndex == mHomeCursor)
-+					activateSwitchHomeTile(mHomeTouchIndex);
-+				else
-+				{
-+					mHomeCursor = mHomeTouchIndex;
-+					mBarFocus = false;
-+					v168_playSound("move");
-+					refreshSwitchHelp();
-+				}
++				// Switch 触屏交互：点按图标立即打开（滑动翻找与长按选项除外）
++				mHomeCursor = mHomeTouchIndex;
++				mBarFocus = false;
++				activateSwitchHomeTile(mHomeTouchIndex);
 +			}
 +		}
 +		return true;
@@ -2397,7 +517,7 @@ index a7eafe4..bdeb8e6 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1993,915 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1993,976 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2454,7 +574,7 @@ index a7eafe4..bdeb8e6 100644
 +static float v168BarCenterX(int i)
 +{
 +	const float W = (float)Renderer::getScreenWidth();
-+	return W * 0.945f - (float)(V168_HOME_BAR_COUNT - 1 - i) * (W * 0.074f);
++	return W * 0.945f - (float)(V168_HOME_BAR_COUNT - 1 - i) * (W * 0.072f);
 +}
 +
 +void SystemView::buildSwitchHome()
@@ -2471,7 +591,7 @@ index a7eafe4..bdeb8e6 100644
 +	const std::string frameSprite = themeDir + "/_inc/ui/tile-frame.png";
 +	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
-+	const std::string fontPath = v168UiFontPath();
++	const std::string fontPath = SwitchUI::fontPath();
 +	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
 +
 +	auto addTile = [&](const std::string& label, const std::string& subtitle, const std::string& iconPath,
@@ -2486,12 +606,14 @@ index a7eafe4..bdeb8e6 100644
 +		t.game = g;
 +		t.sys = s;
 +		t.isMore = more;
++		t.appColor = 0;
++		t.appAction = -1;
 +		mHomeTiles.push_back(t);
 +
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(cardSprite);
-+		bg->setColor(0x3A3B40FF);
++		bg->setColor(SwitchUI::cardBg());
 +		bg->setAllowFading(false);
 +		mTileCardBgs.push_back(bg);
 +
@@ -2502,7 +624,7 @@ index a7eafe4..bdeb8e6 100644
 +		ic->setAllowFading(false);
 +		mTileIcons.push_back(ic);
 +
-+		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(17, fontPath), 0xF2F3F5FF, ALIGN_CENTER);
++		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(18, fontPath), SwitchUI::text(), ALIGN_CENTER);
 +		fl->setMultiLine(TextComponent::MULTILINE);
 +		fl->setHorizontalAlignment(ALIGN_CENTER);
 +		fl->setVerticalAlignment(ALIGN_CENTER);
@@ -2541,7 +663,7 @@ index a7eafe4..bdeb8e6 100644
 +			if (f == nullptr || f->getType() != GAME || f->isPlaceHolder())
 +				continue;
 +			if (!seenPaths.insert(f->getFullPath()).second)
-+				continue; // 同一游戏跨合集/机种只在首页出现一次
++				continue;
 +			g.games.push_back(f);
 +			const std::string lp = f->getMetadata(MetaDataId::LastPlayed);
 +			if (lp > g.lastPlayed)
@@ -2549,7 +671,6 @@ index a7eafe4..bdeb8e6 100644
 +		}
 +		if (g.games.empty())
 +			return;
-+		// Switch 软件排：最近玩过的排前面，其余按名称
 +		std::sort(g.games.begin(), g.games.end(), [](FileData* a, FileData* b) {
 +			const std::string la = a->getMetadata(MetaDataId::LastPlayed);
 +			const std::string lb = b->getMetadata(MetaDataId::LastPlayed);
@@ -2562,7 +683,6 @@ index a7eafe4..bdeb8e6 100644
 +		groups.push_back(g);
 +	};
 +
-+	// 1) 非工具类的真实游戏系统里的游戏
 +	for (auto sys : SystemData::sSystemVector)
 +	{
 +		if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
@@ -2576,7 +696,6 @@ index a7eafe4..bdeb8e6 100644
 +		collectGroup(games, sysName, sys, sysLogo);
 +	}
 +
-+	// 2) 启用的非收藏游戏合集展开成游戏
 +	auto addCollectionGroup = [&](SystemData* sys, bool autoPop, CollectionSystemData* autoData)
 +	{
 +		if (!sys || !sys->isCollection() || sys->getRootFolder() == nullptr)
@@ -2603,7 +722,6 @@ index a7eafe4..bdeb8e6 100644
 +		if (it.second.isEnabled)
 +			addCollectionGroup(it.second.system, false, nullptr);
 +
-+	// 最近有游玩记录的合集/分组排前面
 +	std::sort(groups.begin(), groups.end(), [](const GroupEntry& a, const GroupEntry& b) {
 +		if (a.lastPlayed != b.lastPlayed)
 +			return a.lastPlayed > b.lastPlayed;
@@ -2630,6 +748,23 @@ index a7eafe4..bdeb8e6 100644
 +		}
 +	}
 +
++	// 没有可展开游戏时：像 Switch 应用磁贴一样摆出彩色圆角入口卡片，首页永远不空屏
++	if (mHomeTiles.empty())
++	{
++		const std::string barDir = themeDir + "/_inc/bar/";
++		auto addApp = [&](const std::string& label, const std::string& sub, const std::string& iconFile, unsigned int col, int action) {
++			addTile(label, sub, barDir + iconFile, false, 0, nullptr, nullptr, false);
++			mHomeTiles.back().appColor = col;
++			mHomeTiles.back().appAction = action;
++		};
++		addApp("所有游戏", "查看全部游戏与合集", "cover-game.png", 0x2B8AD8FF, 100);
++		addApp("工具与 Port", "PortMaster 与内置工具", "bar4-tools.png", 0x27AE60FF, 101 + 4);
++		addApp("Wi-Fi 网络", "无线网络与连接设置", "bar1-wifi.png", 0x3498DBFF, 101 + 1);
++		addApp("手柄与蓝牙", "蓝牙配对与手柄设置", "bar2-pad.png", 0x5E6B85FF, 101 + 2);
++		addApp("快速搜索", "按名称搜索本机游戏", "bar3-search.png", 0xE08A2EFF, 101 + 3);
++		addApp("系统设置", "系统偏好与界面设置", "bar5-settings.png", 0x62656EFF, 101 + 5);
++	}
++
 +	if (mHomeCursor < 0)
 +		mHomeCursor = 0;
 +	if (mHomeCursor >= (int)mHomeTiles.size())
@@ -2643,23 +778,27 @@ index a7eafe4..bdeb8e6 100644
 +	mTileSelFrame->setColor(0x00C3E3FF);
 +	mTileSelFrame->setAllowFading(false);
 +
-+	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
-+	mHomeSub = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_LEFT);
-+	mBarFocusLabel = std::make_shared<TextComponent>(mWindow, "", Font::get(24, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mTileSelGlow = std::make_shared<ImageComponent>(mWindow, true, false);
++	mTileSelGlow->onShow();
++	mTileSelGlow->setImage(frameSprite);
++	mTileSelGlow->setColor(0x00C3E33A);
++	mTileSelGlow->setAllowFading(false);
++
++	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(30, fontPath), SwitchUI::text(), ALIGN_LEFT);
++	mHomeSub = std::make_shared<TextComponent>(mWindow, "", Font::get(20, fontPath), SwitchUI::textSub(), ALIGN_LEFT);
 +
 +	mFooterLine = std::make_shared<ImageComponent>(mWindow, true, false);
 +	mFooterLine->onShow();
 +	mFooterLine->setImage(whiteTex);
-+	mFooterLine->setColor(0x4A4B52FF);
++	mFooterLine->setColor(SwitchUI::line());
 +	mFooterLine->setAllowFading(false);
 +
-+	// 底部 7 个圆形快捷图标：收藏、Wi-Fi、手柄、搜索、工具、设置、电源
-+	const char* barFiles[V168_HOME_BAR_COUNT] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
++	const char* barFiles[7] = { "bar0-heart.png", "bar1-wifi.png", "bar2-pad.png", "bar3-search.png", "bar4-tools.png", "bar5-settings.png", "bar6-power.png" };
 +	const std::string circleSprite = themeDir + "/_inc/bar/circle.png";
 +	const std::string barDir = themeDir + "/_inc/bar/";
 +
 +	mBarRings.clear(); mBarBgs.clear(); mBarIcons.clear();
-+	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
++	for (int i = 0; i < 7; i++)
 +	{
 +		auto ring = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ring->onShow();
@@ -2671,25 +810,24 @@ index a7eafe4..bdeb8e6 100644
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(circleSprite);
-+		bg->setColor(0x45464BFF);
++		bg->setColor(SwitchUI::circleBg());
 +		bg->setAllowFading(false);
 +		mBarBgs.push_back(bg);
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ic->onShow();
 +		ic->setImage(barDir + barFiles[i]);
-+		ic->setColor(0xFFFFFFFF);
++		ic->setColor(SwitchUI::iconOnCircle());
 +		ic->setAllowFading(false);
 +		mBarIcons.push_back(ic);
 +	}
 +
-+	const std::string fontPathSmall = fontPath;
-+	mPmTitle = std::make_shared<TextComponent>(mWindow, "电源", Font::get(28, fontPathSmall), 0xF4F5F8FF, ALIGN_CENTER);
-+	mPmHint = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPathSmall), 0xB4B7BFFF, ALIGN_CENTER);
++	mPmTitle = std::make_shared<TextComponent>(mWindow, "电源", Font::get(30, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
++	mPmHint = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xC8CCD4FF, ALIGN_CENTER);
 +	mPmDim = std::make_shared<ImageComponent>(mWindow, true, false);
 +	mPmDim->onShow();
 +	mPmDim->setImage(whiteTex);
-+	mPmDim->setColor(0x000000B8);
++	mPmDim->setColor(0x262629FF);
 +	mPmDim->setAllowFading(false);
 +	mPmPanel = std::make_shared<ImageComponent>(mWindow, true, false);
 +	mPmPanel->onShow();
@@ -2714,9 +852,9 @@ index a7eafe4..bdeb8e6 100644
 +			return im;
 +		};
 +		mPmRings.push_back(mkImg(circleSprite, 0x00C3E3FF));
-+		mPmBgs.push_back(mkImg(circleSprite, 0x45464BFF));
++		mPmBgs.push_back(mkImg(circleSprite, 0x45464CFF));
 +		mPmIcons.push_back(mkImg(barDir + pmIcons[i], 0xFFFFFFFF));
-+		auto lb = std::make_shared<TextComponent>(mWindow, pmNames[i], Font::get(21, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
++		auto lb = std::make_shared<TextComponent>(mWindow, pmNames[i], Font::get(22, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
 +		mPmLabels.push_back(lb);
 +	}
 +}
@@ -2730,7 +868,7 @@ index a7eafe4..bdeb8e6 100644
 +	const float W = (float)Renderer::getScreenWidth();
 +	const float H = (float)Renderer::getScreenHeight();
 +
-+	// 顶栏头像/用户名/时间/电量/Wi-Fi 与背景渐变仍由主题静态 extra 提供（白名单避免其它主题元素混入）
++	// Switch HOS 首页顶栏：纯圆头像（无青圈、无旁挂昵称）+ 右上时钟/Wi-Fi/电量；背景纯色
 +	auto renderStaticNamed = [&](bool backgroundOnly) {
 +		if (mCarousel.getCursorIndex() >= 0 && mCarousel.getCursorIndex() < (int)mEntries.size())
 +		{
@@ -2740,7 +878,7 @@ index a7eafe4..bdeb8e6 100644
 +					continue;
 +				const std::string tag = extra->getTag();
 +				const bool isBg = (tag == "s2-bg");
-+				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-username" || tag == "s2-status");
++				const bool isTopBar = (tag == "s2-avatar" || tag == "s2-status");
 +				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
 +					extra->render(trans);
 +			}
@@ -2749,10 +887,10 @@ index a7eafe4..bdeb8e6 100644
 +	renderStaticNamed(true);
 +	renderStaticNamed(false);
 +
-+	const float cardS = H * 0.335f;
-+	const float pitch = cardS + W * 0.022f;
-+	const float baseX = W * 0.052f;
-+	const float rowY = H * 0.215f;
++	const float cardS = v168HomeCardS();
++	const float pitch = v168HomePitch();
++	const float baseX = v168HomeBaseX();
++	const float rowY = v168HomeRowY();
 +
 +	const int n = (int)mHomeTiles.size();
 +	if (mHomeCursor < 0) mHomeCursor = 0;
@@ -2766,27 +904,38 @@ index a7eafe4..bdeb8e6 100644
 +
 +		const auto& t = mHomeTiles[i];
 +		const bool sel = (!mBarFocus && i == mHomeCursor);
-+		const float sz = sel ? cardS * 1.06f : cardS;
++		const float sz = sel ? cardS * 1.07f : cardS;
 +		const float cx = tileX + cardS * 0.5f;
 +		const float cy = rowY + cardS * 0.5f;
 +
 +		auto bg = mTileCardBgs[i];
 +		bg->setOrigin(0.0f, 0.0f);
++		bg->setColor(t.appColor != 0 ? t.appColor : SwitchUI::cardBg());
 +		bg->setSize(sz, sz);
 +		bg->setPosition(cx - sz * 0.5f, cy - sz * 0.5f);
 +		bg->render(trans);
 +
 +		auto ic = mTileIcons[i];
 +		ic->setOrigin(0.5f, 0.5f);
-+		// 图片路径在 build 时已设置；按类型分别用 maxSize（保比例）或 minSize（方形铺满居中裁剪）
-+		if (t.isMore)
++		if (t.appAction >= 0)
 +		{
-+			ic->setMaxSize(sz * 0.52f, sz * 0.52f);
-+			ic->setPosition(cx, cy - sz * 0.10f);
++			// Switch 应用磁贴：彩色圆角方块内居中大号白色图标
 +			ic->setVisible(true);
++			ic->setColor(0xFFFFFFFF);
++			ic->setMaxSize(sz * 0.52f, sz * 0.52f);
++			ic->setPosition(cx, cy);
++			ic->render(trans);
++		}
++		else if (t.isMore)
++		{
++			ic->setVisible(true);
++			ic->setColor(0xFFFFFFFF);
++			ic->setMaxSize(sz * 0.50f, sz * 0.50f);
++			ic->setPosition(cx, cy - sz * 0.10f);
 +			ic->render(trans);
 +
 +			auto fl = mTileFallbackLabels[i];
++			fl->setColor(SwitchUI::text());
 +			fl->setText("更多");
 +			fl->setSize(sz * 0.88f, sz * 0.24f);
 +			fl->setPosition(cx - sz * 0.44f, cy + sz * 0.20f);
@@ -2795,6 +944,7 @@ index a7eafe4..bdeb8e6 100644
 +		else if (!t.isFallbackIcon)
 +		{
 +			ic->setVisible(true);
++			ic->setColor(0xFFFFFFFF);
 +			ic->setMinSize(sz, sz);
 +			ic->setPosition(cx, cy);
 +			ic->render(trans);
@@ -2802,10 +952,9 @@ index a7eafe4..bdeb8e6 100644
 +		}
 +		else
 +		{
-+			// 无封面游戏：圆角卡片内直接显示游戏名，避免一排重复的灰色手柄图标
 +			ic->setVisible(false);
 +			auto fl = mTileFallbackLabels[i];
-+			fl->setVisible(true);
++			fl->setColor(SwitchUI::text());
 +			fl->setText(t.label);
 +			fl->setSize(sz * 0.86f, sz * 0.64f);
 +			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.32f);
@@ -2816,7 +965,8 @@ index a7eafe4..bdeb8e6 100644
 +		{
 +			auto fav = mTileFavBadges[i];
 +			fav->setVisible(true);
-+			const float bw = 30.0f;
++			const float bw = 28.0f;
++			fav->setOrigin(0.0f, 0.0f);
 +			fav->setSize(bw, bw);
 +			fav->setPosition(cx + cardS * 0.5f - bw - 6.0f, cy - cardS * 0.5f + 6.0f);
 +			fav->render(trans);
@@ -2826,21 +976,28 @@ index a7eafe4..bdeb8e6 100644
 +
 +		if (sel)
 +		{
-+			const float fsz = sz + 16.0f;
++			// Switch 选中柔光晕 + 主描边框（画在封面之后形成外圈光晕）
++			const float gsz = sz + 32.0f;
++			mTileSelGlow->setOrigin(0.0f, 0.0f);
++			mTileSelGlow->setColor(0x00C3E33A);
++			mTileSelGlow->setSize(gsz, gsz);
++			mTileSelGlow->setPosition(cx - gsz * 0.5f, cy - gsz * 0.5f);
++			mTileSelGlow->render(trans);
++
++			const float fsz = sz + 14.0f;
 +			mTileSelFrame->setOrigin(0.0f, 0.0f);
 +			mTileSelFrame->setSize(fsz, fsz);
 +			mTileSelFrame->setPosition(cx - fsz * 0.5f, cy - fsz * 0.5f);
-+			mTileSelFrame->setVisible(true);
 +			mTileSelFrame->render(trans);
 +		}
 +	}
 +
-+	// 选中游戏标题与副标题（Switch 不在每张卡片下面塞文字，只在排下方显示当前项）
-+	static const char* barTipNames[V168_HOME_BAR_COUNT] = { "收藏夹", "Wi-Fi 网络", "手柄与蓝牙", "搜索游戏", "工具箱", "系统设置", "电源选项" };
++	static const char* barTipNames[7] = { "收藏", "Wi-Fi 网络", "手柄", "搜索", "工具", "设置", "电源" };
++	static const char* barTipSubs[7] = { "打开收藏夹游戏", "无线网络设置", "手柄与蓝牙设置", "快速搜索游戏", "PortMaster 与内置工具", "系统偏好设置", "休眠、重启或关机" };
 +	if (mBarFocus)
 +	{
-+		mHomeTitle->setText("快捷功能");
-+		mHomeSub->setText(barTipNames[mBarIndex]);
++		mHomeTitle->setText(barTipNames[mBarIndex]);
++		mHomeSub->setText(barTipSubs[mBarIndex]);
 +	}
 +	else if (n > 0 && mHomeCursor < n)
 +	{
@@ -2849,36 +1006,30 @@ index a7eafe4..bdeb8e6 100644
 +	}
 +	else
 +	{
-+		mHomeTitle->setText("没有可显示的游戏");
-+		mHomeSub->setText("把游戏放进 roms 目录后按 Select / 刷新游戏列表");
++		mHomeTitle->setText("Nintendo Switch");
++		mHomeSub->setText("选择下方应用开始使用");
 +	}
-+	mHomeTitle->setSize(W * 0.88f, H * 0.055f);
-+	mHomeTitle->setPosition(baseX, H * 0.595f);
++	mHomeTitle->setColor(SwitchUI::text());
++	mHomeTitle->setSize(W * 0.86f, H * 0.05f);
++	mHomeTitle->setPosition(baseX, H * 0.62f);
 +	mHomeTitle->render(trans);
-+	mHomeSub->setSize(W * 0.88f, H * 0.04f);
-+	mHomeSub->setPosition(baseX, H * 0.655f);
++	mHomeSub->setColor(SwitchUI::textSub());
++	mHomeSub->setSize(W * 0.86f, H * 0.038f);
++	mHomeSub->setPosition(baseX, H * 0.675f);
 +	mHomeSub->render(trans);
 +
-+	// 右下 Switch 圆形快捷栏；左下在聚焦快捷栏时显示对应功能名
-+	const float dia = W * 0.050f;
-+	const float cy = H * 0.79f;
-+	mBarFocusLabel->setText(mBarFocus ? barTipNames[mBarIndex] : "");
-+	if (mBarFocus)
-+	{
-+		mBarFocusLabel->setSize(W * 0.42f, H * 0.06f);
-+		mBarFocusLabel->setPosition(W * 0.052f, cy - H * 0.03f);
-+		mBarFocusLabel->render(trans);
-+	}
-+
-+	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
++	const float dia = W * 0.048f;
++	const float cy = H * 0.80f;
++	for (int i = 0; i < 7; i++)
 +	{
 +		const float cx = v168BarCenterX(i);
 +		const bool cur = (mBarFocus && i == mBarIndex);
-+		const float ringPad = dia * 0.12f;
++		const float ringPad = dia * 0.11f;
 +
 +		if (cur)
 +		{
 +			mBarRings[i]->setOrigin(0.0f, 0.0f);
++			mBarRings[i]->setColor(SwitchUI::accent());
 +			mBarRings[i]->setSize(dia + ringPad * 2, dia + ringPad * 2);
 +			mBarRings[i]->setPosition(cx - dia * 0.5f - ringPad, cy - dia * 0.5f - ringPad);
 +			mBarRings[i]->render(trans);
@@ -2886,22 +1037,24 @@ index a7eafe4..bdeb8e6 100644
 +
 +		auto bg = mBarBgs[i];
 +		bg->setOrigin(0.0f, 0.0f);
++		bg->setColor(SwitchUI::circleBg());
 +		bg->setSize(dia, dia);
 +		bg->setPosition(cx - dia * 0.5f, cy - dia * 0.5f);
 +		bg->render(trans);
 +
 +		auto ic = mBarIcons[i];
 +		ic->setOrigin(0.0f, 0.0f);
-+		const float gd = dia * 0.54f;
-+		ic->setColor(i == 0 ? 0xFF4D6AFF : 0xFFFFFFFF);
++		const float gd = dia * 0.52f;
++		ic->setColor(i == 0 ? 0xFF4D6AFF : SwitchUI::iconOnCircle());
 +		ic->setSize(gd, gd);
 +		ic->setPosition(cx - gd * 0.5f, cy - gd * 0.5f);
 +		ic->render(trans);
 +	}
 +
 +	mFooterLine->setOrigin(0.0f, 0.0f);
-+	mFooterLine->setSize(W * 0.91f, 2.0f);
-+	mFooterLine->setPosition(W * 0.045f, H * 0.875f);
++	mFooterLine->setColor(SwitchUI::line());
++	mFooterLine->setSize(W * 0.91f, 1.5f);
++	mFooterLine->setPosition(W * 0.045f, H * 0.885f);
 +	mFooterLine->render(trans);
 +
 +	if (mPowerMenuOpen)
@@ -2914,9 +1067,27 @@ index a7eafe4..bdeb8e6 100644
 +		return;
 +	mBarFocus = false;
 +	mHomeCursor = index;
-+	v168_playSound("select");
 +	const auto& t = mHomeTiles[index];
-+	if (!t.isMore && t.game != nullptr)
++	v168_playSound("select");
++
++	if (t.appAction == 100)
++	{
++		mHomeNeedsRefresh = true;
++		SystemData* all = SystemData::getSystem("all");
++		if (all != nullptr)
++		{
++			if (!all->getTheme()) all->loadTheme();
++			ViewController::get()->goToGameList(all, true);
++		}
++		else
++			ViewController::get()->goToGameList("all", true);
++	}
++	else if (t.appAction >= 101)
++	{
++		activateSwitchBar(t.appAction - 101);
++		return;
++	}
++	else if (!t.isMore && t.game != nullptr)
 +	{
 +		ViewController::get()->launch(t.game);
 +	}
@@ -2945,8 +1116,8 @@ index a7eafe4..bdeb8e6 100644
 +
 +void SystemView::refreshSwitchHelp()
 +{
-+	if (mWindow && mWindow->peekGui() == ViewController::get())
-+		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
++	if (ViewController::get() != nullptr && mWindow && mWindow->peekGui() == ViewController::get())
++		ViewController::get()->updateHelpPrompts();
 +}
 +
 +void SystemView::activateSwitchBar(int index)
@@ -2978,20 +1149,20 @@ index a7eafe4..bdeb8e6 100644
 +		case 1: // Wi-Fi 网络设置
 +			mWindow->pushGui(new GuiWifi(mWindow, _("WI-FI NETWORKS")));
 +			break;
-+		case 2: // 手柄和蓝牙设置（启用蓝牙开关、配对、设备列表、玩家分配）
++		case 2: // 手柄和蓝牙设置
 +			GuiControllersSettings::openControllersSettings(mWindow);
 +			break;
 +		case 3: // 快速搜索游戏
 +			showQuickSearch();
 +			break;
-+		case 4: // 工具（Tools 列表，含 PortMaster 等，Ports 设置从这里进）
++		case 4: // 工具（Tools 列表）
 +			if (auto tsys = SystemData::getSystem("tools"); tsys && !tsys->getTheme()) tsys->loadTheme();
 +			ViewController::get()->goToGameList(std::string("tools"), true);
 +			break;
 +		case 5: // 主菜单（设置）
 +			mWindow->pushGui(new GuiMenu(mWindow, true));
 +			break;
-+		case 6: // Switch 风格圆图标电源菜单
++		case 6: // Switch 电源菜单
 +			v168OpenPowerMenu();
 +			break;
 +	}
@@ -3192,60 +1363,65 @@ index a7eafe4..bdeb8e6 100644
 +	const float H = (float)Renderer::getScreenHeight();
 +	Transform4x4f trans = Transform4x4f::Identity();
 +
-+	mPmDim->setColor(0x000000C8);
++	// 不透明 Switch 深色面板：不透出首页圆图标，避免与底部提示文字重叠
++	mPmDim->setColor(0x262629FF);
++	mPmDim->setOrigin(0.0f, 0.0f);
 +	mPmDim->setSize(W, H);
 +	mPmDim->setPosition(0, 0);
 +	mPmDim->render(trans);
 +
 +	mPmTitle->setSize(W * 0.8f, H * 0.07f);
-+	mPmTitle->setPosition(W * 0.1f, H * 0.22f);
++	mPmTitle->setPosition(W * 0.1f, H * 0.15f);
 +	mPmTitle->render(trans);
 +
++	const float y0 = H * 0.31f;
 +	const float dia = W * 0.088f;
 +	const float gap = W * 0.175f;
-+	const float cy = H * 0.43f;
 +	for (int i = 0; i < 4; i++)
 +	{
 +		const float center = W * 0.5f + (i - 1.5f) * gap;
-+		const float cx = center - dia * 0.5f;
 +		const bool cur = (i == mPowerMenuCursor);
-+		const float ringPad = dia * 0.11f;
++		const float ringPad = dia * 0.10f;
 +
 +		if (cur)
 +		{
++			mPmRings[i]->setOrigin(0.0f, 0.0f);
++			mPmRings[i]->setColor(0x00C3E3FF);
 +			mPmRings[i]->setSize(dia + ringPad * 2, dia + ringPad * 2);
-+			mPmRings[i]->setPosition(cx - ringPad, cy - ringPad);
++			mPmRings[i]->setPosition(center - dia * 0.5f - ringPad, y0 - ringPad);
 +			mPmRings[i]->render(trans);
 +		}
-+		mPmBgs[i]->setColor(0x585A62FF);
++		mPmBgs[i]->setOrigin(0.0f, 0.0f);
++		mPmBgs[i]->setColor(0x45464CFF);
 +		mPmBgs[i]->setSize(dia, dia);
-+		mPmBgs[i]->setPosition(cx, cy);
++		mPmBgs[i]->setPosition(center - dia * 0.5f, y0);
 +		mPmBgs[i]->render(trans);
 +
-+		const float gd = dia * 0.52f;
++		const float gd = dia * 0.50f;
++		mPmIcons[i]->setOrigin(0.0f, 0.0f);
 +		mPmIcons[i]->setColor(0xFFFFFFFF);
 +		mPmIcons[i]->setSize(gd, gd);
-+		mPmIcons[i]->setPosition(cx + (dia - gd) * 0.5f, cy + (dia - gd) * 0.5f);
++		mPmIcons[i]->setPosition(center - gd * 0.5f, y0 + (dia - gd) * 0.5f);
 +		mPmIcons[i]->render(trans);
 +
 +		mPmLabels[i]->setColor(cur ? 0x00C3E3FF : 0xF4F5F8FF);
-+		mPmLabels[i]->setSize(dia * 2.5f, H * 0.05f);
-+		mPmLabels[i]->setPosition(center - dia * 1.25f, cy + dia + H * 0.03f);
++		mPmLabels[i]->setSize(dia * 2.6f, H * 0.05f);
++		mPmLabels[i]->setPosition(center - dia * 1.3f, y0 + dia + H * 0.035f);
 +		mPmLabels[i]->render(trans);
 +	}
 +
 +	if (mPowerConfirmAction >= 0 && mPowerConfirmAction < 4)
 +	{
-+		mPmHint->setText("确认「" + mPmLabels[mPowerConfirmAction]->getText() + "」？再按一次执行，按返回取消");
++		mPmHint->setText("确认「" + mPmLabels[mPowerConfirmAction]->getText() + "」？再按一次或点击确认，按 B / 点空白处取消");
 +		mPmHint->setColor(0x00C3E3FF);
 +	}
 +	else
 +	{
-+		mPmHint->setText("休眠立即生效 · 任意键或触摸唤醒 · 按返回关闭");
-+		mPmHint->setColor(0xB4B7BFFF);
++		mPmHint->setText("休眠立即息屏（任意键或触摸唤醒） · 重启与关机需二次确认 · B / 点空白处关闭");
++		mPmHint->setColor(0xC8CCD4FF);
 +	}
 +	mPmHint->setSize(W * 0.9f, H * 0.05f);
-+	mPmHint->setPosition(W * 0.05f, H * 0.73f);
++	mPmHint->setPosition(W * 0.05f, H * 0.68f);
 +	mPmHint->render(trans);
 +}
 +
@@ -3285,36 +1461,41 @@ index a7eafe4..bdeb8e6 100644
 +
 +bool SystemView::v168HandlePowerMenuClick(int button, bool pressed, int x, int y)
 +{
-+	if (button != 1 || !pressed)
++	if (button != 1)
 +		return true;
 +
 +	const float W = (float)Renderer::getScreenWidth();
 +	const float H = (float)Renderer::getScreenHeight();
++	const float y0 = H * 0.31f;
 +	const float dia = W * 0.088f;
 +	const float gap = W * 0.175f;
-+	const float cy = H * 0.43f;
 +
-+	if (y >= cy - dia * 0.7f && y <= cy + dia + H * 0.09f)
++	// 点击图标上按下选中并执行一次确认逻辑，抬起忽略；点其它空白处关闭
++	if (pressed)
 +	{
-+		for (int i = 0; i < 4; i++)
++		if (y >= y0 - 24.0f && y <= y0 + dia + H * 0.10f)
 +		{
-+			const float center = W * 0.5f + (i - 1.5f) * gap;
-+			if (x >= center - gap * 0.5f && x <= center + gap * 0.5f)
++			for (int i = 0; i < 4; i++)
 +			{
-+				mPowerMenuCursor = i;
-+				v168RunPowerAction(i);
-+				return true;
++				const float center = W * 0.5f + (i - 1.5f) * gap;
++				if (x >= center - gap * 0.5f && x <= center + gap * 0.5f)
++				{
++					mPowerMenuCursor = i;
++					v168RunPowerAction(i);
++					refreshSwitchHelp();
++					return true;
++				}
 +			}
 +		}
++		mPowerMenuOpen = false;
++		mPowerConfirmAction = -1;
++		refreshSwitchHelp();
 +	}
-+
-+	mPowerMenuOpen = false;
-+	mPowerConfirmAction = -1;
 +	return true;
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..7ed6778 100644
+index 407aaf4..92d4d43 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,7 @@
@@ -3333,7 +1514,7 @@ index 407aaf4..7ed6778 100644
  class VideoVlcComponent;
  
  struct SystemViewData
-@@ -137,6 +139,82 @@ private:
+@@ -137,6 +139,84 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3349,6 +1530,8 @@ index 407aaf4..7ed6778 100644
 +		FileData* game;
 +		SystemData* sys;
 +		bool isMore;
++		unsigned int appColor;
++		int appAction;
 +	};
 +
 +	bool mSwitchHome;
@@ -3371,9 +1554,9 @@ index 407aaf4..7ed6778 100644
 +	std::vector<std::shared_ptr<TextComponent>> mTileFallbackLabels;
 +	std::vector<std::shared_ptr<ImageComponent>> mTileFavBadges;
 +	std::shared_ptr<ImageComponent> mTileSelFrame;
++	std::shared_ptr<ImageComponent> mTileSelGlow;
 +	std::shared_ptr<TextComponent> mHomeTitle;
 +	std::shared_ptr<TextComponent> mHomeSub;
-+	std::shared_ptr<TextComponent> mBarFocusLabel;
 +	std::shared_ptr<ImageComponent> mFooterLine;
 +
 +	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
@@ -3453,14 +1636,16 @@ index 59153c8..54ee254 100644
  		selectedViewType = BASIC;
  	else if (viewPreference.compare("detailed") == 0)
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..f93d985 100644
+index ceb4e6e..48319c5 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
-@@ -11,10 +11,23 @@
+@@ -11,10 +11,25 @@
  #include "LocaleES.h"
  #include "GameNameFormatter.h"
  #include "TextToSpeech.h"
 +#include "Sound.h"
++#include "utils/SwitchTheme.h"
++#include "views/ViewController.h"
 +#include <cmath>
 +#include <algorithm>
 +
@@ -3480,7 +1665,7 @@ index ceb4e6e..f93d985 100644
  	mList.longMouseClick += this;
  
  	mList.setSize(mSize.x(), mSize.y() * 0.8f);
-@@ -43,6 +56,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
+@@ -43,6 +58,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
  	using namespace ThemeFlags;
  	mList.applyTheme(theme, getName(), "gamelist", ALL);
  
@@ -3492,7 +1677,7 @@ index ceb4e6e..f93d985 100644
  	sortChildren();
  }
  
-@@ -84,6 +102,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
+@@ -84,6 +104,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
  		addPlaceholder();
  	}
  
@@ -3516,7 +1701,7 @@ index ceb4e6e..f93d985 100644
  	updateFolderPath();
  
  	if (mShowing)
-@@ -152,6 +187,11 @@ void BasicGameListView::addPlaceholder()
+@@ -152,6 +189,11 @@ void BasicGameListView::addPlaceholder()
  	// empty list - add a placeholder
  	FileData* placeholder = createNoEntriesPlaceholder();
  	mList.add(placeholder->getName(), placeholder, true);
@@ -3528,7 +1713,7 @@ index ceb4e6e..f93d985 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +264,556 @@ void BasicGameListView::onShow()
+@@ -224,4 +266,559 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -3623,7 +1808,6 @@ index ceb4e6e..f93d985 100644
 +	const std::string cardSprite = themeDir + "/_inc/ui/tile-card.png";
 +	const std::string frameSprite = themeDir + "/_inc/ui/tile-frame.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
-+	const std::string pillSprite = themeDir + "/_inc/ui/pill.png";
 +	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
 +	const std::string fontPath = v168GridFontPath();
 +
@@ -3632,7 +1816,7 @@ index ceb4e6e..f93d985 100644
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(cardSprite);
-+		bg->setColor(0x3A3B40FF);
++		bg->setColor(SwitchUI::cardBg());
 +		bg->setAllowFading(false);
 +		mGridCards.push_back(bg);
 +
@@ -3643,7 +1827,7 @@ index ceb4e6e..f93d985 100644
 +		art->setAllowFading(false);
 +		mGridArts.push_back(art);
 +
-+		auto lb = std::make_shared<TextComponent>(mWindow, "", Font::get(17, fontPath), 0xF2F3F5FF, ALIGN_CENTER);
++		auto lb = std::make_shared<TextComponent>(mWindow, "", Font::get(17, fontPath), SwitchUI::text(), ALIGN_CENTER);
 +		lb->setMultiLine(TextComponent::MULTILINE);
 +		lb->setHorizontalAlignment(ALIGN_CENTER);
 +		lb->setVerticalAlignment(ALIGN_CENTER);
@@ -3669,17 +1853,14 @@ index ceb4e6e..f93d985 100644
 +	mGridFooterLine = std::make_shared<ImageComponent>(mWindow, true, false);
 +	mGridFooterLine->onShow();
 +	mGridFooterLine->setImage(whiteTex);
-+	mGridFooterLine->setColor(0x4A4B52FF);
++	mGridFooterLine->setColor(SwitchUI::line());
 +	mGridFooterLine->setAllowFading(false);
 +
 +	mGridPageBtnBg.clear(); mGridPageBtnTxt.clear();
 +	for (int i = 0; i < 2; i++)
 +	{
-+		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
-+		bg->onShow();
-+		bg->setImage(pillSprite);
-+		bg->setColor(0x43444BFF);
-+		bg->setAllowFading(false);
++		auto bg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/ninepatch-card.png"), 0x43444BFF, 0x43444BFF);
++		bg->setCornerSize(Vector2f(12.0f, 12.0f));
 +		mGridPageBtnBg.push_back(bg);
 +
 +		auto txt = std::make_shared<TextComponent>(mWindow, i == 0 ? "<" : ">", Font::get(24, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
@@ -3687,11 +1868,11 @@ index ceb4e6e..f93d985 100644
 +		mGridPageBtnTxt.push_back(txt);
 +	}
 +
-+	mGridHeader = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mGridHeader = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), SwitchUI::text(), ALIGN_LEFT);
 +	mGridCount = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_RIGHT);
 +	mGridPageInfo = std::make_shared<TextComponent>(mWindow, "", Font::get(18, fontPath), 0xB4B7BFFF, ALIGN_CENTER);
 +	mGridPageInfo->setVerticalAlignment(ALIGN_CENTER);
-+	mGridInfoTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), 0xF4F5F8FF, ALIGN_LEFT);
++	mGridInfoTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), SwitchUI::text(), ALIGN_LEFT);
 +	mGridInfoSub = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_LEFT);
 +}
 +
@@ -3705,7 +1886,7 @@ index ceb4e6e..f93d985 100644
 +	Transform4x4f trans = Transform4x4f::Identity();
 +
 +	Renderer::setMatrix(trans);
-+	Renderer::drawRect(0.0f, 0.0f, W, H, 0x2E2E30FF, 0x28282AFF, false);
++	Renderer::drawRect(0.0f, 0.0f, W, H, SwitchUI::bg(), SwitchUI::bg(), false);
 +
 +	const int n = (int)mGridItems.size();
 +	const int ci = n > 0 ? std::max(0, std::min(n - 1, mList.getCursorIndex())) : 0;
@@ -3766,6 +1947,7 @@ index ceb4e6e..f93d985 100644
 +		{
 +			auto lb = mGridLabels[k];
 +			const std::string name = (it < (int)mGridNames.size() && !mGridNames[it].empty()) ? mGridNames[it] : f->getName();
++			lb->setColor(SwitchUI::text());
 +			lb->setText(name);
 +			lb->setSize(sz * 0.86f, sz * 0.64f);
 +			lb->setPosition(tileCx - sz * 0.43f, tileCy - sz * 0.32f);
@@ -3804,11 +1986,13 @@ index ceb4e6e..f93d985 100644
 +	}
 +	if (headerText.empty())
 +		headerText = "游戏列表";
++	mGridHeader->setColor(SwitchUI::text());
 +	mGridHeader->setText(headerText);
 +	mGridHeader->setSize(W * 0.62f, H * 0.065f);
 +	mGridHeader->setPosition(W * 0.055f, H * 0.04f);
 +	mGridHeader->render(trans);
 +
++	mGridCount->setColor(SwitchUI::textSub());
 +	mGridCount->setText("共 " + std::to_string(n) + " 款");
 +	mGridCount->setSize(W * 0.30f, H * 0.064f);
 +	mGridCount->setPosition(W * 0.48f, H * 0.042f);
@@ -3821,12 +2005,14 @@ index ceb4e6e..f93d985 100644
 +		float bx, by, bw, bh;
 +		v168GridPageButtonRect(i, bx, by, bw, bh);
 +		auto bg = mGridPageBtnBg[i];
-+		bg->setColor((i == 0 ? canPrev : canNext) ? 0x43444BFF : 0x323338FF);
++		const unsigned int pcol = (i == 0 ? canPrev : canNext) ? (SwitchUI::light() ? 0xDEDEDEFF : 0x43444BFF) : (SwitchUI::light() ? 0xECECF0FF : 0x323338FF);
++		bg->setCenterColor(pcol);
++		bg->setEdgeColor(pcol);
 +		bg->setOrigin(0.0f, 0.0f);
 +		bg->setSize(bw, bh);
 +		bg->setPosition(bx, by);
 +		bg->render(trans);
-+		mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? 0xF4F5F8FF : 0x7A7B84FF);
++		mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? SwitchUI::text() : (SwitchUI::light() ? 0xA8AAB2FF : 0x7A7B84FF));
 +		mGridPageBtnTxt[i]->setSize(bw, bh);
 +		mGridPageBtnTxt[i]->setPosition(bx, by);
 +		mGridPageBtnTxt[i]->render(trans);
@@ -3855,16 +2041,19 @@ index ceb4e6e..f93d985 100644
 +		if (!genre.empty())
 +			sub += "  ·  " + genre;
 +	}
++	mGridInfoTitle->setColor(SwitchUI::text());
 +	mGridInfoTitle->setText(title);
 +	mGridInfoTitle->setSize(W * 0.89f, H * 0.055f);
 +	mGridInfoTitle->setPosition(W * 0.055f, H * 0.745f);
 +	mGridInfoTitle->render(trans);
 +
++	mGridInfoSub->setColor(SwitchUI::textSub());
 +	mGridInfoSub->setText(sub);
 +	mGridInfoSub->setSize(W * 0.89f, H * 0.04f);
 +	mGridInfoSub->setPosition(W * 0.055f, H * 0.805f);
 +	mGridInfoSub->render(trans);
 +
++	mGridFooterLine->setColor(SwitchUI::line());
 +	mGridFooterLine->setOrigin(0.0f, 0.0f);
 +	mGridFooterLine->setSize(W * 0.91f, 2.0f);
 +	mGridFooterLine->setPosition(W * 0.045f, H * 0.875f);
@@ -3881,8 +2070,7 @@ index ceb4e6e..f93d985 100644
 +		return;
 +	mList.setCursorIndex(newIndex);
 +	v168GridSound("move");
-+	if (mWindow)
-+		mWindow->setHelpPrompts(getHelpPrompts(), getHelpStyle());
++	ViewController::get()->updateHelpPrompts();
 +}
 +
 +void BasicGameListView::goSwitchGridPage(int page)
@@ -4088,19 +2276,20 @@ index ceb4e6e..f93d985 100644
 +	return true;
 +}
 diff --git a/es-app/src/views/gamelist/BasicGameListView.h b/es-app/src/views/gamelist/BasicGameListView.h
-index 76e01d2..c7d02db 100644
+index 76e01d2..b407052 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.h
 +++ b/es-app/src/views/gamelist/BasicGameListView.h
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,9 @@
  #define ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
  
  #include "components/TextListComponent.h"
 +#include "components/ImageComponent.h"
++#include "components/NinePatchComponent.h"
 +#include "components/TextComponent.h"
  #include "views/gamelist/ISimpleGameListView.h"
  
  class BasicGameListView : public ISimpleGameListView, public ILongMouseClickEvent
-@@ -22,6 +24,13 @@ public:
+@@ -22,6 +25,13 @@ public:
  	virtual void resetLastCursor() override;
  	virtual bool onMouseWheel(int delta) override;
  	virtual void onShow() override;
@@ -4114,7 +2303,7 @@ index 76e01d2..c7d02db 100644
  
  	virtual const char* getName() const override
  	{
-@@ -44,6 +53,39 @@ protected:
+@@ -44,6 +54,39 @@ protected:
  	virtual void addPlaceholder();
  
  	TextListComponent<FileData*> mList;
@@ -4138,7 +2327,7 @@ index 76e01d2..c7d02db 100644
 +	std::vector<FileData*> mGridSlotFiles;
 +	std::shared_ptr<ImageComponent> mGridSelFrame;
 +	std::shared_ptr<ImageComponent> mGridFooterLine;
-+	std::vector<std::shared_ptr<ImageComponent>> mGridPageBtnBg;
++	std::vector<std::shared_ptr<NinePatchComponent>> mGridPageBtnBg;
 +	std::vector<std::shared_ptr<TextComponent>> mGridPageBtnTxt;
 +	std::shared_ptr<TextComponent> mGridHeader;
 +	std::shared_ptr<TextComponent> mGridCount;
@@ -4154,25 +2343,217 @@ index 76e01d2..c7d02db 100644
  };
  
  #endif // ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
+diff --git a/es-core/src/InputConfig.cpp b/es-core/src/InputConfig.cpp
+index eac76c6..9995bef 100644
+--- a/es-core/src/InputConfig.cpp
++++ b/es-core/src/InputConfig.cpp
+@@ -345,7 +345,7 @@ char* BUTTON_BACK = BBUTTON;
+ 
+ std::string InputConfig::buttonLabel(const std::string& button)
+ {
+-#ifdef INVERTEDINPUTCONFIG
++	// V168 Switch 提示图标与实体按键一致：InvertButtons=false 时 BUTTON_OK 映射到 b，图标应显示物理 A
+ 	if (!Settings::getInstance()->getBool("InvertButtons"))
+ 	{
+ 		if (button == "a")
+@@ -353,7 +353,6 @@ std::string InputConfig::buttonLabel(const std::string& button)
+ 		else if (button == "b")
+ 			return "a";
+ 	}
+-#endif
+ 
+ 	return button;
+ }
+diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
+index 6b10fc8..8cd4f0b 100644
+--- a/es-core/src/Window.cpp
++++ b/es-core/src/Window.cpp
+@@ -1,4 +1,5 @@
+ #include "Window.h"
++#include "utils/SwitchTheme.h"
+ 
+ #include "components/HelpComponent.h"
+ #include "components/ImageComponent.h"
+@@ -1030,6 +1031,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+ 		}
+ 	}
+ 
++	// V168 Switch 帮助栏顺序：[start/select] [方向] [y] [x] [l/r] [B 返回] [A 确定]（右对齐时 A 在最右，与 Switch HOS 一致）
++	if (SwitchUI::active())
++	{
++		auto ord = [](const HelpPrompt& p) -> int {
++			const std::string& k = p.first;
++			if (k == "start") return 0;
++			if (k == "select") return 1;
++			if (k == "up/down/left/right") return 2;
++			if (k == "up/down") return 3;
++			if (k == "left/right") return 4;
++			if (k == "y") return 5;
++			if (k == "x") return 6;
++			if (k == "l") return 7;
++			if (k == "r") return 8;
++			if (k == std::string(BUTTON_BACK)) return 9;
++			if (k == std::string(BUTTON_OK)) return 11;
++			return 10;
++		};
++		std::stable_sort(addPrompts.begin(), addPrompts.end(), [&](const HelpPrompt& a, const HelpPrompt& b) { return ord(a) < ord(b); });
++		mHelp->setPrompts(addPrompts);
++		return;
++	}
++
+ 	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
+ 	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
+ 
+diff --git a/es-core/src/components/ButtonComponent.cpp b/es-core/src/components/ButtonComponent.cpp
+index 7dba36c..e090ae5 100644
+--- a/es-core/src/components/ButtonComponent.cpp
++++ b/es-core/src/components/ButtonComponent.cpp
+@@ -6,6 +6,7 @@
+ #include "Settings.h"
+ #include "Window.h"
+ #include "utils/HtmlColor.h"
++#include "utils/SwitchTheme.h"
+ 
+ #define TEXT_PADDING Math::max(12, Renderer::getScreenWidth() * 0.014)
+ 
+@@ -25,6 +26,17 @@ ButtonComponent::ButtonComponent(Window* window, const std::string& text, const
+ 	mBox.setCornerSize(menuTheme->Button.cornerSize);
+ 	mRenderNonFocusedBackground = true;
+ 
++	if (SwitchUI::active())
++	{
++		mBox.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
++		mBox.setCornerSize(Vector2f(16.0f, 16.0f));
++		mFont = Font::get((int)(Renderer::getScreenHeight() * 0.032f), SwitchUI::fontPath());
++		mTextColorUnfocused = SwitchUI::btnText();
++		mTextColorFocused = SwitchUI::btnFocusText();
++		mColor = SwitchUI::btnBg();
++		mColorFocused = SwitchUI::btnFocusBg();
++	}
++
+ 	mPressedFunc = func;
+ 	setText(text, helpText, upperCase);
+ 	updateImage();
+@@ -34,6 +46,13 @@ void ButtonComponent::onSizeChanged()
+ {
+ 	GuiComponent::onSizeChanged();
+ 
++	if (SwitchUI::active())
++	{
++		mBox.setSize(mSize.x() - mPadding.x() - mPadding.z(), mSize.y() - mPadding.y() - mPadding.w());
++		mBox.setPosition(mPadding.x(), mPadding.y());
++		return;
++	}
++
+ 	auto sz = mBox.getCornerSize();
+ 
+ 	mBox.fitTo(
+@@ -70,14 +89,22 @@ void ButtonComponent::onOpacityChanged()
+ 
+ void ButtonComponent::setText(const std::string& text, const std::string& helpText, bool upperCase)
+ {
+-	mText = upperCase ? Utils::String::toUpper(text) : text;
++	mText = (upperCase && !SwitchUI::active()) ? Utils::String::toUpper(text) : text;
+ 	mHelpText = helpText;
+ 	
+ 	mTextCache = std::unique_ptr<TextCache>(mFont->buildTextCache(mText, 0, 0, getCurTextColor()));
+ 
+-	float padding = TEXT_PADDING;
+-	float minWidth = mFont->sizeText("DELETE").x() + padding;
+-	setSize(Math::max(mTextCache->metrics.size.x() + padding, minWidth), mTextCache->metrics.size.y());
++	if (SwitchUI::active())
++	{
++		float bw = Math::max(mTextCache->metrics.size.x() + 56.0f, 150.0f);
++		setSize(bw, mTextCache->metrics.size.y() + 22.0f);
++	}
++	else
++	{
++		float padding = TEXT_PADDING;
++		float minWidth = mFont->sizeText("DELETE").x() + padding;
++		setSize(Math::max(mTextCache->metrics.size.x() + padding, minWidth), mTextCache->metrics.size.y());
++	}
+ 
+ 	updateHelpPrompts();
+ }
+@@ -126,16 +153,21 @@ void ButtonComponent::updateImage()
+ 		return;
+ 	}
+ 
++	if (SwitchUI::active())
++	{
++		mBox.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
++	}
++	else
++		mBox.setImagePath(mFocused ? ThemeData::getMenuTheme()->Button.filledPath : ThemeData::getMenuTheme()->Button.path);
+ 	mBox.setCenterColor(getCurBackColor());
+ 	mBox.setEdgeColor(getCurBackColor());
+-	mBox.setImagePath(mFocused ? ThemeData::getMenuTheme()->Button.filledPath : ThemeData::getMenuTheme()->Button.path);
+ }
+ 
+ void ButtonComponent::render(const Transform4x4f& parentTrans)
+ {
+ 	Transform4x4f trans = parentTrans * getTransform();
+ 
+-	if (mRenderNonFocusedBackground || mFocused)
++	if (mRenderNonFocusedBackground || mFocused || SwitchUI::active())
+ 		mBox.render(trans);
+ 	else
+ 	{
 diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
-index 62af564..bb8dab3 100644
+index 62af564..c46a2b4 100644
 --- a/es-core/src/components/ComponentList.cpp
 +++ b/es-core/src/components/ComponentList.cpp
-@@ -10,6 +10,11 @@
+@@ -1,4 +1,5 @@
+ #include "components/ComponentList.h"
++#include "utils/SwitchTheme.h"
+ #include "LocaleES.h"
+ #include "TextToSpeech.h"
+ 
+@@ -10,8 +11,17 @@
  
  #define TOTAL_HORIZONTAL_PADDING_PX 20
  
+-ComponentList::ComponentList(Window* window) : IList<ComponentListRow, std::string>(window, LIST_SCROLL_STYLE_SLOW, LIST_NEVER_LOOP), mScrollbar(window)
 +static float v168ListHorizPadding()
-+{
-+	return Renderer::ScreenSettings::fullScreenMenus() ? 32.0f : (float)TOTAL_HORIZONTAL_PADDING_PX;
+ {
++	return Renderer::ScreenSettings::fullScreenMenus() ? (SwitchUI::active() ? 36.0f : 32.0f) : (float)TOTAL_HORIZONTAL_PADDING_PX;
 +}
 +
- ComponentList::ComponentList(Window* window) : IList<ComponentListRow, std::string>(window, LIST_SCROLL_STYLE_SLOW, LIST_NEVER_LOOP), mScrollbar(window)
- {
++ComponentList::ComponentList(Window* window) : IList<ComponentListRow, std::string>(window, LIST_SCROLL_STYLE_SLOW, LIST_NEVER_LOOP), mScrollbar(window), mSelRowBg(window), mSelRowFrame(window)
++{
++	mSelRowBg.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
++	mSelRowFrame.setImagePath(SwitchUI::asset("ui/ninepatch-frame.png"), false);
++	mSelRowBg.setCornerSize(Vector2f(14.0f, 14.0f));
++	mSelRowFrame.setCornerSize(Vector2f(14.0f, 14.0f));
  	mHotRow = -1;
-@@ -365,10 +370,17 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 	mPressedRow = -1;
+ 	mPressedPoint = Vector2i(-1, -1);
+@@ -364,11 +374,41 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 
  				if (selectorColor != bgColor && (selectorColor & 0xFF) != 0)
  				{
++					if (SwitchUI::active())
++					{
++						// Switch HOS 选中框：深色/浅色圆角底卡 + 青色圆角描边
++						const float sx = 6.0f;
++						const float sw = mSize.x() - 12.0f;
++						const float sy = mSelectorBarOffset + 5.0f;
++						const float sh = rowHeight - 10.0f;
++						const unsigned int fillC = SwitchUI::selRowFill();
++						mSelRowBg.setCenterColor(fillC);
++						mSelRowBg.setEdgeColor(fillC);
++						mSelRowBg.setPosition(sx, sy);
++						mSelRowBg.setSize(sw, sh);
++						mSelRowBg.render(trans);
++
++						mSelRowFrame.setCenterColor(0x00000000);
++						mSelRowFrame.setEdgeColor(SwitchUI::accent());
++						mSelRowFrame.setPosition(sx, sy);
++						mSelRowFrame.setSize(sw, sh);
++						mSelRowFrame.render(trans);
++					}
++					else
++					{
  					Renderer::setMatrix(trans);
 -					Renderer::drawRect(0.0f, mSelectorBarOffset, mSize.x(), rowHeight,
 +					const bool fsMenu = Renderer::ScreenSettings::fullScreenMenus();
@@ -4186,10 +2567,29 @@ index 62af564..bb8dab3 100644
  						selectorGradientHorz);
 +					if (fsMenu)
 +						Renderer::drawRect(sx, sy, 4.0f, sh, selectedColor & 0xFFFFFF00 | (unsigned char)((selectedColor & 0xFF) * opacity), selectedColor & 0xFFFFFF00 | (unsigned char)((selectedColor & 0xFF) * opacity), false);
++					}
  				}
  			}
  
-@@ -463,8 +475,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -395,7 +435,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 				else
+ 				{
+ 					if (!mReadOnly && entry.data.selectable && mFocused && i == mCursor)
+-						element.component->setColor(selectedColor);
++						element.component->setColor(SwitchUI::active() ? SwitchUI::selRowText() : selectedColor);
+ 					else
+ 						element.component->setColor(textColor);
+ 				}
+@@ -416,7 +456,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 		it->render(trans);
+ 
+ 	// draw separators
+-	if (separatorColor != 0 ||  menuTheme->Group.separatorColor != 0)
++	if (!SwitchUI::active() && (separatorColor != 0 ||  menuTheme->Group.separatorColor != 0))
+ 	{		
+ 		Renderer::setMatrix(trans);
+ 
+@@ -463,8 +503,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  	int sz = row.elements.size();
  	if (sz == 0)
  		return 0;
@@ -4198,18 +2598,18 @@ index 62af564..bb8dab3 100644
  
  	// returns the highest component height found in the row
  	float height = 0;
-@@ -476,6 +486,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -476,6 +514,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  			height = h;
  	}
  
 +	// V168 Switch 全屏菜单：加大每行上下留白，接近 Switch 设置约 54~60px 的触控行高
 +	if (Renderer::ScreenSettings::fullScreenMenus() && row.selectable)
-+		height += Renderer::getScreenHeight() * 0.032f;
++		height += Renderer::getScreenHeight() * (SwitchUI::active() ? 0.036f : 0.032f);
 +
  	return height;
  }
  
-@@ -500,7 +514,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -500,7 +542,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  	// assumes updateElementSize has already been called
  	float rowHeight = getRowHeight(row);
  
@@ -4218,7 +2618,7 @@ index 62af564..bb8dab3 100644
  	for(unsigned int i = 0; i < row.elements.size(); i++)
  	{
  		const auto comp = row.elements.at(i).component;
-@@ -513,7 +527,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -513,7 +555,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  
  void ComponentList::updateElementSize(const ComponentListRow& row)
  {
@@ -4227,11 +2627,68 @@ index 62af564..bb8dab3 100644
  	std::vector< std::shared_ptr<GuiComponent> > resizeVec;
  
  	for(auto it = row.elements.cbegin(); it != row.elements.cend(); it++)
+diff --git a/es-core/src/components/ComponentList.h b/es-core/src/components/ComponentList.h
+index ead7e2d..cbfa19e 100644
+--- a/es-core/src/components/ComponentList.h
++++ b/es-core/src/components/ComponentList.h
+@@ -5,6 +5,7 @@
+ #include "IList.h"
+ #include "LocaleES.h"
+ #include "components/ScrollbarComponent.h"
++#include "components/NinePatchComponent.h"
+ #include "math/Vector2i.h"
+ 
+ namespace ComponentListFlags
+@@ -145,6 +146,8 @@ private:
+ 	std::function<void(CursorState state)> mCursorChangedCallback;
+ 
+ 	ScrollbarComponent mScrollbar;
++	NinePatchComponent mSelRowBg;
++	NinePatchComponent mSelRowFrame;
+ 	int		  mHotRow;
+ 	int		  mPressedRow;
+ 	Vector2i  mPressedPoint;
 diff --git a/es-core/src/components/HelpComponent.cpp b/es-core/src/components/HelpComponent.cpp
-index dba3764..7707fa3 100644
+index dba3764..bb2e679 100644
 --- a/es-core/src/components/HelpComponent.cpp
 +++ b/es-core/src/components/HelpComponent.cpp
-@@ -254,6 +254,12 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+@@ -1,4 +1,5 @@
+ #include "components/HelpComponent.h"
++#include "utils/SwitchTheme.h"
+ 
+ #include "components/ComponentGrid.h"
+ #include "components/ImageComponent.h"
+@@ -44,10 +45,20 @@ void HelpComponent::clearPrompts()
+ 	updateGrid();
+ }
+ 
++static std::string v168NormalizeHelpIcon(const std::string& s)
++{
++	if (s == "上/下" || s == "上下") return "up/down";
++	if (s == "左/右" || s == "左右") return "left/right";
++	if (s == "上/下/左/右" || s == "上下左右" || s == "上/下/左右") return "up/down/left/right";
++	return s;
++}
++
+ void HelpComponent::setPrompts(const std::vector<HelpPrompt>& prompts)
+ {
+ 	mGrid.reset();
+ 	mPrompts = prompts;
++	for (auto& p : mPrompts)
++		p.first = v168NormalizeHelpIcon(p.first);
+ 	updateGrid();
+ }
+ 
+@@ -105,7 +116,7 @@ void HelpComponent::updateGrid()
+ 		icon->setColorShift(mStyle.iconColor);
+ 		icon->setResize(0, height);		
+ 
+-		std::string text = Utils::String::toUpper(it->second);
++		std::string text = SwitchUI::active() ? it->second : Utils::String::toUpper(it->second);
+ 		
+ 		if (is43screen)
+ 		{
+@@ -254,6 +265,12 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
  		Transform4x4f trans = parentTransform * getTransform() * mGrid->getTransform();
  
  		auto rect = Renderer::getScreenRect(trans, mGrid->getSize(), true);
@@ -4244,7 +2701,7 @@ index dba3764..7707fa3 100644
  
  		if (mStyle.font->getHeight(1.5f) > Renderer::getScreenHeight() - mGrid->getPosition().y())
  			rect.h = Renderer::getScreenHeight() - rect.y;
-@@ -283,6 +289,8 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+@@ -283,6 +300,8 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
  			int width = mGrid->getColWidth(i) + mGrid->getColWidth(i + 1) + mGrid->getColWidth(i + 2) + mGrid->getColWidth(i + 3);
  
  			auto rcItem = Renderer::getScreenRect(trans, Vector2f(width, rect.h), true);
@@ -4254,10 +2711,16 @@ index dba3764..7707fa3 100644
  			{
  				mHotItem = i / 4;
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 3d05e67..281b048 100644
+index 3d05e67..b382cda 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
-@@ -182,7 +182,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+@@ -1,4 +1,5 @@
+ #include "components/MenuComponent.h"
++#include "utils/SwitchTheme.h"
+ #include "components/ButtonComponent.h"
+ #include "components/MultiLineMenuEntry.h"
+ #include "TextToSpeech.h"
+@@ -182,7 +183,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
  
  	addMenuIcon(mWindow, row, iconName);
  
@@ -4266,7 +2729,7 @@ index 3d05e67..281b048 100644
  	row.addElement(text, true);
  
  	if (EsLocale::isRTL())
-@@ -213,7 +213,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+@@ -213,7 +214,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
  		row.addElement(std::make_shared<MultiLineMenuEntry>(mWindow, Utils::String::toUpper(label), description, multiLine), true);
  	}
  	else
@@ -4275,7 +2738,7 @@ index 3d05e67..281b048 100644
  
  	if (comp != nullptr)
  		row.addElement(comp, false);
-@@ -260,7 +260,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+@@ -260,7 +261,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
  
  void MenuComponent::setTitle(const std::string& title, const std::shared_ptr<Font>& font)
  {
@@ -4284,35 +2747,54 @@ index 3d05e67..281b048 100644
  	
  	if (font != nullptr)
  		mTitle->setFont(font);
-@@ -424,11 +424,14 @@ void MenuComponent::onSizeChanged()
+@@ -335,7 +336,7 @@ void MenuComponent::setSubTitle(const std::string& text)
+ 		auto theme = ThemeData::getMenuTheme();
+ 
+ 		mSubtitle = std::make_shared<TextComponent>(mWindow, 
+-			Utils::String::toUpper(Utils::FileSystem::getFileName(text)),
++			(SwitchUI::active() ? Utils::FileSystem::getFileName(text) : Utils::String::toUpper(Utils::FileSystem::getFileName(text))),
+ 			theme->TextSmall.font, theme->TextSmall.color, ALIGN_CENTER);
+ 
+ 		mHeaderGrid->setEntry(mSubtitle, Vector2i(0, 1), false, true);
+@@ -424,11 +425,18 @@ void MenuComponent::onSizeChanged()
  {
  	GuiComponent::onSizeChanged();
  
 -	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
 +	if (Renderer::ScreenSettings::fullScreenMenus())
++	{
++		if (SwitchUI::active())
++			mBackground.setCornerSize(0.0f, 0.0f);
 +		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(0, 0));
++	}
 +	else
 +		mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
  
  	// update grid row/col sizes
  	mGrid.setRowHeight(0, TITLE_HEIGHT, false);
 -	mGrid.setRowHeight(3, getButtonGridHeight(), false);
-+	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? 14.0f : 0.0f), false);
++	mGrid.setRowHeight(3, getButtonGridHeight() + (Renderer::ScreenSettings::fullScreenMenus() ? (SwitchUI::active() ? 20.0f : 14.0f) : 0.0f), false);
  
  	if (mTabs == nullptr || mTabs->size() == 0)
  		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +441,19 @@ void MenuComponent::onSizeChanged()
+@@ -438,7 +446,25 @@ void MenuComponent::onSizeChanged()
  		mGrid.setRowHeight(1, titleHeight * 2);
  	}
  
 -	mGrid.setSize(mSize);
 +	if (Renderer::ScreenSettings::fullScreenMenus())
 +	{
-+		const float marginX = mSize.x() * 0.045f;
++		const bool swUi = SwitchUI::active();
++		const float marginX = mSize.x() * (swUi ? 0.055f : 0.045f);
 +		mGrid.setPosition(marginX, 0.0f);
-+		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y());
++		mGrid.setSize(mSize.x() - marginX * 2.0f, mSize.y() - (swUi ? 8.0f : 0.0f));
 +		mTitle->setHorizontalAlignment(ALIGN_LEFT);
 +		mTitle->setPadding(Vector4f(18.0f, 0.0f, 0.0f, 0.0f));
++		if (swUi && mSubtitle != nullptr)
++		{
++			mSubtitle->setHorizontalAlignment(ALIGN_LEFT);
++			mSubtitle->setPadding(Vector4f(18.0f, 0.0f, 0.0f, 0.0f));
++		}
 +	}
 +	else
 +	{
@@ -4322,6 +2804,150 @@ index 3d05e67..281b048 100644
  
  	// Fix size if the Title Image replaces the title
  	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+diff --git a/es-core/src/guis/GuiMsgBox.cpp b/es-core/src/guis/GuiMsgBox.cpp
+index 45c12d4..407f47b 100644
+--- a/es-core/src/guis/GuiMsgBox.cpp
++++ b/es-core/src/guis/GuiMsgBox.cpp
+@@ -5,6 +5,7 @@
+ #include "components/ImageComponent.h"
+ #include "resources/ResourceManager.h"
+ #include "LocaleES.h"
++#include "utils/SwitchTheme.h"
+ #include "TextToSpeech.h"
+ 
+ #define HORIZONTAL_PADDING_PX  (Renderer::getScreenWidth()*0.01)
+@@ -36,6 +37,90 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
+ 	mBackground.setCornerSize(theme->Background.cornerSize);
+ 	mBackground.setPostProcessShader(theme->Background.menuShader);
+ 
++	// V168 Switch HOS 圆角消息弹窗：大圆角卡片 + 居中 Noto 文本 + 等宽圆角按钮
++	if (SwitchUI::active())
++	{
++		mImage = nullptr;
++		mBackground.setImagePath(SwitchUI::asset("ui/ninepatch-card.png"), false);
++		mBackground.setCornerSize(Vector2f(22.0f, 22.0f));
++		mBackground.setCenterColor(SwitchUI::dialogBg());
++		mBackground.setEdgeColor(SwitchUI::dialogBg());
++
++		const float W = (float)Renderer::getScreenWidth();
++		const float H = (float)Renderer::getScreenHeight();
++		mMsg = std::make_shared<TextComponent>(mWindow, text, Font::get(26, SwitchUI::fontPath()), SwitchUI::text(), ALIGN_CENTER);
++		mMsg->setLineSpacing(1.3f);
++		mMsg->setVerticalAlignment(Alignment::ALIGN_CENTER);
++
++		mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name1, name1, std::bind(&GuiMsgBox::deleteMeAndCall, this, func1)));
++		if (!name2.empty())
++			mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name2, name2, std::bind(&GuiMsgBox::deleteMeAndCall, this, func2)));
++		if (!name3.empty())
++			mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name3, name3, std::bind(&GuiMsgBox::deleteMeAndCall, this, func3)));
++
++		if (mButtons.size() == 1)
++			mAcceleratorFunc = mButtons.front()->getPressedFunc();
++		else if (!mButtons.empty())
++		{
++			for (auto it = mButtons.cbegin(); it != mButtons.cend(); it++)
++			{
++				if (Utils::String::toUpper((*it)->getText()) == _("OK") || Utils::String::toUpper((*it)->getText()) == _("NO"))
++				{
++					mAcceleratorFunc = (*it)->getPressedFunc();
++					break;
++				}
++			}
++			if (mAcceleratorFunc == nullptr)
++				mAcceleratorFunc = mButtons.back()->getPressedFunc();
++		}
++
++		const int nb = (int)mButtons.size();
++		float bw = 0.0f;
++		for (auto& mb : mButtons)
++			bw = Math::max(bw, mb->getSize().x());
++		bw = Math::max(bw, 190.0f);
++		const float gapW = 28.0f;
++		float gridW = nb * bw + Math::max(0, nb - 1) * gapW;
++		float cardW = W * 0.52f;
++		if (gridW + 110.0f > cardW)
++			cardW = Math::min(W * 0.80f, gridW + 110.0f);
++		if (nb > 1 && gridW > cardW - 110.0f)
++		{
++			bw = (cardW - 110.0f - (nb - 1) * gapW) / nb;
++			gridW = nb * bw + (nb - 1) * gapW;
++		}
++		const float btnH = mButtons.empty() ? 52.0f : mButtons[0]->getSize().y();
++
++		mButtonGrid = std::make_shared<ComponentGrid>(mWindow, Vector2i(std::max(1, nb * 2 - 1), 1));
++		mButtonGrid->setSize(gridW, btnH + 8.0f);
++		for (int c = 0; c < nb; c++)
++		{
++			mButtonGrid->setColWidthPerc(2 * c, bw / gridW);
++			if (c + 1 < nb)
++				mButtonGrid->setColWidthPerc(2 * c + 1, gapW / gridW);
++		}
++		mButtonGrid->setRowHeightPerc(0, 1.0f);
++		for (int c = 0; c < nb; c++)
++		{
++			mButtons[c]->setSize(bw, btnH);
++			mButtonGrid->setEntry(mButtons[c], Vector2i(2 * c, 0), false, true);
++		}
++		if (!mButtons.empty())
++			mButtonGrid->setCursorTo(mButtons[0]);
++
++		mMsg->setSize(cardW - 88.0f, 0);
++		const float msgH = mMsg->getSize().y();
++		float cardH = Math::max(250.0f, msgH + 26.0f + 28.0f + (btnH + 8.0f) + 22.0f + 34.0f);
++		cardH = Math::min(cardH, H * 0.86f);
++		setSize(cardW, cardH);
++		setPosition((W - cardW) * 0.5f, (H - cardH) * 0.5f);
++
++		addChild(&mBackground);
++		addChild(mMsg.get());
++		addChild(mButtonGrid.get());
++		return;
++	}
++
+ 	float width = Renderer::getScreenWidth() * 0.6f; // max width
+ 	float minWidth = Renderer::getScreenWidth() * 0.3f; // minimum width
+ 	
+@@ -170,6 +255,17 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
+ 
+ bool GuiMsgBox::input(InputConfig* config, Input input)
+ {
++	if (SwitchUI::active())
++	{
++		if (mAcceleratorFunc && config->isMappedTo(BUTTON_BACK, input) && input.value != 0)
++		{
++			mAcceleratorFunc();
++			return true;
++		}
++		if (mButtonGrid && mButtonGrid->input(config, input))
++			return true;
++		return true;
++	}
+ 	// special case for when GuiMsgBox comes up to report errors before anything has been configured
+ 	if(config->getDeviceId() == DEVICE_KEYBOARD && !config->isConfigured() && input.value && 
+ 		(input.id == SDLK_RETURN || input.id == SDLK_ESCAPE || input.id == SDLK_SPACE))
+@@ -191,6 +287,22 @@ bool GuiMsgBox::input(InputConfig* config, Input input)
+ void GuiMsgBox::onSizeChanged()
+ {
+ 	GuiComponent::onSizeChanged();
++	if (SwitchUI::active())
++	{
++		mBackground.setPosition(0.0f, 0.0f);
++		mBackground.setSize(mSize.x(), mSize.y());
++		if (mMsg && mButtonGrid && !mButtons.empty())
++		{
++			const float bh = mButtons[0]->getSize().y();
++			const float gridH = bh + 8.0f;
++			const float topPad = 26.0f, botPad = 28.0f, gapMsgBtn = 22.0f;
++			const float msgBoxH = Math::max(40.0f, mSize.y() - topPad - botPad - gridH - gapMsgBtn);
++			mMsg->setPosition(40.0f, topPad);
++			mMsg->setSize(mSize.x() - 80.0f, msgBoxH);
++			mButtonGrid->setPosition((mSize.x() - mButtonGrid->getSize().x()) * 0.5f, mSize.y() - botPad - gridH);
++		}
++		return;
++	}
+ 
+ 	mGrid.setSize(mSize);
+ 
 diff --git a/es-core/src/utils/FileSystemUtil.cpp b/es-core/src/utils/FileSystemUtil.cpp
 index ba62f7e..46a40b9 100644
 --- a/es-core/src/utils/FileSystemUtil.cpp
@@ -4440,3 +3066,73 @@ index f82651e..a875363 100644
  			auto it = std::search(
  				vpinyin.begin(), vpinyin.end(),
  				_what.begin(), _what.end(),
+diff --git a/es-core/src/utils/SwitchTheme.h b/es-core/src/utils/SwitchTheme.h
+new file mode 100644
+index 0000000..51b00af
+--- /dev/null
++++ b/es-core/src/utils/SwitchTheme.h
+@@ -0,0 +1,64 @@
++#pragma once
++#ifndef ES_CORE_UTILS_SWITCH_THEME_H
++#define ES_CORE_UTILS_SWITCH_THEME_H
++
++// V168 Switch HOS 统一色板与主题资源定位（仅在 ThemeSet == New-Switch2 时启用）
++#include "Settings.h"
++#include "utils/FileSystemUtil.h"
++#include <string>
++
++namespace SwitchUI
++{
++	inline bool active()
++	{
++		return Settings::getInstance()->getString("ThemeSet") == "New-Switch2";
++	}
++
++	// 跟随主题「配色方案」子集：subset.color-scheme = light 时为浅色 HOS，否则深色 HOS
++	inline bool light()
++	{
++		return Settings::getInstance()->getString("subset.color-scheme") == "light";
++	}
++
++	inline std::string fontPath()
++	{
++		static std::string cached;
++		if (cached.empty())
++		{
++			const std::string noto = "/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf";
++			cached = Utils::FileSystem::exists(noto) ? noto : std::string("/usr/config/emulationstation/resources/DroidSansFallbackFull.ttf");
++		}
++		return cached;
++	}
++
++	inline std::string asset(const std::string& rel)
++	{
++		const std::string userBase = "/storage/.config/emulationstation/themes/New-Switch2/_inc/" + rel;
++		if (Utils::FileSystem::exists(userBase))
++			return userBase;
++		return "/usr/share/themes/New-Switch2/_inc/" + rel;
++	}
++
++	// Switch HOS 官方感色板（颜色格式 0xRRGGBBAA）
++	inline unsigned int accent()       { return 0x00C3E3FF; }                        // Switch 蓝青强调色
++	inline unsigned int bg()           { return light() ? 0xEBEBEBFF : 0x2D2D2DFF; } // 纯平背景：浅色 #EBEBEB / 深色 #2D2D2D
++	inline unsigned int cardBg()       { return light() ? 0xFFFFFFFF : 0x3A3B40FF; } // 无封面卡片底
++	inline unsigned int dialogBg()     { return light() ? 0xFFFFFFFF : 0x323338FF; } // 弹窗圆角卡片
++	inline unsigned int text()         { return light() ? 0x26272BFF : 0xF4F5F8FF; }
++	inline unsigned int textSub()      { return light() ? 0x5F6168FF : 0xB4B7BFFF; }
++	inline unsigned int circleBg()     { return light() ? 0xDCDCE2FF : 0x4A4A4EFF; }
++	inline unsigned int iconOnCircle() { return light() ? 0x3A3B40FF : 0xFFFFFFFF; }
++	inline unsigned int line()         { return light() ? 0xCFD0D6FF : 0x44454BFF; }
++
++	// 选中行：圆角卡片底 + 青色描边框 + 选中文字色（浅色下用深一号青保证白底可读）
++	inline unsigned int selRowFill()   { return light() ? 0xFFFFFFFF : 0x38393FFF; }
++	inline unsigned int selRowText()   { return light() ? 0x0094C4FF : 0x00C3E3FF; }
++
++	// Switch 圆角按钮：默认中性灰胶囊，焦点为实心蓝青胶囊 + 深字
++	inline unsigned int btnBg()        { return light() ? 0xDEDEDEFF : 0x42434AFF; }
++	inline unsigned int btnFocusBg()   { return accent(); }
++	inline unsigned int btnText()      { return text(); }
++	inline unsigned int btnFocusText() { return 0x102028FF; }
++}
++
++#endif // ES_CORE_UTILS_SWITCH_THEME_H
