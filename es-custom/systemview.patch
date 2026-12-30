@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..fc2dc8b 100644
+index a7eafe4..c32d7df 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2048,10 +2048,10 @@ index a7eafe4..fc2dc8b 100644
 +static void v168_playSound(const char* name);
 +static std::string v168UiFontPath();
 +static float v168BarCenterX(int i);
-+static inline float v168HomeCardS()  { return (float)Renderer::getScreenHeight() * 0.31f; }
-+static inline float v168HomePitch()  { return v168HomeCardS() + (float)Renderer::getScreenWidth() * 0.02f; }
-+static inline float v168HomeBaseX()  { return (float)Renderer::getScreenWidth() * 0.05f; }
-+static inline float v168HomeRowY()   { return (float)Renderer::getScreenHeight() * 0.27f; }
++static inline float v168HomeCardS()  { return (float)Renderer::getScreenHeight() * 0.356f; }
++static inline float v168HomePitch()  { return v168HomeCardS() + (float)Renderer::getScreenWidth() * 0.0109f; }
++static inline float v168HomeBaseX()  { return (float)Renderer::getScreenWidth() * 0.078f; }
++static inline float v168HomeRowY()   { return (float)Renderer::getScreenHeight() * 0.264f; }
  
  SystemView::SystemView(Window* window) : GuiComponent(window),
  	mViewNeedsReload(true),
@@ -2284,16 +2284,16 @@ index a7eafe4..fc2dc8b 100644
 +		{
 +			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { mBarFocus = false; refreshSwitchHelp(); }));
 +			prompts.push_back(HelpPrompt(BUTTON_OK, "打开", [this] { activateSwitchBar(mBarIndex); }));
-+						return prompts;
++			return prompts;
 +		}
-+		if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size())
-+		{
-+			const auto& t = mHomeTiles[mHomeCursor];
-+			prompts.push_back(HelpPrompt(BUTTON_OK, t.isMore ? "进入" : (t.appAction >= 0 ? "打开" : "启动"), [this] { activateSwitchHomeTile(mHomeCursor); }));
-+			if (!t.isMore && t.game != nullptr && t.appAction < 0)
-+				prompts.push_back(HelpPrompt("x", "选项", [this] { openSwitchHomeOptions(mHomeCursor); }));
-+		}
-+		prompts.push_back(HelpPrompt("y", "搜索", [this] { showQuickSearch(); }));
++		// Switch HOME 官方右下提示：[+] 选项   [A] 开始
++		prompts.push_back(HelpPrompt("+", "选项", [this] {
++			if (mHomeCursor >= 0 && mHomeCursor < (int)mHomeTiles.size() && mHomeTiles[mHomeCursor].game != nullptr && mHomeTiles[mHomeCursor].appAction < 0)
++				openSwitchHomeOptions(mHomeCursor);
++			else
++				mWindow->pushGui(new GuiMenu(mWindow));
++		}));
++		prompts.push_back(HelpPrompt(BUTTON_OK, "开始", [this] { activateSwitchHomeTile(mHomeCursor); }));
 +		return prompts;
 +	}
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
@@ -2371,7 +2371,7 @@ index a7eafe4..fc2dc8b 100644
 +		const float H = (float)Renderer::getScreenHeight();
 +
 +		// 右下圆形快捷栏：触摸单击即打开（保留快捷入口的一步直达体验）
-+		if (y >= H * 0.735f && y <= H * 0.865f)
++		if (y >= H * 0.695f && y <= H * 0.83f)
 +		{
 +			if (pressed)
 +			{
@@ -2379,7 +2379,7 @@ index a7eafe4..fc2dc8b 100644
 +				for (int i = 0; i < 7; i++)
 +				{
 +					const float cx = v168BarCenterX(i);
-+					if (x >= cx - W * 0.037f && x <= cx + W * 0.037f)
++					if (x >= cx - W * 0.034f && x <= cx + W * 0.034f)
 +					{
 +						mBarFocus = true;
 +						mBarIndex = i;
@@ -2464,7 +2464,7 @@ index a7eafe4..fc2dc8b 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1992,973 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1992,985 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2521,7 +2521,7 @@ index a7eafe4..fc2dc8b 100644
 +static float v168BarCenterX(int i)
 +{
 +	const float W = (float)Renderer::getScreenWidth();
-+	return W * 0.945f - (float)(V168_HOME_BAR_COUNT - 1 - i) * (W * 0.072f);
++	return W * 0.225f + (float)i * (W * 0.0703125f);
 +}
 +
 +void SystemView::buildSwitchHome()
@@ -2534,8 +2534,8 @@ index a7eafe4..fc2dc8b 100644
 +
 +	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png")
 +		? "/storage/.config/emulationstation/themes/New-Switch2" : "/usr/share/themes/New-Switch2";
-+	const std::string cardSprite = themeDir + "/_inc/ui/hos-card.png";
-+	const std::string frameSprite = themeDir + "/_inc/ui/hos-frame.png";
++	const std::string cardSprite = themeDir + "/_inc/ui/hos-sq-card.png";
++	const std::string frameSprite = themeDir + "/_inc/ui/hos-sq-frame.png";
 +	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
 +	const std::string fontPath = SwitchUI::fontPath();
@@ -2565,12 +2565,12 @@ index a7eafe4..fc2dc8b 100644
 +		mHomeTiles.push_back(t);
 +
 +		auto bg = std::make_shared<NinePatchComponent>(mWindow, cardSprite, SwitchUI::cardBg(), SwitchUI::cardBg());
-+		bg->setCornerSize(Vector2f(17.0f, 17.0f));
++		bg->setCornerSize(Vector2f(11.0f, 11.0f));
 +		mTileCardBgs.push_back(bg);
 +
 +		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ic->onShow();
-+		ic->setRoundCorners(0.06f);
++		ic->setRoundCorners(0.032f);
 +		ic->setImage(iconPath.empty() ? defaultGameCover : iconPath);
 +		ic->setColor(0xFFFFFFFF);
 +		ic->setAllowFading(false);
@@ -2725,9 +2725,10 @@ index a7eafe4..fc2dc8b 100644
 +	mHomeTouchDown = false;
 +
 +	mTileSelFrame = std::make_shared<NinePatchComponent>(mWindow, frameSprite, 0x00C3E3FF, 0x00000000);
-+	mTileSelFrame->setCornerSize(Vector2f(21.0f, 21.0f));
++	mTileSelFrame->setCornerSize(Vector2f(12.0f, 12.0f));
 +
-+	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(30, fontPath), SwitchUI::text(), ALIGN_LEFT);
++	mHomeTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), SwitchUI::accent(), ALIGN_CENTER);
++	mHomeTitle->setVerticalAlignment(ALIGN_CENTER);
 +	mHomeSub = std::make_shared<TextComponent>(mWindow, "", Font::get(20, fontPath), SwitchUI::textSub(), ALIGN_LEFT);
 +
 +	mFooterLine = std::make_shared<ImageComponent>(mWindow, true, false);
@@ -2847,7 +2848,7 @@ index a7eafe4..fc2dc8b 100644
 +
 +		const auto& t = mHomeTiles[i];
 +		const bool sel = (!mBarFocus && i == mHomeCursor);
-+		const float sz = sel ? cardS * 1.07f : cardS;
++		const float sz = sel ? cardS * 1.025f : cardS;
 +		const float cx = tileX + cardS * 0.5f;
 +		const float cy = rowY + cardS * 0.5f;
 +
@@ -2915,7 +2916,7 @@ index a7eafe4..fc2dc8b 100644
 +
 +		if (sel)
 +		{
-+			const float fsz = sz + 15.0f;
++			const float fsz = sz + 14.0f;
 +			mTileSelFrame->setCenterColor(0x00000000);
 +			mTileSelFrame->setEdgeColor(SwitchUI::accent());
 +			mTileSelFrame->setSize(fsz, fsz);
@@ -2941,17 +2942,14 @@ index a7eafe4..fc2dc8b 100644
 +		mHomeTitle->setText("Nintendo Switch");
 +		mHomeSub->setText("选择下方应用开始使用");
 +	}
-+	mHomeTitle->setColor(SwitchUI::text());
-+	mHomeTitle->setSize(W * 0.86f, H * 0.05f);
-+	mHomeTitle->setPosition(baseX, H * 0.62f);
++	mHomeTitle->setColor(SwitchUI::accent());
++	const float titleCx = mBarFocus ? (W * 0.5f) : (baseX + cardS * 0.5f);
++	mHomeTitle->setSize(W * 0.56f, H * 0.042f);
++	mHomeTitle->setPosition(titleCx - W * 0.28f, H * 0.198f);
 +	mHomeTitle->render(trans);
-+	mHomeSub->setColor(SwitchUI::textSub());
-+	mHomeSub->setSize(W * 0.86f, H * 0.038f);
-+	mHomeSub->setPosition(baseX, H * 0.675f);
-+	mHomeSub->render(trans);
 +
-+	const float dia = W * 0.048f;
-+	const float cy = H * 0.80f;
++	const float dia = H * 0.095f;
++	const float cy = H * 0.758f;
 +	for (int i = 0; i < 7; i++)
 +	{
 +		const float cx = v168BarCenterX(i);
@@ -2985,9 +2983,23 @@ index a7eafe4..fc2dc8b 100644
 +
 +	mFooterLine->setOrigin(0.0f, 0.0f);
 +	mFooterLine->setColor(SwitchUI::line());
-+	mFooterLine->setSize(W * 0.91f, 1.5f);
-+	mFooterLine->setPosition(W * 0.045f, H * 0.885f);
++	mFooterLine->setSize(W * 0.92f, 1.5f);
++	mFooterLine->setPosition(W * 0.04f, H * 0.899f);
 +	mFooterLine->render(trans);
++
++	if (!mHomeConsole)
++	{
++		mHomeConsole = std::make_shared<ImageComponent>(mWindow, true, false);
++		mHomeConsole->onShow();
++		mHomeConsole->setImage(SwitchUI::asset("icons/s2/controller.svg"));
++		mHomeConsole->setColor(SwitchUI::textSub());
++		mHomeConsole->setAllowFading(false);
++	}
++	mHomeConsole->setColor(SwitchUI::textSub());
++	mHomeConsole->setOrigin(0.5f, 0.5f);
++	mHomeConsole->setMaxSize(W * 0.044f, H * 0.028f);
++	mHomeConsole->setPosition(W * 0.064f, H * 0.948f);
++	mHomeConsole->render(trans);
 +
 +	if (mPowerMenuOpen)
 +		v168RenderPowerMenu();
@@ -3439,7 +3451,7 @@ index a7eafe4..fc2dc8b 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..ab7b38d 100644
+index 407aaf4..5b37eae 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -3467,7 +3479,7 @@ index 407aaf4..ab7b38d 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +141,83 @@ private:
+@@ -137,6 +141,84 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3510,6 +3522,7 @@ index 407aaf4..ab7b38d 100644
 +	std::shared_ptr<TextComponent> mHomeTitle;
 +	std::shared_ptr<TextComponent> mHomeSub;
 +	std::shared_ptr<ImageComponent> mFooterLine;
++	std::shared_ptr<ImageComponent> mHomeConsole;
 +
 +	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
 +	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
@@ -3552,10 +3565,16 @@ index 407aaf4..ab7b38d 100644
  
  #endif // ES_APP_VIEWS_SYSTEM_VIEW_H
 diff --git a/es-app/src/views/ViewController.cpp b/es-app/src/views/ViewController.cpp
-index 59153c8..f0080d3 100644
+index 59153c8..59ab06a 100644
 --- a/es-app/src/views/ViewController.cpp
 +++ b/es-app/src/views/ViewController.cpp
-@@ -350,6 +350,20 @@ void ViewController::playViewTransition(bool forceImmediate)
+@@ -1,4 +1,5 @@
+ #include "views/ViewController.h"
++#include "utils/SwitchTheme.h"
+ 
+ #include "animations/Animation.h"
+ #include "animations/LambdaAnimation.h"
+@@ -350,6 +351,20 @@ void ViewController::playViewTransition(bool forceImmediate)
  	if (mCurrentView)
  		mCurrentView->onShow();
  
@@ -3576,7 +3595,7 @@ index 59153c8..f0080d3 100644
  	Vector3f target(Vector3f::Zero());
  	if(mCurrentView)
  		target = mCurrentView->getPosition();
-@@ -729,6 +743,10 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
+@@ -729,6 +744,10 @@ std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* syste
  		}
  	}
  
@@ -3587,18 +3606,19 @@ index 59153c8..f0080d3 100644
  	if (viewPreference.compare("basic") == 0)
  		selectedViewType = BASIC;
  	else if (viewPreference.compare("detailed") == 0)
-@@ -1292,7 +1310,8 @@ std::vector<HelpPrompt> ViewController::getHelpPrompts()
+@@ -1292,7 +1311,9 @@ std::vector<HelpPrompt> ViewController::getHelpPrompts()
  
  	prompts = mCurrentView->getHelpPrompts();
  
 -	if (!UIModeController::getInstance()->isUIModeKid())
 +	auto* v168Sv = dynamic_cast<SystemView*>(mCurrentView.get());
 +	if (!UIModeController::getInstance()->isUIModeKid() && !(v168Sv && v168Sv->v168OverlayMenuOpen()))
++		if (!SwitchUI::active())
  		prompts.push_back(HelpPrompt("start", _("MENU"), [&] { mWindow->pushGui(new GuiMenu(mWindow)); }));
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..bb8d51e 100644
+index ceb4e6e..5b0a0c1 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,25 @@
@@ -3675,7 +3695,7 @@ index ceb4e6e..bb8d51e 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +266,559 @@ void BasicGameListView::onShow()
+@@ -224,4 +266,556 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -3724,15 +3744,15 @@ index ceb4e6e..bb8d51e 100644
 +
 +static float v168GridTileS()
 +{
-+	return (float)Renderer::getScreenHeight() * 0.265f;
++	return (float)Renderer::getScreenHeight() * 0.255f;
 +}
 +static float v168GridPitchX()
 +{
-+	return v168GridTileS() + (float)Renderer::getScreenWidth() * 0.02f;
++	return v168GridTileS() + (float)Renderer::getScreenWidth() * 0.018f;
 +}
 +static float v168GridPitchY()
 +{
-+	return v168GridTileS() + (float)Renderer::getScreenHeight() * 0.038f;
++	return v168GridTileS() + (float)Renderer::getScreenHeight() * 0.032f;
 +}
 +static float v168GridOriginX()
 +{
@@ -3741,7 +3761,7 @@ index ceb4e6e..bb8d51e 100644
 +}
 +static float v168GridRow0Y()
 +{
-+	return (float)Renderer::getScreenHeight() * 0.135f;
++	return (float)Renderer::getScreenHeight() * 0.155f;
 +}
 +
 +static void v168GridPageButtonRect(int btn, float& bx, float& by, float& bw, float& bh)
@@ -3849,6 +3869,8 @@ index ceb4e6e..bb8d51e 100644
 +
 +	Renderer::setMatrix(trans);
 +	Renderer::drawRect(0.0f, 0.0f, W, H, SwitchUI::bg(), SwitchUI::bg(), false);
++	Renderer::drawRect(W * 0.03f, H * 0.122f, W * 0.94f, 1.5f, SwitchUI::line(), SwitchUI::line(), false);
++	Renderer::drawRect(W * 0.03f, H * 0.899f, W * 0.94f, 1.5f, SwitchUI::line(), SwitchUI::line(), false);
 +
 +	const int n = (int)mGridItems.size();
 +	const int ci = n > 0 ? std::max(0, std::min(n - 1, mList.getCursorIndex())) : 0;
@@ -4006,13 +4028,13 @@ index ceb4e6e..bb8d51e 100644
 +	mGridInfoTitle->setColor(SwitchUI::text());
 +	mGridInfoTitle->setText(title);
 +	mGridInfoTitle->setSize(W * 0.89f, H * 0.055f);
-+	mGridInfoTitle->setPosition(W * 0.055f, H * 0.745f);
++	mGridInfoTitle->setPosition(W * 0.05f, H * 0.752f);
 +	mGridInfoTitle->render(trans);
 +
 +	mGridInfoSub->setColor(SwitchUI::textSub());
 +	mGridInfoSub->setText(sub);
 +	mGridInfoSub->setSize(W * 0.89f, H * 0.04f);
-+	mGridInfoSub->setPosition(W * 0.055f, H * 0.805f);
++	mGridInfoSub->setPosition(W * 0.05f, H * 0.808f);
 +	mGridInfoSub->render(trans);
 +
 +	mGridFooterLine->setColor(SwitchUI::line());
@@ -4054,17 +4076,12 @@ index ceb4e6e..bb8d51e 100644
 +	if (!mSwitchGrid)
 +		return ISimpleGameListView::getHelpPrompts();
 +
++	// Switch All Software 官方右下提示：[+] 选项   [B] 返回   [A] 启动（B 在 A 左）
 +	std::vector<HelpPrompt> prompts;
 +	FileData* cur = getCursor();
-+	if (cur != nullptr && !cur->isPlaceHolder())
-+	{
-+		const bool folder = (cur->getType() == FOLDER);
-+		prompts.push_back(HelpPrompt(BUTTON_OK, folder ? "打开" : "启动", [this] { launchSelectedGame(); }));
-+		if (cur->getType() == GAME)
-+			prompts.push_back(HelpPrompt("x", "选项", [this] { showSelectedGameOptions(); }));
-+	}
-+	prompts.push_back(HelpPrompt("y", "搜索", [this] { showQuickSearch(); }));
++	prompts.push_back(HelpPrompt("+", "选项", [this] { showSelectedGameOptions(); }));
 +	prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { goBack(); }));
++	prompts.push_back(HelpPrompt(BUTTON_OK, (cur && cur->getType() == FOLDER) ? "打开" : "启动", [this] { launchSelectedGame(); }));
 +	return prompts;
 +}
 +
@@ -4327,7 +4344,7 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..c64388d 100644
+index 6b10fc8..f36b154 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
 @@ -1,4 +1,11 @@
@@ -4411,7 +4428,7 @@ index 6b10fc8..c64388d 100644
 +	{
 +		auto ord = [](const HelpPrompt& p) -> int {
 +			const std::string& k = p.first;
-+			if (k == "start") return 0;
++			if (k == "+" || k == "start") return 0;
 +			if (k == "select") return 1;
 +			if (k == "up/down/left/right") return 2;
 +			if (k == "up/down") return 3;
@@ -4546,16 +4563,17 @@ index 7dba36c..6927a0a 100644
  	else
  	{
 diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
-index 62af564..d74b216 100644
+index 62af564..9d06eb2 100644
 --- a/es-core/src/components/ComponentList.cpp
 +++ b/es-core/src/components/ComponentList.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "components/ComponentList.h"
++#include "renderers/Renderer.h"
 +#include "utils/SwitchTheme.h"
  #include "LocaleES.h"
  #include "TextToSpeech.h"
  
-@@ -10,8 +11,17 @@
+@@ -10,8 +12,17 @@
  
  #define TOTAL_HORIZONTAL_PADDING_PX 20
  
@@ -4574,7 +4592,7 @@ index 62af564..d74b216 100644
  	mHotRow = -1;
  	mPressedRow = -1;
  	mPressedPoint = Vector2i(-1, -1);
-@@ -364,11 +374,41 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+@@ -364,11 +375,43 @@ void ComponentList::render(const Transform4x4f& parentTrans)
  
  				if (selectorColor != bgColor && (selectorColor & 0xFF) != 0)
  				{
@@ -4597,6 +4615,8 @@ index 62af564..d74b216 100644
 +						mSelRowFrame.setPosition(sx, sy);
 +						mSelRowFrame.setSize(sw, sh);
 +						mSelRowFrame.render(trans);
++						Renderer::setMatrix(trans);
++						Renderer::drawRect(sx + 11.0f, sy + 12.0f, 4.0f, (sh > 28.0f ? sh - 24.0f : 4.0f), SwitchUI::accent(), SwitchUI::accent(), false);
 +					}
 +					else
 +					{
@@ -4617,7 +4637,7 @@ index 62af564..d74b216 100644
  				}
  			}
  
-@@ -395,7 +435,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+@@ -395,7 +438,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
  				else
  				{
  					if (!mReadOnly && entry.data.selectable && mFocused && i == mCursor)
@@ -4626,7 +4646,7 @@ index 62af564..d74b216 100644
  					else
  						element.component->setColor(textColor);
  				}
-@@ -416,7 +456,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+@@ -416,7 +459,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
  		it->render(trans);
  
  	// draw separators
@@ -4635,7 +4655,7 @@ index 62af564..d74b216 100644
  	{		
  		Renderer::setMatrix(trans);
  
-@@ -463,8 +503,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -463,8 +506,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  	int sz = row.elements.size();
  	if (sz == 0)
  		return 0;
@@ -4644,7 +4664,7 @@ index 62af564..d74b216 100644
  
  	// returns the highest component height found in the row
  	float height = 0;
-@@ -476,6 +514,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -476,6 +517,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  			height = h;
  	}
  
@@ -4655,7 +4675,7 @@ index 62af564..d74b216 100644
  	return height;
  }
  
-@@ -500,7 +542,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -500,7 +545,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  	// assumes updateElementSize has already been called
  	float rowHeight = getRowHeight(row);
  
@@ -4664,7 +4684,7 @@ index 62af564..d74b216 100644
  	for(unsigned int i = 0; i < row.elements.size(); i++)
  	{
  		const auto comp = row.elements.at(i).component;
-@@ -513,7 +555,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -513,7 +558,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  
  void ComponentList::updateElementSize(const ComponentListRow& row)
  {
@@ -4695,7 +4715,7 @@ index ead7e2d..cbfa19e 100644
  	int		  mPressedRow;
  	Vector2i  mPressedPoint;
 diff --git a/es-core/src/components/HelpComponent.cpp b/es-core/src/components/HelpComponent.cpp
-index dba3764..bb2e679 100644
+index dba3764..155b337 100644
 --- a/es-core/src/components/HelpComponent.cpp
 +++ b/es-core/src/components/HelpComponent.cpp
 @@ -1,4 +1,5 @@
@@ -4734,7 +4754,21 @@ index dba3764..bb2e679 100644
  		
  		if (is43screen)
  		{
-@@ -254,6 +265,12 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+@@ -161,6 +172,13 @@ std::shared_ptr<TextureResource> HelpComponent::getIconTexture(const std::string
+ 	if (it != mIconCache.cend())
+ 		return it->second;
+ 
++	if (name == "+")
++	{
++		auto tp = TextureResource::get(SwitchUI::asset("icons/plus-badge.svg"), false, false, true);
++		mIconCache[name] = tp;
++		return tp;
++	}
++
+ 	auto itMap = mStyle.iconMap.find(name);
+ 	if (itMap != mStyle.iconMap.end() && ResourceManager::getInstance()->fileExists(itMap->second))
+ 	{
+@@ -254,6 +272,12 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
  		Transform4x4f trans = parentTransform * getTransform() * mGrid->getTransform();
  
  		auto rect = Renderer::getScreenRect(trans, mGrid->getSize(), true);
@@ -4747,7 +4781,7 @@ index dba3764..bb2e679 100644
  
  		if (mStyle.font->getHeight(1.5f) > Renderer::getScreenHeight() - mGrid->getPosition().y())
  			rect.h = Renderer::getScreenHeight() - rect.y;
-@@ -283,6 +300,8 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
+@@ -283,6 +307,8 @@ bool HelpComponent::hitTest(int x, int y, Transform4x4f& parentTransform, std::v
  			int width = mGrid->getColWidth(i) + mGrid->getColWidth(i + 1) + mGrid->getColWidth(i + 2) + mGrid->getColWidth(i + 3);
  
  			auto rcItem = Renderer::getScreenRect(trans, Vector2f(width, rect.h), true);
@@ -4757,7 +4791,7 @@ index dba3764..bb2e679 100644
  			{
  				mHotItem = i / 4;
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 3d05e67..b382cda 100644
+index 3d05e67..81950a4 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
 @@ -1,4 +1,5 @@
@@ -4766,7 +4800,16 @@ index 3d05e67..b382cda 100644
  #include "components/ButtonComponent.h"
  #include "components/MultiLineMenuEntry.h"
  #include "TextToSpeech.h"
-@@ -182,7 +183,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+@@ -127,6 +128,8 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
+ 
+ void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName)
+ {
++	if (SwitchUI::active())
++		return;
+ 	if (iconName.empty())
+ 		return;
+ 		
+@@ -182,7 +185,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
  
  	addMenuIcon(mWindow, row, iconName);
  
@@ -4775,7 +4818,7 @@ index 3d05e67..b382cda 100644
  	row.addElement(text, true);
  
  	if (EsLocale::isRTL())
-@@ -213,7 +214,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+@@ -213,7 +216,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
  		row.addElement(std::make_shared<MultiLineMenuEntry>(mWindow, Utils::String::toUpper(label), description, multiLine), true);
  	}
  	else
@@ -4784,7 +4827,7 @@ index 3d05e67..b382cda 100644
  
  	if (comp != nullptr)
  		row.addElement(comp, false);
-@@ -260,7 +261,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+@@ -260,7 +263,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
  
  void MenuComponent::setTitle(const std::string& title, const std::shared_ptr<Font>& font)
  {
@@ -4793,7 +4836,7 @@ index 3d05e67..b382cda 100644
  	
  	if (font != nullptr)
  		mTitle->setFont(font);
-@@ -335,7 +336,7 @@ void MenuComponent::setSubTitle(const std::string& text)
+@@ -335,7 +338,7 @@ void MenuComponent::setSubTitle(const std::string& text)
  		auto theme = ThemeData::getMenuTheme();
  
  		mSubtitle = std::make_shared<TextComponent>(mWindow, 
@@ -4802,7 +4845,7 @@ index 3d05e67..b382cda 100644
  			theme->TextSmall.font, theme->TextSmall.color, ALIGN_CENTER);
  
  		mHeaderGrid->setEntry(mSubtitle, Vector2i(0, 1), false, true);
-@@ -424,11 +425,18 @@ void MenuComponent::onSizeChanged()
+@@ -424,11 +427,18 @@ void MenuComponent::onSizeChanged()
  {
  	GuiComponent::onSizeChanged();
  
@@ -4823,7 +4866,7 @@ index 3d05e67..b382cda 100644
  
  	if (mTabs == nullptr || mTabs->size() == 0)
  		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +446,25 @@ void MenuComponent::onSizeChanged()
+@@ -438,7 +448,25 @@ void MenuComponent::onSizeChanged()
  		mGrid.setRowHeight(1, titleHeight * 2);
  	}
  
