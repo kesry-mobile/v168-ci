@@ -83,8 +83,8 @@
             <text ifSubset="username:cheevos">${global.cheevos.username}</text>
             <text ifSubset="username:netplay">${global.netplay.username}</text>
             <visible ifSubset="username:none">false</visible>
-            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
-            <fontSize>0.03</fontSize>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.027</fontSize>
             <color>${textColor}</color>
             <alignment>left</alignment>
             <zIndex>101</zIndex>
@@ -110,8 +110,8 @@
             </batteryIcon>
             <batteryText name="s2-battery-text" extra="true">
                 <color>${textColor}</color>
-                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
-                <fontSize>0.026</fontSize>
+                <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+                <fontSize>0.027</fontSize>
             </batteryText>
             <networkIcon name="s2-network" extra="true">
                 <maxSize>1 1</maxSize>
@@ -121,7 +121,7 @@
             </networkIcon>
             <clock name="s2-clock" extra="true">
                 <color>${textColor}</color>
-                <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
+                <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
                 <fontSize>0.03</fontSize>
             </clock>
         </stackpanel>
@@ -145,14 +145,13 @@
         </image>
 
         <helpsystem name="help">
-            <!-- Alinhada à esquerda: a ajuda da lista de jogos é longa e,
-                 ancorada à direita, saía da tela no Batocera -->
+            <!-- V168：底部分隔线(0.875H)下方的原生按键提示，支持手柄按键与触摸点击 -->
             <origin>0 0.5</origin>
-            <pos>0.04 0.94</pos>
+            <pos>0.045 0.935</pos>
             <textColor>${textColor}</textColor>
             <iconColor>${textColor}</iconColor>
-            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
-            <fontSize>0.023</fontSize>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.027</fontSize>
         </helpsystem>
 
         <!-- Fundo de fanart/vídeo (opcional, só nas listas de jogos) -->
@@ -179,52 +178,54 @@
     </view>
 
     <view name="basic">
-        <textlist name="textlist">
+        <textlist name="gamelist">
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
             <fontSize>0.033</fontSize>
-            <selectorColor>00E5CC38</selectorColor>
-            <selectorColorEnd>00E5CC38</selectorColorEnd>
-            <selectedColor>00E5CCFF</selectedColor>
+            <primaryColor>F4F5F8</primaryColor>
+            <selectorColor>00C3E338</selectorColor>
+            <selectorColorEnd>00C3E338</selectorColorEnd>
+            <selectedColor>00C3E3FF</selectedColor>
         </textlist>
     </view>
 
-    <!-- ===== Menu do Batocera (START) no estilo Switch 2 ===== -->
+    <!-- ===== Switch 风格全屏设置菜单（Noto Sans CJK 中英统一字形 + 宽松行距 + 柔青选中条） ===== -->
     <view name="menu">
         <menuBackground name="menubg">
-            <color>1B1E24FF</color>
+            <color>${menuBgColor}</color>
             <cornerSize>0 0</cornerSize>
-            <scrollbarColor>00E5CCFF</scrollbarColor>
+            <scrollbarColor>00C3E3FF</scrollbarColor>
         </menuBackground>
         <menuText name="menutitle">
-            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
-            <fontSize>0.042</fontSize>
-            <color>F2F3F5FF</color>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.044</fontSize>
+            <color>${textColor}</color>
         </menuText>
         <menuGroup name="menugroup">
-            <fontPath>${themePath}/_inc/fonts/Nunito-ExtraBold.ttf</fontPath>
-            <fontSize>0.026</fontSize>
-            <color>00E5CCFF</color>
-            <separatorColor>2B2D35FF</separatorColor>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.028</fontSize>
+            <color>00C3E3FF</color>
+            <separatorColor>3C3E45</separatorColor>
             <backgroundColor>00000000</backgroundColor>
-            <lineSpacing>2</lineSpacing>
+            <lineSpacing>1.4</lineSpacing>
         </menuGroup>
         <menuText name="menutext">
-            <fontPath>${themePath}/_inc/fonts/Nunito-SemiBold.ttf</fontPath>
-            <fontSize>0.032</fontSize>
-            <color>F2F3F5FF</color>
-            <separatorColor>2B2D35FF</separatorColor>
-            <selectorColor>00E5CC38</selectorColor>
-            <selectorColorEnd>00E5CC38</selectorColorEnd>
-            <selectedColor>00E5CCFF</selectedColor>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.033</fontSize>
+            <color>${textColor}</color>
+            <separatorColor>3A3B42</separatorColor>
+            <selectorColor>00C3E338</selectorColor>
+            <selectorColorEnd>00C3E338</selectorColorEnd>
+            <selectedColor>00C3E3FF</selectedColor>
         </menuText>
         <menuTextSmall name="menutextsmall">
-            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
-            <fontSize>0.024</fontSize>
-            <color>A3A6AEFF</color>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.026</fontSize>
+            <color>${text2Color}</color>
         </menuTextSmall>
         <menuText name="menufooter">
-            <fontPath>${themePath}/_inc/fonts/Nunito-Regular.ttf</fontPath>
-            <fontSize>0.023</fontSize>
-            <color>A3A6AEFF</color>
+            <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
+            <fontSize>0.025</fontSize>
+            <color>${text2Color}</color>
         </menuText>
         <menuTextEdit name="menutextedit">
             <inactive>${themePath}/_inc/icons/menu-textinput.png</inactive>

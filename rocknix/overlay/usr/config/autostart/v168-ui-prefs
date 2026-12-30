@@ -8,9 +8,9 @@
 #    而 ES 的 isMappedLike("left") 只查 left 或 leftanalogleft，导致十字键能动、左模拟摇杆推不动菜单。
 #    另给 ShanWan Q34（精确 GUID ...11010000）补一份完整 XInput 映射块（仅在该块不存在时添加）。
 #
-# 通过 v4 标记只执行一次（兼容旧版本已留下 v2/v3 标记或从未写入过上述项的情况），
-# 之后用户在 ES 里手动修改不会再被覆盖。
-MARK=/storage/.cache/.v168-ui-prefs-v4
+# 通过标记只执行一次；v5 额外把升级设备（刷 rootfs 不清 /storage）一次性切到重构后的 New-Switch2
+# Switch 首页与 Switch 网格列表、全屏菜单和原生底部帮助提示（之后用户在 ES 里手动修改不会再被覆盖）。
+MARK=/storage/.cache/.v168-ui-prefs-v5
 [ -f "$MARK" ] && exit 0
 
 mkdir -p /storage/.cache /storage/.config/emulationstation
@@ -29,13 +29,25 @@ if os.path.isfile(cfg):
 else:
     s = '<?xml version="1.0"?>\n<config>\n</config>\n'
 
-entry = '<bool name="InvertButtons" value="false" />'
-if re.search(r'<bool name="InvertButtons"[^>]*/>', s):
-    s = re.sub(r'<bool name="InvertButtons"[^>]*/>', entry, s, count=1)
-elif "</config>" in s:
-    s = s.replace("</config>", "\t" + entry + "\n</config>", 1)
-else:
-    s = s.rstrip() + "\n\t" + entry + "\n</config>\n"
+def set_cfg_entry(text, tag, name, value):
+    new_el = '<%s name="%s" value="%s" />' % (tag, name, value)
+    pat = r'<(?:bool|string|int) name="%s"[^>]*/>' % re.escape(name)
+    if re.search(pat, text):
+        return re.sub(pat, new_el, text, count=1)
+    if "</config>" in text:
+        return text.replace("</config>", "\t" + new_el + "\n</config>", 1)
+    return text.rstrip() + "\n\t" + new_el + "\n</config>\n"
+
+# v5：一次性统一手柄确认/返回与新 Switch UI 默认项
+for tag, name, value in [
+    ("bool", "InvertButtons", "false"),
+    ("string", "ThemeSet", "New-Switch2"),
+    ("string", "GamelistViewStyle", "basic"),
+    ("string", "FullScreenMenu", "true"),
+    ("bool", "ShowHelpPrompts", "true"),
+    ("bool", "EnableSounds", "true"),
+]:
+    s = set_cfg_entry(s, tag, name, value)
 
 open(cfg, "w", encoding="utf-8").write(s)
 
@@ -103,6 +115,7 @@ PYEOF
 rc=$?
 if [ "$rc" -eq 0 ]; then
   touch "$MARK"
-  echo "v168: applied ui input prefs v4 (InvertButtons=false, analog stick nav mapping)" >/dev/kmsg
+  rm -f /storage/.cache/.v168-ui-prefs-v2 /storage/.cache/.v168-ui-prefs-v3 /storage/.cache/.v168-ui-prefs-v4
+  echo "v168: applied ui prefs v5 (Switch UI defaults, InvertButtons=false, analog stick nav)" >/dev/kmsg
 fi
 exit 0

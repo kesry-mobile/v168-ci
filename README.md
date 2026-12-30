@@ -28,8 +28,9 @@ rootfs/          用户态集成包：initramfs 的 init（rescue 用）+ debian
                  apt 装 packages.list、装模块/WMT 固件(/etc/firmware)/wmtctl/overlay、打 ext4 +
                  Android sparse 镜像）
 rocknix/         ROCKNIX（复古游戏系统）移植版出包：build-rootfs.sh（官方 H700 发布包的 SYSTEM + V168 的
-                 模块 / 固件 / 设备配置 → squashfs → ext4 → sparse）、extract_initramfs.py、
-                 check_kernel_config.py、overlay/（V168 设备 quirk 与 systemd 服务）
+                 模块 / 固件 / 设备配置 + 定制 Switch UI 的 EmulationStation + New-Switch2 主题 → squashfs → ext4 → sparse）、
+                 extract_initramfs.py、check_kernel_config.py、prebuilt/emulationstation（es-custom 分支编译的定制 ES）、
+                 overlay/（V168 设备 quirk 与 systemd 服务）
 workflows/       可执行的操作流程（刷机、构建、回滚）
 .github/         CI 工作流：`build.yml`（7.0.10 内核：内核 + zimage64 shim + initramfs + boot.img + Debian 13 rootfs，
                   artifact `v168-build` / `v168-modules` / `v168-rootfs`）、`build-7.3.9.yml`（7.3.9 内核，

@@ -3,13 +3,25 @@
 本仓库专门用于修改我们 V168（ROCKNIX）上的 Switch 风格主界面主题，基于
 [amaro-netto/Batocera_Switch_Thema_2](https://github.com/amaro-netto/Batocera_Switch_Thema_2)（CC0 协议）修改，原版权声明保留。
 
+## V168 分工说明（重要）
+
+本主题只随 V168 的定制 EmulationStation（`rocknix/prebuilt/emulationstation`，补丁在 `es-custom` 分支）生效原生 Switch 界面：
+
+- 首页大封面软件横排、游戏 5×2 方形封面网格列表、右下圆形快捷栏、电源菜单由定制 ES 的 C++ 直接绘制，
+  触发标记是 `_inc/components/system.xml` 里的 `<image name="swbar1" ...>`。因此 `system.xml` 里**不要**再加额外的静态 extra（`extra="static"`），
+  否则会和 C++ 自绘画面叠在一起。C++ 自绘只白名单渲染 `common.xml` 里的 5 个顶栏/背景静态元素：
+  `s2-bg`、`s2-avatar-ring`、`s2-avatar`、`s2-username`、`s2-status`。
+- 菜单与字体：`_inc/components/common.xml` 的 `menu` / `helpsystem` 以及顶栏文字统一用
+  `/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf`（中英同字体，避免 Nunito 与中文回退字形基线不一）；主色为 Switch 蓝青 `#00C3E3`。
+
 ## 目录里是什么
 
 - `theme.xml`：主题入口，声明了 `defaultView` 和各个 `<include>`。
-- `_inc/components/system.xml`：**最外层机种卡片那一排**的布局（卡片位置、边框、图标、顶部栏等）。
-- `_inc/views/`：`gamecarousel`（横排卡片）、`grid`（网格列表）和 `basic`/`detailed` 视图的布局。
-- `_inc/components/common.xml`、`gameinfo.xml`：公共组件、卡片下方信息和统计小图标。
-- `_inc/config/options.xml`、`colors.xml`、`layout.xml`：主题选项、颜色、尺寸。
+- `_inc/components/system.xml`：Switch 首页开关标记 `swbar1` 与 ES 内部基础机种元素（首页本体由 C++ 自绘）。
+- `_inc/views/`：`gamecarousel` / `grid` / `basic` / `detailed` 等视图 XML（New-Switch2 下游戏列表由 C++ 自绘网格，切到其它主题才用原视图）。
+- `_inc/components/common.xml`：背景渐变、左上角头像与用户名、右上角时钟/Wi-Fi/电量（`s2-status`）、底部帮助提示（`help`）和 Switch 全屏菜单配色字体。
+- `_inc/config/options.xml`、`colors.xml`、`layout.xml`：主题选项、颜色、尺寸（顶栏头像变量仍来自 `layout.xml`）。
+- `_inc/bar/`、`_inc/ui/`：C++ 首页/网格直接读取的圆图标、圆底、`tile-card.png` 圆角卡片底、`tile-frame.png` 选中描边、`pill.png` 胶囊按钮与音效素材。
 - `_inc/lang/strings.xml`：主题里显示的文字（默认 `<variables>` 块就是中文界面看到的文字）。
 
 ## 不用刷机，直接同步到手机看效果

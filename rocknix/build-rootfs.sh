@@ -26,7 +26,7 @@ STUBS_DIR="${SCRIPT_DIR}/stubs"
 DTB=""
 KERNEL_IMAGE=""
 THEMES_SRC=""      # fetch-themes.sh 的输出目录；不给就不装社区主题
-DEFAULT_THEME="New-Switch2"     # 默认主题：New Switch 2（原生使用本分支支持的 gamecarousel 与菜单圆形图标）
+DEFAULT_THEME="New-Switch2"     # 默认主题：New Switch 2（配合 V168 定制 ES 的原生 Switch 首页与方形封面网格列表）
 OVERLAY_TARBALL=""  # libretro/common-overlays 的源码包（取触摸手柄覆盖层用）；不给就不装
 OVERLAY_COMMIT=ea3f2bf187ae814fdd90431cf796dfe1438cf98c   # 与 ROCKNIX 的 retroarch-overlays 包同一个提交
 OVERLAY_SHA256=4025f26129d3278aa650acffab6a7823c79299d0de0dd9e2599440fb47e649dd
@@ -163,8 +163,8 @@ $SUDO chmod 0644 "$SYS/usr/lib/v168-migupad/migu_proto.py"
 [ -e "$SYS/usr/bin/python3" ] || die "SYSTEM 里没有 /usr/bin/python3（咪咕中间层依赖它）"
 PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/test-migupad.py" "$SYS/usr/lib/v168-migupad"
 $SUDO find "$SYS/usr/lib/v168-migupad" -type d -name '__pycache__' -prune -exec rm -rf {} +
-# V168 定制 EmulationStation（原生 Switch 首页控制条 + 合集游戏展开），二进制已在真机验收
-PATCHED_ES_SHA256="e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190"
+# V168 定制 EmulationStation（原生 Switch 大封面首页 + Switch 封面网格列表 + 宽松 Switch 菜单），二进制由 es-custom 分支 CI 编译并核对哈希
+PATCHED_ES_SHA256="b54cec34eb37db679061785818ff4fb211298fd51a87d41c43a371269ffce75c"
 [ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
 $SUDO install -m 0755 "${SCRIPT_DIR}/prebuilt/emulationstation" "$SYS/usr/bin/emulationstation"
 [ "$(sha256sum "$SYS/usr/bin/emulationstation" | cut -d' ' -f1)" = "$PATCHED_ES_SHA256" ] || die "usr/bin/emulationstation sha256 与已验收的定制 ES 不一致"
@@ -280,11 +280,11 @@ fi
 [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] || die "缺 New-Switch2 的视图文件"
 { ls "$THEMES_DIR" | grep -v '\.txt$'; } | sort -u | $SUDO tee "$THEMES_DIR/v168-theme-sets.txt" >/dev/null
 $SUDO grep -q '^</config>$' "$ES_CFG" || die "es_settings.cfg 里找不到 </config>（上游变了？）"
-$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d; /name="CollectionSystemsAuto"/d; /name="UseOSK"/d; /name="EnableSounds"/d; /name="FullScreenMenu"/d; /name="InvertButtons"/d' "$ES_CFG"
+$SUDO sed -i '/name="ThemeSet"/d; /name="Language"/d; /name="Scraper"/d; /name="ScraperRegion"/d; /name="DisabledManualScrapers"/d; /name="ScrapeVideos"/d; /name="ScrapeManual"/d; /name="CollectionSystemsAuto"/d; /name="UseOSK"/d; /name="EnableSounds"/d; /name="FullScreenMenu"/d; /name="InvertButtons"/d; /name="GamelistViewStyle"/d; /name="ShowHelpPrompts"/d' "$ES_CFG"
 # 元数据抓取：国内网络下 TheGamesDB/ArcadeDB 不可达、IGDB 需用户自填 OAuth 密钥，默认只用 ScreenScraper；
 # 区域留 AUTO（配合 system.language=zh_CN 自动按中文简介和 cn 国行封面查找）；默认不拉视频和 PDF 说明书避免大文件卡死
 # CollectionSystemsAuto=all：ES 的快捷搜索走 SystemData::getSystem("all")，不启用这个合集搜索点了没反应；UseOSK=true：本机没有实体键盘，搜索/输入必须用屏幕键盘；EnableSounds=true：开启导航音效（主题 New-Switch2 的 move/select/open 提示音，首页自绘导航也播放）
-$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"grid\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n\t<string name=\"CollectionSystemsAuto\" value=\"all\" />\n\t<bool name=\"UseOSK\" value=\"true\" />\n\t<bool name=\"EnableSounds\" value=\"true\" />\n\t<string name=\"FullScreenMenu\" value=\"true\" />\n\t<bool name=\"InvertButtons\" value=\"false\" />\n</config>|" "$ES_CFG"
+$SUDO sed -i "s|^</config>$|\t<string name=\"ThemeSet\" value=\"$DEFAULT_THEME\" />\n\t<string name=\"Language\" value=\"zh_CN\" />\n\t<string name=\"GamelistViewStyle\" value=\"basic\" />\n\t<bool name=\"ShowHelpPrompts\" value=\"true\" />\n\t<string name=\"Scraper\" value=\"ScreenScraper\" />\n\t<string name=\"ScraperRegion\" value=\"\" />\n\t<string name=\"DisabledManualScrapers\" value=\"TheGamesDB;HfsDB;IGDB;ArcadeDB\" />\n\t<bool name=\"ScrapeVideos\" value=\"false\" />\n\t<bool name=\"ScrapeManual\" value=\"false\" />\n\t<string name=\"CollectionSystemsAuto\" value=\"all\" />\n\t<bool name=\"UseOSK\" value=\"true\" />\n\t<bool name=\"EnableSounds\" value=\"true\" />\n\t<string name=\"FullScreenMenu\" value=\"true\" />\n\t<bool name=\"InvertButtons\" value=\"false\" />\n</config>|" "$ES_CFG"
 log "默认主题 $DEFAULT_THEME，默认语言 zh_CN："
 $SUDO cat "$ES_CFG"
 
@@ -638,7 +638,9 @@ switch_theme_ok() {
   [ -f "$THEMES_DIR/New-Switch2/theme.xml" ] && [ -f "$THEMES_DIR/New-Switch2/_inc/views/home.xml" ] && \
   [ -f "$SYS/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf" ] && \
   grep -q 'New-Switch2' "$THEMES_DIR/v168-theme-sets.txt" && \
-  $SUDO grep -q '<string name="Language" value="zh_CN" />' "$ES_CFG"
+  $SUDO grep -q '<string name="Language" value="zh_CN" />' "$ES_CFG" && \
+  grep -q 'name="swbar1"' "$THEMES_DIR/New-Switch2/_inc/components/system.xml" && \
+  grep -q 'NotoSansCJKsc-Regular.otf' "$THEMES_DIR/New-Switch2/_inc/components/common.xml"
 }
 overlay_images_present() {
   local img

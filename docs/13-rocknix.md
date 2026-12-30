@@ -166,21 +166,23 @@ V168 版的调整（`overlay/usr/bin/start_portmaster.sh` 覆盖官方脚本）�
 - **字体**：镜像自带 `NotoSansCJKsc-Regular.otf`。EmulationStation 在主字体缺字时用它补字；内置主题在语言为中文时
   整体换成这个字体（见下）。RetroArch 的菜单（游戏里按快捷键进的那个）不跟着系统语言走，所以另外把它的默认
   `retroarch.cfg` 改成简体中文，并把 ozone 菜单、XMB 菜单和屏幕提示的字体换成 Noto Sans CJK SC。
-- **主题**：镜像内置 Art Book Next（`/usr/share/themes/es-theme-art-book-next`，也是唯一的内置主题），第一次开机
-  会被设为默认主题。EmulationStation 按语言的头两个字母选主题字体，这个主题的 `fonts.xml` 里有一段 `lang="zh"`，
-  中文下四种字重都指向 Noto Sans CJK SC，所以主题里的中文能正常显示。其它主题要在界面里联网下载。
+- **主题**：镜像内置 ROCKNIX 自带的 Art Book Next（`/usr/share/themes/es-theme-art-book-next`），以及 Switch 风格的
+  **New-Switch2**（`v168-ci/themes/New-Switch2`，**默认主题**）和下节的 5 个社区主题。New-Switch2 配合 V168 定制 ES 的
+  C++ 原生 Switch 首页与封面网格列表渲染（见 11.16），菜单、顶栏和底部帮助提示统一用 Noto Sans CJK SC。Art Book Next 的
+  `fonts.xml` 里有 `lang="zh"` 一段，切回它时中文也能正常显示。
 
 以上都是对着镜像文件和 EmulationStation 源码（主题按 `system.language` 取语言）核对出来的；实际显示效果、
 哪些地方还会出现英文，要上真机才能确认。
 
 ## 5.3 社区主题
 
-除了 ROCKNIX 自带的 Art Book Next，镜像里还装了 5 个社区主题（清单在 `rocknix/themes.list`，每个固定一个提交和压缩包的
-sha256，由 `rocknix/fetch-themes.sh` 下载后装进 `/usr/share/themes/`）：
+除了默认主题 **New-Switch2**（仓库 `themes/New-Switch2`，随定制 ES 的 Switch UI 内置）和 ROCKNIX 自带的 Art Book Next，
+镜像里还装了 5 个社区主题（清单在 `rocknix/themes.list`，每个固定一个提交和压缩包的 sha256，由 `rocknix/fetch-themes.sh`
+下载后装进 `/usr/share/themes/`）。在「UI 设置 > 主题」里切到非 New-Switch2 主题时，定制 ES 自动退回原主题轮播/列表，不套用 Switch 自绘：
 
 | 主题 | 风格 | 大小 | 来源 |
 | --- | --- | --- | --- |
-| **Alekfull-NX**（默认） | Switch 风格，作者注明灵感来自 Switch 界面 | 194 MB | `fagnerpc/Alekfull-NX` |
+| **Alekfull-NX** | Switch 风格社区主题，作者注明灵感来自 Switch 界面 | 194 MB | `fagnerpc/Alekfull-NX` |
 | Alekfull-ARTFLIX | Netflix 式的封面墙 | 400 MB | `fagnerpc/Alekfull-ARTFLIX` |
 | Epic Noir | 深色的经典主题 | 31 MB | `c64-dev/es-theme-epicnoir` |
 | Retrofix | 复古海报风 | 94 MB | `20GotoTen/es-theme-retrofix` |
@@ -190,9 +192,9 @@ sha256，由 `rocknix/fetch-themes.sh` 下载后装进 `/usr/share/themes/`）�
   所以在 Batocera 官方主题列表（也是 EmulationStation 里「下载主题」用的那份）里按 GitHub 星数从高到低挑，去掉已内置的
   Art Book Next，再去掉单个超过 400 MB 的 Ckau-Book（1096 MB）和 PlayStation-X（950 MB），它们主要是视频。
   要换主题，改 `rocknix/themes.list` 里对应的一行（提交和 sha256 用 `fetch-themes.sh … --record-sha256` 生成）。
-- **默认主题**是 Alekfull-NX：`es_settings.cfg` 里 `ThemeSet` 设成它。它的系统画面资源分 1080p / 720p / 540p 三档，
-  EmulationStation 在没选过时用第一档，所以构建时把 720p 那一档挪到了最前面（面板就是 1280×720）。
-  换主题和其它档位在「UI 设置 > 主题」里改。
+- **默认主题**是 **New-Switch2**（`es_settings.cfg` 里 `ThemeSet=New-Switch2`），走 11.16 的定制 ES 原生 Switch UI；
+  旧 `/storage` 升级后由 `v168-ui-prefs` v5 一次性切到它。Alekfull-NX 等社区主题保留可选：其 1080p / 720p / 540p 三档里
+  构建时把 720p 挪到最前（面板是 1280×720）。换主题在「UI 设置 > 主题」里改。
 - **EmulationStation 怎么找到它们**：它只扫用户目录（`/storage/.config/emulationstation/themes`、`/storage/roms/themes`），
   不扫只读系统里的 `/usr/share/themes`。ROCKNIX 自己只给默认主题做了一个叫 `system-theme` 的软链；V168 的设备 quirk
   `001-device_config` 每次开机按 `/usr/share/themes/v168-theme-sets.txt` 把 6 个主题都软链过去。
@@ -598,7 +600,7 @@ Windows 10/11 拿到微软兼容 ID 后会用自带的 Remote NDIS Compatible De
 
 - 源码：`ROCKNIX/emulationstation-next` commit `dbeda55f43e124463ee61246563dfdfa67a87423`（与设备原二进制同一版本）。
 - 编译环境：GitHub `ubuntu-24.04-arm`（原生 ARM64，glibc 2.39 ≤ 本机 2.44），`DEVICE=H700`，CMake 参数与官方一致（`ROCKNIX=1`、`DISABLE_KODI=1`、`ENABLE_FILEMANAGER=0`、`CEC=0`、`ENABLE_PULSE=1`、`GLES3=1`，仅 `USE_SYSTEM_PUGIXML=0` 改为静态链接 pugixml 子模块，不依赖手机没有的系统 pugixml .so）；`strip --strip-unneeded`。
-- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`（2026-12-30 USB OTG 两行单开关与图标修复版（run `52569432649`；前一手柄检测页版为 `565ee05c…14b70`）；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；当前最新构建 run `52569432649`（`es-custom` 提交 `7b3d154`；前一版含手柄检测页为 run `52483115098` / 提交 `42c57fe`）。
+- 预编译文件位置：`rocknix/prebuilt/emulationstation`（**10,494,064 B**，sha256 `e2c894c50e1b36569ab51430aca0b3b646f55d76ddff00ebefd048d286d66190`（当前最新 Switch UI 重构版：2026-12-30 大封面首页 + 封面网格列表 + 宽松菜单，run `52669747131`，sha256 `b54cec34…75c` 见 11.16；前一手柄检测/OTG 版为 `e2c894c5…` / `565ee05c…14b70`）；此前含「咪咕手柄」绑定页、咪咕回连软休眠唤醒与 USB OTG 模式页；以仓库 `rocknix/prebuilt/emulationstation` 为准））；`build-rootfs.sh` 在叠完 overlay 后安装到 `$SYS/usr/bin/emulationstation` 并做强 SHA256 断言，CI 另对主题图标、头像、USB OTG 模式服务启用链接做自检。ES 补丁在 **`es-custom` 分支**（2026-12-29 起已推送保留在远端）的 `es-custom/systemview.patch`（推该分支触发 `build-es-custom`，产物 `es-custom-bin` 里的 `emulationstation` 拷回 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`）；当前最新构建 run `52569432649`（`es-custom` 提交 `7b3d154`；前一版含手柄检测页为 run `52483115098` / 提交 `42c57fe`）。
 - 功能与交互（均已真机截图验证）：
   - 底栏 7 圆图标：爱心收藏、Wi-Fi、手柄蓝牙、搜索、工具（`tools` 列表）、设置、电源；方向下进入、左右切高亮、A 执行、上/B 返回，另支持鼠标/触屏点击；首页隐藏原生 `helpsystem` 行提示，不与标签重叠。
   - 中间行直接摆游戏（不再摆 PICO-8/Splore 占位、Music Player、Ports、Tools 机种卡）；星露谷封面取 `ports/gamelist.xml` 的 `<image>`/`<thumbnail>`（已登记 `./stardewvalley1615/cover.png`），缺封面回退默认手柄图标，0 字节图片自动跳过；非收藏游戏合集 ≤5 全显示、>5 显示前 4 个 + 带合集图标的“更多”（按名字排序、两行标签显示游戏名与 `（合集名）`），点游戏启动、点更多进合集；收藏夹不占首页卡位，爱心进 `favorites`。
@@ -1059,3 +1061,108 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
   - 结论：**手机 USB 主机硬件与 `xpad` 链路都处于正常收发姿态，但手柄在端点 0x81 上对所有 IN 请求回 NAK（不吐报告）**。同线同手柄在 Windows PC（`gmpadtest.com`）完全正常（灯闪为充电指示）。
 - 下一步推荐：① 用普通 USB 键盘/鼠标（中断 HID）与 U 盘（bulk）在同 OTG 口对比，二分定位是 MUSB 中断通路通病还是 ShanWan 对 `xpad` 初始化/全速中断调度的兼容问题；② 需要时用 CI 打开 `CONFIG_USB_MON` 或试编 `xpad` 初始化补丁对比 PC 初始化序列。注意此前教训：**切勿在运行系统里 unbind `musb-mtk` 平台驱动 `11200000.usb`**（会卡 `device_driver_attach` 锁并让关机卡在 NCP1854 `post-OTG converge`，只能长按电源强制关机再开）。
 
+
+### 11.16 2026-12-30 Switch 原生 UI 全面重构（大封面软件首页、5×2 封面网格列表、宽松菜单与触屏交互）
+
+**状态：ES 编译 CI 全绿、定制二进制与主题/迁移脚本已更新；刷机真机截图复测待做（构建时手机不在线）。**
+
+#### 11.16.1 为什么重构（旧 UI 的实际痛点）
+
+对着 `es-custom` 旧补丁（`7b3d154`）和 New-Switch2 主题源码逐项核对，旧界面“不像 Switch 又不好用”的根因不是素材不够，而是结构问题：
+
+1. **首页卡片太小、信息太碎**：C++ `renderSwitchHome` 画的是 `0.165W×0.28H`（约 211×201）深灰方卡，里面再放一张等宽高小图标，卡片下面再塞两行文字标签；而游戏/合集分组各自“前 4 个 + 更多”且**全局不去重**，一个游戏在多个合集里会在首页出现多次。
+2. **底栏图标悬在中间**：7 个带永久文字标签的大圆图标放在 `0.76H`，上下与卡片标签挤在一起；首页又返回空 `getHelpPrompts()`，手柄用户看不到当前可按的键，触摸用户也没有可点的底部动作条。
+3. **进列表就掉回纯文字表**：`ViewController::getGameListView` 里无条件 `viewPreference = "basic"`，所有机种/合集/收藏夹都只能用 `BasicGameListView` 的文字列表；而 `BasicGameListView` 的列表元素名是 `gamelist`，主题 `common.xml` 里写的却是 `textlist`，连选中框配色都没吃到。
+4. **菜单拥挤且中英文字体不一**：菜单项字体用 Nunito（无汉字）配中文回退字体，基线与字重不一致；行高只有文字自身高度（约 30px），间距局促；标题与多行标签强制 `toUpper`；全屏菜单边距只有 3%。
+5. **触屏缺操作入口**：自绘首页按 Y 只进搜索、没有打开 `GuiGameOptions`（收藏、刮削、元数据等）的入口，也没有长按或选项按钮；游戏网格若直接复用 Batocera XML `grid` 视图又会踩 `SIGSEGV`（第 141 条已定位是 Batocera `gridtile` 类型与 ROCKNIX ES 不匹配）。
+
+#### 11.16.2 新 Switch 首页（定制 ES `SystemView`）
+
+只在主题 `system` 视图含 `swbar1` 标记（New-Switch2 自带）时开启 `mSwitchHome`；切到 Alekfull-NX 等其它主题自动走原 ES 轮播。
+
+| 区域 | 设计规格（1280×720 下的值） |
+| --- | --- |
+| 背景与顶栏 | 主题静态 extra 白名单渲染：`s2-bg`（Switch 深灰 `#2E2E30`→`#28282A` 微渐变）、`s2-avatar-ring`、`s2-avatar`（左上头像+青圈）、`s2-username`、右上角 `s2-status`（时钟 / Wi-Fi / 电量文字与图标，Noto CJK 字体）。白名单之外的静态 extra 一律不画，杜绝串元素 |
+| 软件封面横排 | 大正方形圆角封面 `S = 0.335H ≈ 241px`，间距 `0.022W ≈ 28px`，左锚点 `baseX = 0.052W`、行顶 `rowY = 0.215H`；封面用 `ImageComponent::setMinSize(S,S)` 居中裁剪铺满方形 + `setRoundCorners(0.08)`，不再拉伸变形或缩在灰卡里 |
+| 选中态 | 选中封面放大到 `1.06×S` 并叠加 `tile-frame.png` 青色（`#00C3E3`）圆角描边框；`mRowScroll` 对 `mHomeCursor` 做平滑插值横滑（左边界到第 1 个后不再负偏移），十字键/摇杆左右在两端停住不跳绕 |
+| 标题与副标题 | 不再在每张卡片下写名字，只在横排下方左对齐显示当前项：标题（28px 白）在 `0.595H`，副标题（19px 灰）在 `0.655H`（机种/合集名 + 已收藏标记；「更多」项显示合集总款数）；聚焦底栏时改显示“快捷功能 + 对应功能名” |
+| 底部 7 圆图标快捷栏 | Switch 风格的**右下对齐**圆图标（收藏红心与 Wi-Fi / 手柄 / 搜索 / 工具 / 设置 / 电源白单色图标）：圆心 y=`0.79H`、直径 `0.05W=64px`、间距 `0.074W`、最右圆心 `0.945W`；选中圈 `#00C3E3`，左下空白处（`0.052W`）在聚焦底栏时显示当前功能名（收藏夹 / Wi-Fi 网络 / …） |
+| 底部帮助栏 | 底部分隔线在 `0.875H`，原生 `HelpComponent` 提示在 `0.935H`（字号 `0.027`≈19px，Noto CJK，含 A 启动/进入、X 选项、Y 搜索、START 菜单等）；提示项本身可触摸点击 |
+
+**内容排序与去重规则**（`buildSwitchHome`）：
+
+- 数据源不变：非工具类真实游戏系统（排除 `tools`/`music`/`musicplayer`/`imageviewer`/`screenshots`/`videos`/`pico-8`）+ 启用的非收藏合集（排除 `favorites`、`all`），避免搜索用的 `all` 合集让游戏重复。
+- 新增**全局按 `getFullPath()` 去重**（同一游戏跨系统与多个合集只在首页出现一次）。
+- 每组内部按**最后游玩时间倒序**（`MetaDataId::LastPlayed` 字符串 ISO 时间戳非空优先，其次名称）排列；各分组按组内最近游玩时间排组序——常玩的游戏自动排在首页左边。
+- 每组 `>6` 款时显示前 5 个 + 1 个「更多」卡片（合集/系统图标 + 下方“更多”字样），`≤6` 款全显示。
+
+**手柄与触屏交互**：
+
+| 操作 | 手柄 / 键盘 | 触屏 |
+| --- | --- | --- |
+| 移动选中 | 十字键/左摇杆左右切封面（到端点停住），下进底栏、上进封面 | 点未选中的封面：选中并平滑滚到该项 |
+| 启动游戏 / 进入合集 | 选中后按 A（`BUTTON_OK`） | **再点一次已选中的封面**即启动/进入（防误触直接进游戏） |
+| 横向翻找 | 左右连续移动 | **在封面排左右滑动**（位移 >60px 触发，按位移换算步数） |
+| 游戏选项（收藏/刮削/元数据） | 按 **X** | **长按封面 550ms**，或点底部 `X 选项` 帮助提示（打开 `GuiGameOptions`） |
+| 快捷搜索 | 按 **Y** 或底栏「搜索」 | 点底部 `Y 搜索` 提示或底栏「搜索」 |
+| 底栏 7 快捷项 | 下进底栏 → 左右切（循环）→ A 执行；上或 B 回封面排 | **点底栏圆图标一次直接执行**（保留快捷入口一步直达） |
+
+触摸状态全部在 `onMouseClick` 按下/抬起配对与 `onMouseMove`/`update` 里闭环，打开菜单或离开首页（`onHide`）即清掉按下标记，不会残留长按误触发。
+
+#### 11.16.3 新 Switch 游戏网格列表（`BasicGameListView` Switch 模式）
+
+不改用 Batocera 的 XML `grid` 视图（保持对 `gridtile`/`DetailedContainer` 的零依赖，彻底规避第 141 条那类 `SIGSEGV`），而是在 `BasicGameListView` 里加 `mSwitchGrid` 模式：**数据与光标模型仍复用原 `mList`**（所以 `launchSelectedGame`、`moveToFolder`、`goBack`、`setCursor`、`repopulate`、收藏过滤等原生逻辑全部照旧工作），绘制与方向输入由我们自己接管（`render`/`input`/`hitTest`/`onMouseClick` 覆写，自绘时隐藏 `mList` 及原生 header/背景子项）。非 Switch 主题时 `mSwitchGrid=false`，完全走原 `BasicGameListView` 分支；`ViewController` 也只在 Switch 主题（`swbar1` 标记或 `ThemeSet=New-Switch2`）下强制 `basic` 承载自绘网格，**其它主题不再被强制 `basic`**。
+
+- **布局**：5 列 × 2 行共 10 个一屏；单格方形 `S = 0.265H ≈ 191px`，列间距 `0.02W`、行间距 `0.038H ≈ 27px`（保证选中放大 1.06× 加描边框后与上下相邻行仍有 ≥13px 空隙）。网格水平居中（左右边距约 112px），首行顶 `0.135H`。
+- **顶部栏**：左 `0.055W` 显示当前机种/合集或所在子文件夹名（28px 白），右侧依次是“共 N 款”（右对齐到 `0.78W`）与页码控件 `<` / `1 / N` / `>` 三个胶囊（位于 `0.80W`~`0.95W`）。
+- **格子内容**：有封面的游戏用方形铺满居中裁剪圆角封面；无封面游戏、文件夹、空列表占位项在圆角深色卡片内居中显示名称（不堆一排重复手柄图标）；收藏游戏右上角小红心；选中格青色 `tile-frame.png` 描边框。
+- **底部信息栏与帮助提示**：`0.745H` 当前项完整显示名（`mList.getSelectedName()`，与排序名一致），`0.805H` 副标题（机种名 / “文件夹 · 按确定进入” / 收藏与类型标签）；分隔线 `0.875H` 下是原生可触摸帮助提示（`A 启动/打开`、`X 选项`（游戏项）、`Y 搜索`、`B 返回`，加 `START 菜单`）。
+
+| 操作 | 手柄 | 触屏 |
+| --- | --- | --- |
+| 网格内移动 | 十字键/摇杆上下左右（5 列连续索引，跨页自动跟随光标所在页 `ci/10`，`mList.setCursorIndex` 同步） | 点任意格子选中它 |
+| 翻页 | LB / RB（`leftshoulder`/`rightshoulder`）整页翻（保持列位置）；方向键越过页边界也会自动换页 | 点顶部 `<` / `>` 翻页按钮（命中区域含外扩热区） |
+| 启动 / 进文件夹 | A（`launchSelectedGame`，文件夹自动进目录） | 再点一次已选中格子 |
+| 游戏选项 | X（`GameOptionsAtNorth` 默认 true）或底部 X 提示；长按 A 仍可走原生存档/选项 | 长按格子 550ms，或点底部 `X 选项` |
+| 搜索 / 返回 | Y 搜索（弹屏幕键盘 `UseOSK=true`）/ B 返回 | 底部 `Y 搜索` / `B 返回` 提示（可点击） |
+
+`HelpComponent::hitTest` 把底部帮助提示行的触摸热区垂直方向扩到最小 64px 高（对应我们的布局约 641~705px，严格落在 `0.875H=630px` 分隔线以下，不会抢封面或圆图标的点击），且 `Window::processMouseButton` 逆序处理命中列表使 `mHelp` 先于自绘视图拿到点击。
+
+#### 11.16.4 设置菜单与主题视觉统一
+
+- **`MenuComponent`（仅 `FullScreenMenu=true` 分支改样式）**：标题与多行/标签项不再强制 `toUpper`；标题左对齐（`mGrid` 左右边距从 3% 调到 4.5%，标题左内边距 18px 与列表内容起点对齐）；底部按钮行高度多留 14px。非全屏模式行为完全不变。
+- **`ComponentList`**：全屏菜单下可选项行高在原文字高度上额外加 `0.032H`（约 +23px，总高约 54px），上下内边距 32px；选中条改为左右内缩 6px 的柔和青底（`#00C3E338`）并在左端画 4px 青色竖条，右侧开关/选项列表/箭头仍自动右对齐。
+- **主题 XML（`themes/New-Switch2`）**：
+  - `_inc/components/common.xml`：`menutitle`（`0.044`）、`menutext`（`0.033`）、`menugroup`（`0.028`）、`menutextsmall`/`menufooter`（`0.026`/`0.025`）、`helpsystem` 与 `s2-username`/`s2-battery-text`/`s2-clock` 的 `fontPath` **全部改为 `/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf`**（中英与数字同字族，消除 Nunito+中文回退混排的字重/基线差）。`textlist` 修正元素名为 `gamelist` 并用其支持的 `primaryColor`/`selectorColor` 属性。菜单背景用 `${menuBgColor}`、文字用 `${textColor}` 跟随深浅色变量。
+  - `_inc/config/colors.xml`：深色背景改 Switch 灰 `2E2E30`/`28282A`、卡片 `3A3B40`、次级字 `B4B7BF`、菜单底 `2B2C30`；默认主题强调色子集 `turquesa`（默认第一档）值改为 Switch 蓝青 **`00C3E3`**。
+  - `_inc/components/system.xml`：精简为 `swbar1` 标记、`logo`/`logoText`、隐藏的 `systemcarousel` 等基础元素，删除 `s2-sc*` 等 `extra="static"` 快捷键元素，保证首页只有 C++ 自绘 + 白名单顶栏/背景。
+  - 定制页 `GuiV168Otg` / `GuiV168Migu` / `GuiV168PadTest` 与电源菜单的青色强调色统一由 `00E5CC` 改为 `00C3E3`。
+
+#### 11.16.5 打包默认配置、升级迁移与自检
+
+- `build-rootfs.sh`：默认 `GamelistViewStyle="basic"`（承载 Switch 自绘网格），新增 `ShowHelpPrompts=true`；`sed` 清理旧键列表补上 `GamelistViewStyle` 与 `ShowHelpPrompts`，避免官方 `es_settings.cfg` 已带同名键时产生重复 XML 项。`switch_theme_ok` 自检新增 `swbar1` 标记与 `NotoSansCJKsc-Regular.otf` 引用断言。`PATCHED_ES_SHA256` 更新为本版二进制哈希。
+- **`v168-ui-prefs` v5（给只刷 rootfs、保留旧 `/storage` 的用户）**：标记文件升级为 `/storage/.cache/.v168-ui-prefs-v5`，首次开机一次性把 `ThemeSet=New-Switch2`、`GamelistViewStyle=basic`、`FullScreenMenu=true`、`ShowHelpPrompts=true`、`EnableSounds=true`、`InvertButtons=false` 写进 `/storage/.config/emulationstation/es_settings.cfg`（同名键原地替换不重复插入），并执行原有 `leftanalog` 摇杆映射补齐与 ShanWan `...11010000` 映射块补齐；成功后清理 v2~v4 旧标记。之后用户手动改设置不再被覆盖。
+
+#### 11.16.6 定制 ES 二进制与构建记录
+
+- 源码基线与 CMake 参数同 11.1（上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom/systemview.patch`；本机按仓库硬规则不在本地编译，补丁在本地用上游基线 `git diff` 生成并在干净上游树上 `git apply --check` 通过后推送）。
+- `es-custom` 分支提交链：`490941a`（首次推送，编译时 `BasicGameListView` 一处 `mCursorStack.top()` 误写为 `FolderData*` 报错，`mCursorStack` 实为 `std::stack<FileData*>`）→ `fafd738`（网格行距微调，CI 被并发取消）→ **`d918ed3`**（修为 `FileData*`，`build-es-custom` **run `52669747131` 全绿**，全部 325 个编译目标链接完成）。
+- 新二进制：`rocknix/prebuilt/emulationstation`，**10,494,000 B**，sha256 **`b54cec34eb37db679061785818ff4fb211298fd51a87d41c43a371269ffce75c`**（与 CI `out-bin/sha256.txt` 一致；`ldd` 依赖与上一版相同，无新增外部库）。
+- `rocknix` 镜像构建与产物哈希：见下方“CI 镜像产物”（本提交推送 `main` 触发后回填）。
+
+#### 11.16.7 刷机与真机验收清单（待上机）
+
+本次未改内核与 initramfs，**只刷 `linux` 分区 rootfs 即可**（不清 `/storage`）：
+
+```
+fastboot flash linux v168-rocknix-rootfs.simg
+```
+
+开机后建议逐项核对：
+
+1. **首页默认生效**：无旧用户设置的新用户直接进 New-Switch2 大封面首页；老用户第一次开机会跑 `v168-ui-prefs` v5（可查 `/storage/.cache/.v168-ui-prefs-v5` 存在、`es_settings.cfg` 只有一份 `ThemeSet` 且为 `New-Switch2`）。顶栏头像/时间/Wi-Fi/电量无重叠、无多余主题元素。
+2. **首页手柄操作**：左右摇杆/十字键移动时封面平滑横滑、选中框为青色细描边，两端不跳绕；按 X 打开游戏选项（收藏切换后回首页卡片右上角红心/副标题刷新）；按 Y 弹屏幕键盘搜索；按下进右下 7 圆图标栏、上/B 回封面排、START 弹主菜单。
+3. **首页触屏操作**：点第一张未选中封面只选中，再点一次才启动；横向滑动封面排可翻找；长按游戏封面约 0.55 秒弹 `GuiGameOptions` 且松手不会误启动；点底部帮助提示文字（如 X 选项、Y 搜索）能触发对应动作；点右下 7 个圆图标一次直达对应功能（含电源菜单，按 B/点外部关闭）。
+4. **游戏网格列表**：进入“更多”/收藏夹/工具列表显示 5×2 方形封面网格；顶栏合集名、总数、页码与 `<`/`>` 位置正常；LB/RB 与触屏 `<`/`>` 翻页正常；跨页按方向键自动换页；长按格子弹选项；按 B 干净回首页（不出现旧的黑屏重启或落到屏幕外）。
+5. **菜单视觉与自定义页**：主菜单/设置页行距宽松、文字中英统一 Noto 字体、无全大写、左侧青色竖条选中；「USB OTG 模式」页开关与状态行正常、5V 确认弹窗为统一青蓝色；「咪咕手柄」「手柄检测」页功能不回退。
+6. **切主题兼容**：在「UI 设置 > 主题」切到 Alekfull-NX，首页回到主题轮播、列表用主题自身视图（不被强制 `basic`），再切回 New-Switch2 恢复正常。
