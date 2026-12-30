@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..c32d7df 100644
+index a7eafe4..c49f416 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2464,7 +2464,7 @@ index a7eafe4..c32d7df 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1992,985 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1992,987 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2996,9 +2996,9 @@ index a7eafe4..c32d7df 100644
 +		mHomeConsole->setAllowFading(false);
 +	}
 +	mHomeConsole->setColor(SwitchUI::textSub());
-+	mHomeConsole->setOrigin(0.5f, 0.5f);
-+	mHomeConsole->setMaxSize(W * 0.044f, H * 0.028f);
-+	mHomeConsole->setPosition(W * 0.064f, H * 0.948f);
++	mHomeConsole->setOrigin(0.0f, 0.0f);
++	mHomeConsole->setSize(W * 0.05f, H * 0.036f);
++	mHomeConsole->setPosition(W * 0.04f, H * 0.931f);
 +	mHomeConsole->render(trans);
 +
 +	if (mPowerMenuOpen)
@@ -3078,6 +3078,7 @@ index a7eafe4..c32d7df 100644
 +
 +void SystemView::activateSwitchBar(int index)
 +{
++	mBarFocus = false;
 +	mHomeNeedsRefresh = true;
 +	switch (index)
 +	{
@@ -3320,12 +3321,13 @@ index a7eafe4..c32d7df 100644
 +	Transform4x4f trans = Transform4x4f::Identity();
 +
 +	// 不透明 Switch 深色面板：不透出首页圆图标，避免与底部提示文字重叠
-+	mPmDim->setColor(0x262629FF);
++	mPmDim->setColor(SwitchUI::bg());
 +	mPmDim->setOrigin(0.0f, 0.0f);
 +	mPmDim->setSize(W, H);
 +	mPmDim->setPosition(0, 0);
 +	mPmDim->render(trans);
 +
++	mPmTitle->setColor(SwitchUI::text());
 +	mPmTitle->setSize(W * 0.8f, H * 0.07f);
 +	mPmTitle->setPosition(W * 0.1f, H * 0.15f);
 +	mPmTitle->render(trans);
@@ -3342,25 +3344,25 @@ index a7eafe4..c32d7df 100644
 +		if (cur)
 +		{
 +			mPmRings[i]->setOrigin(0.0f, 0.0f);
-+			mPmRings[i]->setColor(0x00C3E3FF);
++			mPmRings[i]->setColor(SwitchUI::accent());
 +			mPmRings[i]->setSize(dia + ringPad * 2, dia + ringPad * 2);
 +			mPmRings[i]->setPosition(center - dia * 0.5f - ringPad, y0 - ringPad);
 +			mPmRings[i]->render(trans);
 +		}
 +		mPmBgs[i]->setOrigin(0.0f, 0.0f);
-+		mPmBgs[i]->setColor(0x45464CFF);
++		mPmBgs[i]->setColor(SwitchUI::circleBg());
 +		mPmBgs[i]->setSize(dia, dia);
 +		mPmBgs[i]->setPosition(center - dia * 0.5f, y0);
 +		mPmBgs[i]->render(trans);
 +
 +		const float gd = dia * 0.50f;
 +		mPmIcons[i]->setOrigin(0.0f, 0.0f);
-+		mPmIcons[i]->setColor(0xFFFFFFFF);
++		mPmIcons[i]->setColor(SwitchUI::iconOnCircle());
 +		mPmIcons[i]->setSize(gd, gd);
 +		mPmIcons[i]->setPosition(center - gd * 0.5f, y0 + (dia - gd) * 0.5f);
 +		mPmIcons[i]->render(trans);
 +
-+		mPmLabels[i]->setColor(cur ? 0x00C3E3FF : 0xF4F5F8FF);
++		mPmLabels[i]->setColor(cur ? SwitchUI::accent() : SwitchUI::text());
 +		mPmLabels[i]->setSize(dia * 2.6f, H * 0.05f);
 +		mPmLabels[i]->setPosition(center - dia * 1.3f, y0 + dia + H * 0.035f);
 +		mPmLabels[i]->render(trans);
@@ -3374,7 +3376,7 @@ index a7eafe4..c32d7df 100644
 +	else
 +	{
 +		mPmHint->setText("休眠立即息屏（任意键或触摸唤醒） · 重启与关机需二次确认 · B / 点空白处关闭");
-+		mPmHint->setColor(0xC8CCD4FF);
++		mPmHint->setColor(SwitchUI::textSub());
 +	}
 +	mPmHint->setSize(W * 0.9f, H * 0.05f);
 +	mPmHint->setPosition(W * 0.05f, H * 0.68f);
@@ -3618,7 +3620,7 @@ index 59153c8..59ab06a 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..5b0a0c1 100644
+index ceb4e6e..68ecbc1 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,25 @@
@@ -3695,7 +3697,7 @@ index ceb4e6e..5b0a0c1 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +266,556 @@ void BasicGameListView::onShow()
+@@ -224,4 +266,555 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -3870,7 +3872,6 @@ index ceb4e6e..5b0a0c1 100644
 +	Renderer::setMatrix(trans);
 +	Renderer::drawRect(0.0f, 0.0f, W, H, SwitchUI::bg(), SwitchUI::bg(), false);
 +	Renderer::drawRect(W * 0.03f, H * 0.122f, W * 0.94f, 1.5f, SwitchUI::line(), SwitchUI::line(), false);
-+	Renderer::drawRect(W * 0.03f, H * 0.899f, W * 0.94f, 1.5f, SwitchUI::line(), SwitchUI::line(), false);
 +
 +	const int n = (int)mGridItems.size();
 +	const int ci = n > 0 ? std::max(0, std::min(n - 1, mList.getCursorIndex())) : 0;
@@ -4039,8 +4040,8 @@ index ceb4e6e..5b0a0c1 100644
 +
 +	mGridFooterLine->setColor(SwitchUI::line());
 +	mGridFooterLine->setOrigin(0.0f, 0.0f);
-+	mGridFooterLine->setSize(W * 0.91f, 2.0f);
-+	mGridFooterLine->setPosition(W * 0.045f, H * 0.875f);
++	mGridFooterLine->setSize(W * 0.94f, 1.5f);
++	mGridFooterLine->setPosition(W * 0.03f, H * 0.899f);
 +	mGridFooterLine->render(trans);
 +}
 +
@@ -4344,7 +4345,7 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..f36b154 100644
+index 6b10fc8..f4ad92d 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
 @@ -1,4 +1,11 @@
@@ -4419,7 +4420,25 @@ index 6b10fc8..f36b154 100644
  	if (config == nullptr)
  		return;
  	
-@@ -1030,6 +1081,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+@@ -992,7 +1043,16 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+ 	auto oldGrid = mHelp->getGrid();
+ 
+ 	mHelp->clearPrompts();
+-	mHelp->setStyle(style);
++	if (SwitchUI::active())
++	{
++		HelpStyle swStyle = style;
++		swStyle.textColor = SwitchUI::text();
++		swStyle.iconColor = SwitchUI::text();
++		swStyle.glowSize = 0.0f;
++		mHelp->setStyle(swStyle);
++	}
++	else
++		mHelp->setStyle(style);
+ 
+ 	mClockElapsed = -1;
+ 
+@@ -1030,6 +1090,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
  		}
  	}
  
@@ -4449,7 +4468,7 @@ index 6b10fc8..f36b154 100644
  	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
  	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
  
-@@ -1421,6 +1495,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
+@@ -1421,6 +1504,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
  
  bool Window::processMouseButton(int button, bool down, int x, int y)
  {
@@ -4563,7 +4582,7 @@ index 7dba36c..6927a0a 100644
  	else
  	{
 diff --git a/es-core/src/components/ComponentList.cpp b/es-core/src/components/ComponentList.cpp
-index 62af564..9d06eb2 100644
+index 62af564..c02f5fd 100644
 --- a/es-core/src/components/ComponentList.cpp
 +++ b/es-core/src/components/ComponentList.cpp
 @@ -1,4 +1,6 @@
@@ -4646,8 +4665,29 @@ index 62af564..9d06eb2 100644
  					else
  						element.component->setColor(textColor);
  				}
-@@ -416,7 +459,7 @@ void ComponentList::render(const Transform4x4f& parentTrans)
- 		it->render(trans);
+@@ -412,11 +455,26 @@ void ComponentList::render(const Transform4x4f& parentTrans)
+ 			break;
+ 	}
+ 
+-	for (auto it : drawAfterCursor)
+-		it->render(trans);
++	if (SwitchUI::active())
++	{
++		for (auto it : drawAfterCursor)
++		{
++			if (it->getPosition().x() < mSize.x() * 0.5f)
++			{
++				Transform4x4f t2 = trans;
++				t2.translate(16.0f, 0.0f);
++				it->render(t2);
++			}
++			else
++				it->render(trans);
++		}
++	}
++	else
++		for (auto it : drawAfterCursor)
++			it->render(trans);
  
  	// draw separators
 -	if (separatorColor != 0 ||  menuTheme->Group.separatorColor != 0)
@@ -4655,7 +4695,7 @@ index 62af564..9d06eb2 100644
  	{		
  		Renderer::setMatrix(trans);
  
-@@ -463,8 +506,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -463,8 +521,6 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  	int sz = row.elements.size();
  	if (sz == 0)
  		return 0;
@@ -4664,7 +4704,7 @@ index 62af564..9d06eb2 100644
  
  	// returns the highest component height found in the row
  	float height = 0;
-@@ -476,6 +517,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
+@@ -476,6 +532,10 @@ float ComponentList::getRowHeight(const ComponentListRow& row) const
  			height = h;
  	}
  
@@ -4675,7 +4715,7 @@ index 62af564..9d06eb2 100644
  	return height;
  }
  
-@@ -500,7 +545,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -500,7 +560,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  	// assumes updateElementSize has already been called
  	float rowHeight = getRowHeight(row);
  
@@ -4684,7 +4724,7 @@ index 62af564..9d06eb2 100644
  	for(unsigned int i = 0; i < row.elements.size(); i++)
  	{
  		const auto comp = row.elements.at(i).component;
-@@ -513,7 +558,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
+@@ -513,7 +573,7 @@ void ComponentList::updateElementPosition(const ComponentListRow& row, float yOf
  
  void ComponentList::updateElementSize(const ComponentListRow& row)
  {
