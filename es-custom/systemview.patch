@@ -1942,7 +1942,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..51d11b4 100644
+index a7eafe4..1b8a426 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2753,7 +2753,7 @@ index a7eafe4..51d11b4 100644
 +					continue;
 +				const std::string tag = extra->getTag();
 +				const bool isBg = (tag == "s2-bg");
-+				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-clock" || tag == "s2-network" || tag == "s2-battery-text" || tag == "s2-battery-icon");
++				const bool isTopBar = (tag == "s2-avatar-ring" || tag == "s2-avatar" || tag == "s2-status");
 +				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
 +					extra->render(trans);
 +			}
@@ -4247,7 +4247,7 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..b4432c6 100644
+index 6b10fc8..6a89d3a 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
 @@ -1,4 +1,10 @@
@@ -4261,12 +4261,23 @@ index 6b10fc8..b4432c6 100644
  
  #include "components/HelpComponent.h"
  #include "components/ImageComponent.h"
-@@ -207,13 +213,47 @@ void Window::deinit(bool deinitRenderer)
+@@ -206,14 +212,58 @@ void Window::deinit(bool deinitRenderer)
+ 		Renderer::deinit();
  }
  
++static void v168WindowSoftSleepWakeNow();
++
  void Window::textInput(const char* text)
 -{
-+{	if (g_v168WakeSwallowText) { g_v168WakeSwallowText = false; return; }
++{	if (SwitchUI::active() && Utils::FileSystem::exists("/tmp/v168-sleep-on"))
++	{
++		v168WindowSoftSleepWakeNow();
++		mSleeping = false;
++		mTimeSinceLastInput = 0;
++		cancelScreenSaver();
++		return;
++	}
++	if (g_v168WakeSwallowText) { g_v168WakeSwallowText = false; return; }
  	if(peekGui())
  		peekGui()->textInput(text);
  }
@@ -4310,7 +4321,7 @@ index 6b10fc8..b4432c6 100644
  	if (config == nullptr)
  		return;
  	
-@@ -1030,6 +1070,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+@@ -1030,6 +1080,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
  		}
  	}
  
@@ -4340,7 +4351,7 @@ index 6b10fc8..b4432c6 100644
  	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
  	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
  
-@@ -1421,6 +1484,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
+@@ -1421,6 +1494,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
  
  bool Window::processMouseButton(int button, bool down, int x, int y)
  {
