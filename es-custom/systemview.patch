@@ -4247,19 +4247,21 @@ index eac76c6..9995bef 100644
  	return button;
  }
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
-index 6b10fc8..6231f0c 100644
+index 6b10fc8..b4432c6 100644
 --- a/es-core/src/Window.cpp
 +++ b/es-core/src/Window.cpp
-@@ -1,4 +1,8 @@
+@@ -1,4 +1,10 @@
  #include "Window.h"
 +#include "utils/SwitchTheme.h"
 +#include "utils/FileSystemUtil.h"
 +#include <cstdlib>
 +#include <cstdio>
++
++static bool g_v168WakeSwallowText = false;
  
  #include "components/HelpComponent.h"
  #include "components/ImageComponent.h"
-@@ -207,13 +211,48 @@ void Window::deinit(bool deinitRenderer)
+@@ -207,13 +213,47 @@ void Window::deinit(bool deinitRenderer)
  }
  
  void Window::textInput(const char* text)
@@ -4269,7 +4271,6 @@ index 6b10fc8..6231f0c 100644
  		peekGui()->textInput(text);
  }
  
-+static bool g_v168WakeSwallowText = false;
 +static void v168WindowSoftSleepWakeNow()
 +{
 +	::remove("/tmp/v168-sleep-on");
@@ -4309,7 +4310,7 @@ index 6b10fc8..6231f0c 100644
  	if (config == nullptr)
  		return;
  	
-@@ -1030,6 +1069,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
+@@ -1030,6 +1070,29 @@ void Window::setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpSt
  		}
  	}
  
@@ -4339,7 +4340,7 @@ index 6b10fc8..6231f0c 100644
  	// sort prompts so it goes [dpad_all] [dpad_u/d] [dpad_l/r] [a/b/x/y/l/r] [start/select]
  	std::sort(addPrompts.begin(), addPrompts.end(), [](const HelpPrompt& a, const HelpPrompt& b) -> bool {
  
-@@ -1421,6 +1483,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
+@@ -1421,6 +1484,17 @@ void Window::processMouseMove(int x, int y, bool touchScreen)
  
  bool Window::processMouseButton(int button, bool down, int x, int y)
  {
