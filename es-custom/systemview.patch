@@ -1942,7 +1942,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..d7dff0b 100644
+index a7eafe4..bdeb8e6 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2031,7 +2031,7 @@ index a7eafe4..d7dff0b 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +436,84 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +436,88 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2041,7 +2041,11 @@ index a7eafe4..d7dff0b 100644
 +		else if (input.value != 0) { v168SoftSleepWake(); return true; }
 +	}
 +	if (mPowerMenuOpen)
-+		return v168HandlePowerMenuInput(config, input);
++	{
++		const bool r = v168HandlePowerMenuInput(config, input);
++		refreshSwitchHelp();
++		return r;
++	}
 +	if (mSwitchHome)
 +	{
 +		if (config->isMappedTo("y", input))
@@ -2116,7 +2120,7 @@ index a7eafe4..d7dff0b 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +742,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +746,56 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2129,6 +2133,7 @@ index a7eafe4..d7dff0b 100644
 +			mSoftSleep = false;
 +			mWindow->setAllowSleep(true);
 +			mWindow->cancelScreenSaver();
++			refreshSwitchHelp();
 +		}
 +	}
 +	if (mSwitchHome)
@@ -2172,7 +2177,7 @@ index a7eafe4..d7dff0b 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1060,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1065,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2194,7 +2199,7 @@ index a7eafe4..d7dff0b 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1092,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1097,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2222,7 +2227,7 @@ index a7eafe4..d7dff0b 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1652,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1657,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2235,7 +2240,7 @@ index a7eafe4..d7dff0b 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1673,7 @@ void SystemView::onShow()
+@@ -1443,6 +1678,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2243,7 +2248,7 @@ index a7eafe4..d7dff0b 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1686,11 @@ void SystemView::onHide()
+@@ -1455,6 +1691,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2255,7 +2260,7 @@ index a7eafe4..d7dff0b 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1763,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1768,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2268,7 +2273,7 @@ index a7eafe4..d7dff0b 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1787,110 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1792,114 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2282,7 +2287,11 @@ index a7eafe4..d7dff0b 100644
 +		if (mWindow->cancelScreenSaver())
 +			return true;
 +		if (mPowerMenuOpen)
-+			return v168HandlePowerMenuClick(button, pressed, x, y);
++		{
++			const bool r = v168HandlePowerMenuClick(button, pressed, x, y);
++			refreshSwitchHelp();
++			return r;
++		}
 +		if (button != 1)
 +			return true;
 +
@@ -2379,7 +2388,7 @@ index a7eafe4..d7dff0b 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1904,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1913,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2388,7 +2397,7 @@ index a7eafe4..d7dff0b 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1984,912 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +1993,915 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -3105,6 +3114,7 @@ index a7eafe4..d7dff0b 100644
 +	mWindow->setAllowSleep(false);
 +	mWindow->cancelScreenSaver();
 +	v168SleepPowerSaveEnter();
++	refreshSwitchHelp();
 +}
 +
 +void SystemView::v168SoftSleepWake()
@@ -3117,6 +3127,7 @@ index a7eafe4..d7dff0b 100644
 +	mSoftSleepSavedBright = -1;
 +	mWindow->setAllowSleep(true);
 +	v168SleepPowerSaveLeave();
++	refreshSwitchHelp();
 +}
 +
 +void SystemView::v168OpenPowerMenu()
@@ -3126,6 +3137,7 @@ index a7eafe4..d7dff0b 100644
 +	mPowerMenuCursor = 2; // 默认停在“休眠”，避免连按误触关机
 +	mPowerConfirmAction = -1;
 +	v168_playSound("select");
++	refreshSwitchHelp();
 +}
 +
 +void SystemView::v168RunPowerAction(int index)
