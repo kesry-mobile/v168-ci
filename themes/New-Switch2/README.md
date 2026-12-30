@@ -7,12 +7,25 @@
 
 本主题只随 V168 的定制 EmulationStation（`rocknix/prebuilt/emulationstation`，补丁在 `es-custom` 分支）生效原生 Switch 界面：
 
-- 首页大封面软件横排、游戏 5×2 方形封面网格列表、右下圆形快捷栏、电源菜单由定制 ES 的 C++ 直接绘制，
-  触发标记是 `_inc/components/system.xml` 里的 `<image name="swbar1" ...>`。因此 `system.xml` 里**不要**再加额外的静态 extra（`extra="static"`），
-  否则会和 C++ 自绘画面叠在一起。C++ 自绘只白名单渲染 `common.xml` 里的 5 个顶栏/背景静态元素：
-  `s2-bg`、`s2-avatar-ring`、`s2-avatar`、`s2-username`、`s2-status`。
+- 首页（HOS 深浅色软件横排、右上单圈外头像、青色选中标题在封面上方、右下圆图标与 `+ 选项`/`A 开始`）、游戏 5×2 方形封面网格列表（`+ 选项`/`B 返回`/`A 启动`）、
+  自绘 Switch 电源菜单（双配色）由定制 ES 的 C++ 直接绘制，触发标记是 `_inc/components/system.xml` 里的 `<image name="swbar1" ...>`。
+  因此 `system.xml` 里**不要**再加额外的静态 extra（`extra="static"`），否则会和 C++ 自绘画面叠在一起。
+  C++ 自绘首页只白名单渲染 `common.xml` 里的 **3 个**顶栏/背景静态元素：
+  - `s2-bg`（纯平背景色）
+  - `s2-avatar`（左上角纯圆形头像，**不加** `s2-avatar-ring` 灰圈、不显示用户名）
+  - `s2-status`（右上横排 `stackpanel`：时钟 `s2-clock`、Wi-Fi `s2-network`、电量文字 `s2-battery-text`、横向电池 `s2-battery-icon`）
+  （切勿把 `batteryIcon`/`networkIcon` 拆成独立顶层 `extra` 元素，否则 ES 会报 `mismatched theme type` 警告且不绘制；放在 `s2-status` 容器里子元素按各自类型正常加载。）
+- **深/浅配色同步**：共用色板在 ES 侧 `es-core/src/utils/SwitchTheme.h`（`SwitchUI::active()` 判断 `ThemeSet == "New-Switch2"`，`SwitchUI::light()` 读取 `subset.color-scheme == "light"`），与「用户界面设置 → 主题配置 → 配色方案」（深色 `dark` / 浅色 `light`）完全同步；主题 `_inc/config/colors.xml` 同步对应背景/卡片/文字/选中色。
+- **九宫格 9-slice 素材约定（踩坑记录，必须遵守）**：
+  - `_inc/ui/hos-card.png` / `hos-frame.png`：96×96、外圆角 R=20、描边 5px 的圆角卡片与空心青框九宫格（菜单选中框、定制页行/按钮、弹窗与弹窗按钮、`ComponentList` 选中卡）。
+  - `_inc/ui/hos-sq-card.png` / `hos-sq-frame.png`：64×64、小圆角 R=10、描边 4px 的近方形软件封面卡与选中青框九宫格（Switch HOS 封面小圆角特征）。
+  - **`NinePatchComponent` 直接 `setSize(w,h)` + `setPosition(x,y)`，不要用 `fitTo`**（`fitTo` 会额外加 `2*cornerSize` 和内边距偏移导致尺寸/位置偏移）。
+  - **圆角九宫格素材绝不能配 `cornerSize(0,0)`**：那样四角圆弧会被拉扁并挤到屏幕四个外角形成黑色月牙纹！全屏纯平底色请用 1×1 的 `pixel.png` 配 `cornerSize(0,0)`（OSK 键盘底色曾因这个配错出现四角黑弧，现已改 `pixel.png` 修好）。
+  - `_inc/icons/plus-badge.svg`：白色圆底 `+` 徽章（`fill-rule="evenodd"` 镂空），供底部帮助提示 `HelpPrompt("+", "选项", ...)` 显示与深浅色一致的圆徽章。
+  - `_inc/icons/battery-icon-{0,25,50,75,100,charging}.svg`：横向圆角电量图标（`viewBox 0 0 48 26`，`charging` 内置闪电符号），替换上游竖电池素材。
 - 菜单与字体：`_inc/components/common.xml` 的 `menu` / `helpsystem` 以及顶栏文字统一用
   `/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf`（中英同字体，避免 Nunito 与中文回退字形基线不一）；主色为 Switch 蓝青 `#00C3E3`。
+  首页默认关闭主题自带光晕动画与界面转场动画（`options.xml` 中 `animated-bg` / `animations` 默认 `no`，对应两个选项 XML 已清空动画元素），贴合官方 Switch HOS 纯平静态观感。
 
 ## 目录里是什么
 
@@ -29,15 +42,28 @@
 手机连上家里 2.4G Wi-Fi 后（例如 IP 为 `192.168.1.16`），在本仓库目录执行：
 
 ```bash
-# 把 /storage 下的主题软链接替换成可写目录（只删软链接本身，不碰系统目录）
-ssh root@192.168.1.16 'rm -f /storage/.config/emulationstation/themes/New-Switch2 && mkdir -p /storage/.config/emulationstation/themes/New-Switch2'
-# 上传主题运行文件
-tar cf - --exclude='.git' --exclude='tools' --exclude='docs' . | ssh root@192.168.1.16 'tar xf - -C /storage/.config/emulationstation/themes/New-Switch2'
-# 重启主界面（屏幕会闪一下，几秒后回来）
-ssh root@192.168.1.16 'systemctl restart essway.service'
+# 本地先打成 tar 文件再 scp（不要 ssh 'tar xf -' 管道，之前出现 short read 导致主题目录变空黑屏）
+tar cf /tmp/ns2-theme.tar --exclude='.git' --exclude='tools' --exclude='docs' .
+scp /tmp/ns2-theme.tar root@192.168.1.16:/tmp/ns2-theme.tar
+
+# 手机上先解到临时目录核对文件数（>200）再原子替换；rm -f 只删软链本身，遇到实体目录用 mv 挪走备份
+ssh root@192.168.1.16 '
+  set -e
+  T=/storage/.config/emulationstation/themes
+  rm -rf "$T/.ns2-staging"
+  mkdir -p "$T/.ns2-staging"
+  tar xf /tmp/ns2-theme.tar -C "$T/.ns2-staging"
+  [ "$(find "$T/.ns2-staging" -type f | wc -l)" -gt 200 ]
+  rm -rf "$T/.ns2-bak"
+  mv "$T/New-Switch2" "$T/.ns2-bak" 2>/dev/null || true
+  mv "$T/.ns2-staging" "$T/New-Switch2"
+  rm -rf "$T/.ns2-bak" /tmp/ns2-theme.tar
+  systemctl restart essway.service
+'
+rm -f /tmp/ns2-theme.tar
 ```
 
-确认满意后再把改动同步进 `v168-ci` 的主题打包里，做成开机内置版本。
+确认满意后再把改动提交进 `v168-ci` 仓库的 `themes/New-Switch2/`（`rocknix/build-rootfs.sh` 打包时会直接用本目录覆盖 rootfs `/usr/share/themes/New-Switch2`）。升级刷机不清 `/storage` 时，quirk（`001-device_config`）每次开机会先清掉 `/storage` 下同名实体主题目录再软链到 `/usr/share/themes/<主题>`，新包主题一定会生效。
 
 ---
 以下为上游原始说明：

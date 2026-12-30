@@ -1174,3 +1174,62 @@ fastboot flash linux v168-rocknix-rootfs.simg
 4. **游戏网格列表**：进入“更多”/收藏夹/工具列表显示 5×2 方形封面网格；顶栏合集名、总数、页码与 `<`/`>` 位置正常；LB/RB 与触屏 `<`/`>` 翻页正常；跨页按方向键自动换页；长按格子弹选项；按 B 干净回首页（不出现旧的黑屏重启或落到屏幕外）。
 5. **菜单视觉与自定义页**：主菜单/设置页行距宽松、文字中英统一 Noto 字体、无全大写、左侧青色竖条选中；「USB OTG 模式」页开关与状态行正常、5V 确认弹窗为统一青蓝色；「咪咕手柄」「手柄检测」页功能不回退。
 6. **切主题兼容**：在「UI 设置 > 主题」切到 Alekfull-NX，首页回到主题轮播、列表用主题自身视图（不被强制 `basic`），再切回 New-Switch2 恢复正常。
+
+### 11.17 2026-12-31 Switch HOS 深浅双配色与交互定稿（对标官方布局实测、纯触屏无手柄退出、热挂载真机验收）
+
+#### 11.17.1 参考依据：拉取 Switch HOS 原版布局参考图实测坐标
+
+为避免“凭感觉画 Switch”，先从 GitHub 的 `ThemezerNX/Layouts`（任天堂 Switch 系统布局编辑器仓库）拉取 **Switch 官方默认布局** 1280×720 覆盖参考图并在本地逐像素测量（参考图只放本地临时目录用于比对，不入库）：
+- **HOME（`ResidentMenu` 深/浅色）**：软件卡片宽约 256px、横向 pitch 270px（卡间隙约 14px）、首卡左锚 x≈100、行顶 y≈190（0.264H）；选中青框紧贴选中图标（x=95..374、y=182..460），**选中软件标题在封面排上方居中显示、青色**（实测文字块中心 x≈234.5 等于首卡中心，y≈154..170）；右上时间/Wi-Fi/电量同行；底栏圆图标直径约 68~70px、间距约 90px、排布偏左居中（首个圆心 x≈280 而非贴最右），底部细线 **y=647（0.899H）**，左下有小主机轮廓图标，右下提示为简洁的 **`[+] 选项` / `[A] 开始`**。
+- **设置（`Set` 深/浅色）**：纯文字分类行（无行首图标），选中项为**青色描边圆角卡 + 框内左侧竖向青色指示条 + 青色主文字**，右侧 chevron 箭头右对齐，底部 `返回` 按钮，底栏提示 **`[B] 返回` 在前、`[A] 确定` 在后**。
+- **所有软件（`Flaunch` 深/浅色）**：左上标题 + y≈87 顶部细线，底部细线 + 右下 **`[+] 选项` `[B] 返回` `[A] 开始`** 顺序提示。
+
+#### 11.17.2 本轮 HOS 收敛改动（去掉 Switch 没有的多余杂项，V168 特有功能按 HOS 风格整合）
+
+1. **首页软件排与空状态兜底（`SystemView`）**：
+   - 去掉 Switch 没有的一组多个重复「更多」卡（旧 `showCount=5` + 每组塞一张 `addTile("更多")` 逻辑彻底移除，源码断言 0 处 `addTile("更多")`），改为**一条全局去重、最近游玩（LastPlayed）优先排序的软件排**（最多排 18 款避免长列表卡顿），排末尾只放**一张**干净的「所有游戏」磁贴（白底/浅卡文字「所有游戏」，副标题显示总数，点击进入全库 5×2 网格）。
+   - 无可展开游戏时（例如删掉临时测试 ROM 后本机无用户 ROM 时）显示 **6 个彩色 Switch 应用磁贴**（所有游戏、工具与 Port、Wi-Fi、手柄与蓝牙、快速搜索、系统设置，圆角彩色方块内居中大号白色图标），首页永不空屏。
+   - 坐标按官方实测参数对齐：卡片 `0.356H`（≈256px），pitch 加 `0.0109W`（≈270px），左锚 `0.078W`（≈100px），行顶 `0.264H`；选中框用新小圆角九宫格 `hos-sq-frame.png`（64×64、R=10、4px 描边，cornerSize 12），封面圆角 `0.032`、封面底用 `hos-sq-card.png`；**选中标题改青色居中放在选中封面上方**（`y=0.198H`），取消行下方白色标题/副标题杂行。
+   - 左上头像改为**无灰圈纯色圆头像**（白名单去掉 `s2-avatar-ring`、`s2-username`），顶栏只渲染 `s2-bg`、`s2-avatar`、`s2-status` 三个静态元素；右上 `s2-status` 用横排 `stackpanel` 装时钟、Wi-Fi、电量文字与**横向圆角电池 SVG**（6 个新横向素材 `battery-icon-{0,25,50,75,100,charging}.svg`；此前独立顶层 `batteryIcon`/`networkIcon` 会触发 ES 类型不匹配警告不绘制，放回 `stackpanel` 子项后正常且无警告）。底部圆图标直径 `0.095H`、间距 `0.0703125W`（≈90px）、从 `0.225W` 起偏左排布；底部细线统一到 `0.899H`（647px），右下提示收敛为官方 HOME 的 `+ 选项`、`A 开始`（栏聚焦时 `B 返回`、`A 打开`）。
+2. **5×2 封面网格（`BasicGameListView` 的 `mSwitchGrid`）**：保留 `mList` 数据模型（避开 Batocera XML grid 崩溃）；卡片 `0.255H`、行首 `0.155H`，加顶部细线（`0.122H`≈88px，对齐官方 Flaunch y≈87）与底部**单条**细线（修掉 y≈631 与 y≈647 双横线重叠，统一 `mGridFooterLine` 到 `0.899H`）；选中信息标题/副标题位置微调（`0.752H` / `0.808H`）；右下提示固定为官方 All Software 顺序 **`+ 选项` `B 返回` `A 启动/打开`**。
+3. **设置菜单（`MenuComponent` / `ComponentList`）**：Switch 模式下 `addMenuIcon` 不再往行首加杂图标（纯文字行贴合官方 `Set`）；选中卡为青框九宫格圆角卡 + **框内左侧竖向青色小指示条**（`sx+6`、宽 3.5px），左侧文本整体平移 +20px（选中/未选中同步平移不跳动，文字不再贴竖条）；主文字选中青色、副标题/说明文字保持 `SwitchUI::textSub()` 灰字不抢焦点；底部「返回」按钮行下移避让已修，不再出现「退出」行被遮住。
+4. **圆角弹窗与屏幕键盘（`GuiMsgBox` / `GuiV168OtgConfirm` / `GuiTextEditPopupKeyboard`）**：
+   - 弹窗统一 `NinePatchComponent` + `hos-card.png`（`cornerSize(20,20)` 或按钮 `14,14`，直接 `setSize`/`setPosition` 不用 `fitTo`）：白卡（浅）/深灰卡（深）、居中文本、等宽圆角按钮（焦点实心 `#00C3E3` 深字、未聚焦柔和灰），点外/取消可关闭；OTG 5V 确认弹窗（仅改代码样式，测试未开启 OTG）同步改九宫格与 HOS 配色。
+   - OSK 底色原先误把 `hos-card.png` 圆角素材设 `cornerSize(0,0)` 拉成满屏，导致**屏幕键盘四个角出现黑色月牙弧纹**——改为 1×1 纯色 `pixel.png` 平铺 + `SwitchUI::bg()`（纯平到屏幕四边、无角纹），底部行高与边距保持正常留白；浅色 OSK 顶部输入框原先还是黑底条，给 `TextEditComponent` 增加 `setBoxSprite(path, center, edge, corner)`（并新增私有 `applyCustomBox()` 保证 focus gain/loss/size 重绘后不被主题默认黑框覆盖），浅色用白圆角输入卡、深色用 `#3A3B40` 深灰输入卡。
+5. **深/浅 HOS 共用色板与帮助提示颜色统一（`SwitchTheme.h` / `Window` / `HelpComponent`）**：`SwitchUI::active()` 判 `ThemeSet=="New-Switch2"`，`SwitchUI::light()` 读 `subset.color-scheme=="light"`，与「用户界面设置 → 主题配置 → 配色方案」存储键完全同步。帮助提示 `Window::setHelpPrompts` 在 Switch 模式下统一把 `HelpStyle` 的 `textColor`、`iconColor` 设为 `SwitchUI::text()` 并关文字发光（修掉浅色网格底部提示变成白字浅底看不见的问题）；`HelpComponent::getIconTexture` 支持 `"+"` 键读取主题 `plus-badge.svg`（白色圆底 evenodd 镂空加号徽章，图标统一 tint 后在浅底呈深色圆徽章、深底呈浅色圆徽章）；`ViewController` 在 Switch 模式下不再额外追加 `start 菜单` 提示；`Window` 提示排序 `+`/`start` 最左、B 在 A 前、A 最右。
+6. **电源菜单双配色与纯触屏关闭**：首页自绘 Switch 电源菜单（重启桌面 / 重启 / 休眠 / 关机，默认光标停「休眠」，重启与关机需二次确认）背景、标题、圆底、图标、标签、提示文字全部改走 `SwitchUI` 色板（浅色白/浅底深字灰圆图标、深色深底浅字），点菜单空白处或按 B 即可纯触屏关闭（实测关机/重启按钮未点击）。修复从底栏圆图标进页面再返回首页后底栏残留 `mBarFocus` 焦点环的问题：`activateSwitchBar` 入口先清 `mBarFocus=false`，返回首页焦点正常落回软件排封面。
+7. **V168 特有页面按 HOS 风格整合与“无手柄也能退出”（本次用户重点要求）**：
+   - **咪咕手柄页（`GuiV168Migu`）**：原先无触屏返回按钮、主/子页面行列表也无返回行，纯触屏用户在子页面根本退不出。现补齐双保险：① 右上角统一 Switch 圆角「返回」触控按钮（`mBackBg`/`mBackTxt` NinePatch 卡片，独立 `mBackRect` 命中）；② 主页面和子页面 `rebuildRows` 末尾都追加一行「返回」（返回/退出主页）；抽出 `goBack()`（子页回咪咕主页、主页 `closeSelf()`）与手柄 B 共用；行背景/青框改 NinePatch `hos-card`/`hos-frame`，背景/标题/副标题/正文/提示全接 `SwitchUI` 双配色，字体改 Noto CJK。底部说明改为明确指引「点选项目执行 · 点右上『返回』或列表底部『返回』退出」。
+   - **手柄检测页（`GuiV168PadTest`）**：保留并放大右上角「返回」触控热区（`W*0.82, H*0.042`，宽 `0.13W` 高 `0.072H`），`mBackBg` 换九宫格 `hos-card.png` 不再拉伸变形，背景改中性 Switch 深色 `#2D2D2D` 与深色 HOS 一致。页面逻辑上吞掉手柄 B 只点亮示意图防误退，退出用**右上「返回」触屏按钮**或 `BACK+START`（无手柄纯触屏退出实测通过）。
+   - **USB OTG 设置页（`GuiV168OtgPage`）**：本身是 `GuiSettings`（底部有「返回」按钮），实测点行进入（底部「返回」触屏退出）纯触屏可达且 OTG 状态全程未变。遵守用户约束**除 host 开启外其它都点测**：测试只打开页面截图、点底部「返回」，绝不拨动开关或确认 5V 弹窗，前后校验 `force_role=auto`、`/run/v168-usb-otg=0`、USB `role=device` 完全未变。
+8. **软休眠唤醒全局兜底（窗口层三入口）**：之前 OSK/设置页等弹窗盖着时模拟休眠按键盘唤不醒，且文本框多打了一个字母。根因有二：① Wayland 文本输入模式下按键走 `text-input` 协议产生 `SDL_TEXTINPUT` 而不产生 `SDL_KEYDOWN`，只挂在 `Window::input` 的钩子收不到；② `Window::textInput` 不受原 `input` 钩子保护。现在 `Window::input`、`Window::textInput`、`Window::processMouseButton` **三条入口**统一检查 `access("/tmp/v168-sleep-on", F_OK) == 0`（POSIX `access()` 直检标记文件、不额外叠主题判断），命中时调用 `v168WindowSoftSleepWakeNow()`：删除标记、按 `/tmp/v168-sleep-bright`（默认 8）恢复背光、从 `/tmp/v168-cpu-gov` 恢复 CPU governor（无效回退 `ondemand`）并清理该文件、执行 `iw dev wlan0 set power_save off`、取消屏保并清零空闲时间；且唤醒时**直接消费/吞掉本次唤醒键（以及尾随的文本输入和鼠标松开事件）**，所以只会亮屏不会在 OSK 里多打字、也不会在菜单里误点一下。加了 `LOG(LogWarning)` 标记，真机通过「背光 0→8、标记消失、CPU governor powersave→ondemand、框内无多字」硬指标铁证确认执行。
+
+#### 11.17.3 真机热挂载测试与排障经验（全程未重启手机、未开启 USB host/OTG 输出、夜间全程静音）
+
+- **热挂载方法**：只软重启 `essway.service`（界面服务，不重启手机）+ 临时 `mount --bind` 覆盖 `/usr/bin/emulationstation`，主题替换 `/storage/.config/emulationstation/themes/New-Switch2`。测试脚本用 uinput 虚拟鼠标绝对坐标点击/滑动（测试结束后已全部从手机 `/tmp` 删除）。
+- **排障教训（重要，后续复用）**：
+  1. **同分区 bind-mount 导致 `mountpoint` 判断失灵**：手机上 `/storage` 与 `/usr` 同在 ext4 分区 `/dev/mmcblk0p24` 上，`mountpoint -q` 用“与父目录 st_dev 不同”判断挂载点，同分区文件 bind 过来 st_dev 相同 → `mountpoint` 返回假，`while mountpoint -q; do umount` 一次都不卸，结果叠了 9 层 bind！**正确做法**：按 `/proc/mounts` 判断目标挂载点是否存在，循环 `umount -l`（惰性分离，忙碌句柄不阻塞）直到计数为 0，再挂**单层**新文件并校验 sha。
+  2. **tmpfs 写满截断二进制造成假段错误**：本地 `/tmp` 是 256MB tmpfs，某次下载解压时 `ENOSPC` 抛错留下一个少 266KB 的半截二进制（10,358,784 B vs 真包 10,625,072 B），后续脚本没拦住 scp 上去执行便启动即 `SIGSEGV` 进重启循环（连日志文件都来不及写）。解决：下载临时产物改放工作盘大目录，解压时用 zip 中央目录 `CRC32` 校验 + CI 自带 `sha256.txt` 核对 + ELF magic `7f454c46` 检查全部通过后落盘，手机端 `scp` 后再核对 sha 与 bind 后 sha、启动后核对 `/proc/<pid>/exe` sha 三重一致。
+  3. **事件发送时机**：测试用虚拟 uinput 键盘/手柄若创建后 1 秒发键、几秒就销毁，低帧率下 SDL 尚未完成手柄/键盘打开会导致按键丢失（表现为“钩子没触发但文本框收到字”）。保持设备创建后 ≥4 秒、发键后保持 ≥5 秒再销毁，并给点击留 3.5~5 秒 settle 再读状态/截图。夜间测试先把系统音量 `amixer sset Master 0%` 静音，结束后调到 **6% 低音量不静音**。
+- **真机逐项截图验证结果（当前手机最终二进制 sha256 `026832f7b3f415fb78bc615ff7575caf8b2f71bd3667b25c2afaccb41ae2a97d` 与入包预编译二进制逐字节一致）**：
+  - 深色首页（游戏软件排）与浅色首页均按官方 HOS 排布：青标题在上居中、小圆角近方形封面+贴边细青框、无光环圆头像、右上 `时间 Wi-Fi 电量% 横向带闪电电池`、偏左 90px 间距圆图标、底部单细线 + `+ 选项`/`A 开始`。
+  - 删除全部 14 个测试假 ROM 和测试 `gamelist.xml`（原本不存在该文件）与测试封面后，首页干净落到 **6 个彩色 Switch 应用磁贴**兜底界面（浅色已实截确认干净漂亮），标题在上方居中，无残留「更多」重复卡。
+  - 深/浅主菜单、子菜单（纯文字无行首图标、青框选中卡+左内竖条+清晰间距、底部「返回」按钮不被遮）；浅/深 5×2 网格（含 33 项工具/全库实封面网格与空收藏夹网格，右下 `+ 选项`/`B 返回`/`A 启动` 提示在浅底下清晰深色可读，底部单横线）。
+  - 触屏退出全部无手柄验证通过：咪咕页根页右上返回回主菜单、子页右上返回回咪咕主页；手柄检测页右上返回回主菜单；USB OTG 设置页底部返回回主菜单（OTG 状态前后完全未变）；Wi-Fi 页底部「返回」（x≈795）回首页；手柄和蓝牙设置页底部「返回」回首页；屏幕键盘「取消」（右下）关闭；网格右下「B 返回」提示点击直接回首页；电源菜单点空白处关闭（休眠默认选中，未碰重启/关机）。咪咕页 1P 子页测试未点任何手柄绑定/清除行。
+  - 弹窗：浅色 `GuiMsgBox`（更新游戏列表确认）为白色圆角卡 + 青按钮，点「否」干净关闭不改列表。
+  - 软休眠唤醒：在最终二进制（`026832f7…`）上模拟休眠（背光写 0、标记文件写入、CPU 切 `powersave`）后发手柄 A 键，3~5 秒内标记文件消失、背光恢复 8、governor 恢复 `ondemand`；OSK 开着时用键盘唤醒同样不再往框里打多余字符。
+- **充电与“不显示在充电”核查结论**：测试期间多次读取电源节点，电池长期为 `status=Charging`、充电电流约 +240~350mA，容量从 66% 稳步升到 **99%**（半小时左右充约 9%，充得慢是输入净电流偏小而非没充）。用户看到“不显示充电”的时刻对应充电芯片 `ncp1854` 报 `chip lost its configuration (CTRL2=0x16), re-initialising` 重新识别配置的短暂停充窗口，那时 `status` 会短暂掉到 `Not charging`，恢复后图标与充电闪电正常（右上角放大图实测电池轮廓内有闪电符号）。建议充电用 5V/2A 墙充直插而非低电流 USB 口。测试全程 USB `force_role=auto`、`role=device`、手动 OTG `/run/v168-usb-otg=0` 未动。
+
+#### 11.17.4 定制 ES 二进制与 rootfs CI 产物（全绿）
+
+- **定制 ES 源码与构建**：上游基线 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom` 分支 `systemview.patch`。最终入包二进制由 `es-custom` 分支提交 **`54a9c1c5d6ebc4aa00af11c406f346340205fcf7`**（补丁含全部未跟踪新文件 `git add -N` 后完整 `git diff`，在干净上游树上 `git apply --check` 通过）的 **`build-es-custom` run `52788567684`** 构建全绿，产物 artifact `es-custom-bin` ID **`18255369990`**（下载后 CRC32 与 CI `sha256.txt` 双重核验）。
+  - 二进制大小：**10,625,072 B**，sha256 **`026832f7b3f415fb78bc615ff7575caf8b2f71bd3667b25c2afaccb41ae2a97d`**。
+  - 已写入 `rocknix/prebuilt/emulationstation` 并同步更新 `rocknix/build-rootfs.sh` 中 `PATCHED_ES_SHA256`（rootfs 构建时强校验，CI 通过即证明包内二进制哈希一致）。
+- **rootfs 打包 CI**：提交到 `main` 的 commit **`e87415e`**（提交信息 `rocknix: Switch HOS 视觉与交互定稿（深浅双配色、纯触屏可达与验机二进制入包）`），`rocknix.yml` 自动触发 **run `52789710535`**（链接：https://github.com/kesry-mobile/v168-ci/actions/runs/52789710535），全部步骤（含 `build-rootfs.sh` 内部 squashfs/XML/SHA256/主题自检）**全绿 completed/success**。
+  - Artifact `v168-rocknix`：**ID `18258510867`**（大小 2258821184 B，URL：https://github.com/kesry-mobile/v168-ci/actions/runs/52789710535/artifacts/18258510867）
+  - `v168-rocknix-rootfs.simg`：**2,250,897,392 B**，sha256 `45e633da11462c2a47c5d1af637791f73c1546fdc3e1fd0d4b7da4aaf841b456`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `1d226e36e9a224ce446d3cb5ecf39e693683115ab757a4010214fda885a99a0e`
+- **升级兼容修正（同 commit 入包）**：
+  - `v168-ui-prefs` 一次性标记升级为 **v6**（`/storage/.cache/.v168-ui-prefs-v6`），升级刷机保留旧 `/storage` 的设备首次开机一次性写入 `ThemeSet=New-Switch2`、`GamelistViewStyle=basic`、`FullScreenMenu=true`、`ShowHelpPrompts=true`、`EnableSounds=true`、`InvertButtons=false`（不覆盖用户之后改的 `subset.color-scheme` 深浅色偏好），成功后清理 v2~v5 旧标记。
+  - quirk `001-device_config` 每次开机建立内置主题软链前，若发现 `/storage/.config/emulationstation/themes/<主题>` 是**实体目录而非软链**先删除再 `ln -sfn`，避免旧目录挡住新包 `/usr/share/themes` 软链导致刷机后仍用旧主题。
+- **刷机与当前真机状态说明**：内核分支与 initramfs 逻辑未变，更新只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`；会盖掉共用 `linux` 分区的 Debian）。**当前测试手机尚未刷写 rootfs 分区**（用户要求能不重启就不重启）：手机上通过单文件 `mount --bind` 热挂载运行着与包内完全相同的定稿二进制（sha `026832f7b3f415fb…`），主题已同步在可写的 `/storage/.config/emulationstation/themes/New-Switch2`（与仓库 `themes/New-Switch2` 内容一致），手机重开会失效（需刷一次上面的新 rootfs 永久固化；不刷前重开会回到手机原 rootfs 二进制）。手机当前停留在干净浅色 Switch 应用磁贴首页、背光 8、音量 6% 低音量、电池正常充电中、USB OTG 保持 auto/device 未开启 host。
