@@ -164,7 +164,7 @@ $SUDO chmod 0644 "$SYS/usr/lib/v168-migupad/migu_proto.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/test-migupad.py" "$SYS/usr/lib/v168-migupad"
 $SUDO find "$SYS/usr/lib/v168-migupad" -type d -name '__pycache__' -prune -exec rm -rf {} +
 # V168 定制 EmulationStation（原生 Switch 大封面首页 + Switch 封面网格列表 + 宽松 Switch 菜单），二进制由 es-custom 分支 CI 编译并核对哈希
-PATCHED_ES_SHA256="6fd4f13e2f910ed580414e4be2ab8ce1783586f802a7ad2d192345741045c793"
+PATCHED_ES_SHA256="39db8deecbf65df65e17b06d2303fc257f6e5281352bc5b9e63870ded3cdb97a"
 [ -f "${SCRIPT_DIR}/prebuilt/emulationstation" ] || die "缺少预编译定制 ES 二进制 rocknix/prebuilt/emulationstation"
 $SUDO install -m 0755 "${SCRIPT_DIR}/prebuilt/emulationstation" "$SYS/usr/bin/emulationstation"
 [ "$(sha256sum "$SYS/usr/bin/emulationstation" | cut -d' ' -f1)" = "$PATCHED_ES_SHA256" ] || die "usr/bin/emulationstation sha256 与已验收的定制 ES 不一致"
