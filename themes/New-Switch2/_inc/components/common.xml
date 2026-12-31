@@ -69,22 +69,12 @@
         </image>
 
         <stackpanel name="s2-status" extra="static">
-            <pos>0.62 0.06</pos>
-            <size>0.34 0.05</size>
+            <pos>0.56 0.06</pos>
+            <size>0.362 0.05</size>
             <orientation>horizontal</orientation>
             <reverse>true</reverse>
             <separator>0.012</separator>
             <zIndex>101</zIndex>
-            <batteryIcon name="s2-battery-icon" extra="true">
-                <maxSize>1 1</maxSize>
-                <color>${textColor}</color>
-                <full>${themePath}/_inc/icons/battery-icon-100.svg</full>
-                <at75>${themePath}/_inc/icons/battery-icon-75.svg</at75>
-                <at50>${themePath}/_inc/icons/battery-icon-50.svg</at50>
-                <at25>${themePath}/_inc/icons/battery-icon-25.svg</at25>
-                <empty>${themePath}/_inc/icons/battery-icon-0.svg</empty>
-                <incharge>${themePath}/_inc/icons/battery-icon-charging.svg</incharge>
-            </batteryIcon>
             <batteryText name="s2-battery-text" extra="true">
                 <color>${textColor}</color>
                 <fontPath>/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf</fontPath>
@@ -102,6 +92,7 @@
                 <fontSize>0.029</fontSize>
             </clock>
         </stackpanel>
+
 
         <!-- Linha do rodapé e controle (canto inferior esquerdo) -->
         <image name="s2-footer-line">
