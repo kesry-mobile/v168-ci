@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..8842685 100644
+index a7eafe4..43dbc22 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2021,7 +2021,16 @@ index a7eafe4..8842685 100644
  #include "animations/LambdaAnimation.h"
  #include "guis/GuiMsgBox.h"
  #include "views/UIModeController.h"
-@@ -28,11 +30,61 @@
+@@ -8,6 +10,8 @@
+ #include "Scripting.h"
+ #include "Settings.h"
+ #include "SystemData.h"
++#include <cmath>
++#include "components/BatteryIconComponent.h"
+ #include "Window.h"
+ #include "LocaleES.h"
+ #include "ApiSystem.h"
+@@ -28,11 +32,65 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
@@ -2073,6 +2082,10 @@ index a7eafe4..8842685 100644
 +	mActiveCollectionSys = nullptr;
 +	mActiveCollectionIdx = 0;
 +	mAvatarFocus = false;
++	mSwitchBatIcon = nullptr;
++	mBatteryCharging = false;
++	mChargeCheckMs = 0;
++	mChargeAnimTime = 0.0f;
 +	mSoftSleep = false;
 +	mSoftSleepSavedBright = -1;
 +	mSleepJoyBase = 0;
@@ -2083,7 +2096,7 @@ index a7eafe4..8842685 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +301,24 @@ void SystemView::populate()
+@@ -249,6 +307,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2108,7 +2121,7 @@ index a7eafe4..8842685 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +445,113 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +451,113 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2167,12 +2180,12 @@ index a7eafe4..8842685 100644
 +				{
 +					if (config->isMappedLike("left", input))
 +					{
-+						mBarIndex = (mBarIndex + 6) % 7;
++						mBarIndex = (mBarIndex + V168_HOME_BAR_COUNT - 1) % V168_HOME_BAR_COUNT;
 +						v168_playSound("move");
 +					}
 +					else if (config->isMappedLike("right", input))
 +					{
-+						mBarIndex = (mBarIndex + 1) % 7;
++						mBarIndex = (mBarIndex + 1) % V168_HOME_BAR_COUNT;
 +						v168_playSound("move");
 +					}
 +					else if (config->isMappedLike("up", input) || config->isMappedTo(BUTTON_BACK, input))
@@ -2222,7 +2235,7 @@ index a7eafe4..8842685 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +780,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +786,68 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2251,6 +2264,19 @@ index a7eafe4..8842685 100644
 +		else
 +			mRowScroll += (targetScroll - mRowScroll) * std::min(1.0f, (float)deltaTime * 0.018f);
 +
++		mChargeCheckMs += deltaTime;
++		if (mChargeCheckMs >= 1500)
++		{
++			mChargeCheckMs = 0;
++			const std::string st = Utils::String::trim(Utils::FileSystem::readAllText("/sys/class/power_supply/battery/status"));
++			mBatteryCharging = (st == "Charging");
++		}
++		if (mBatteryCharging)
++		{
++			mChargeAnimTime += (float)deltaTime * 0.0042f;
++			if (mChargeAnimTime > 6.2832f) mChargeAnimTime -= 6.2832f;
++		}
++
 +		if (mHomeTouchDown && !mHomeLongPressDone)
 +		{
 +			mHomeTouchMs += deltaTime;
@@ -2278,7 +2304,7 @@ index a7eafe4..8842685 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1098,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1117,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2300,7 +2326,7 @@ index a7eafe4..8842685 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1130,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1149,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2334,7 +2360,7 @@ index a7eafe4..8842685 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1696,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1715,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2347,7 +2373,7 @@ index a7eafe4..8842685 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1717,7 @@ void SystemView::onShow()
+@@ -1443,6 +1736,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2355,7 +2381,7 @@ index a7eafe4..8842685 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1730,11 @@ void SystemView::onHide()
+@@ -1455,6 +1749,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2367,7 +2393,7 @@ index a7eafe4..8842685 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1807,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1826,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2380,7 +2406,7 @@ index a7eafe4..8842685 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1831,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1850,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2424,7 +2450,7 @@ index a7eafe4..8842685 100644
 +			if (pressed)
 +			{
 +				mHomeTouchDown = false;
-+				for (int i = 0; i < 7; i++)
++				for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
 +				{
 +					const float cx = v168BarCenterX(i);
 +					if (x >= cx - W * 0.034f && x <= cx + W * 0.034f)
@@ -2503,7 +2529,7 @@ index a7eafe4..8842685 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1960,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1979,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2512,7 +2538,7 @@ index a7eafe4..8842685 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2040,1136 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2059,1166 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2564,12 +2590,12 @@ index a7eafe4..8842685 100644
 +}
 +
 +// 与 New-Switch2 主题顶栏配套的 Switch 原生比例：大正方形圆角软件封面、左锚点平滑横滑、右下圆形快捷图标
-+static const int V168_HOME_BAR_COUNT = 7;
++static const int V168_HOME_BAR_COUNT = 6;
 +
 +static float v168BarCenterX(int i)
 +{
 +	const float W = (float)Renderer::getScreenWidth();
-+	return W * 0.225f + (float)i * (W * 0.0703125f);
++	return W * 0.46f + ((float)i - (float)(V168_HOME_BAR_COUNT - 1) * 0.5f) * (W * 0.0703125f);
 +}
 +
 +void SystemView::buildSwitchHome()
@@ -2705,11 +2731,11 @@ index a7eafe4..8842685 100644
 +			mHomeTiles.back().appAction = action;
 +		};
 +		addApp("所有游戏", "查看全部游戏与合集", "cover-game.png", 0x2B8AD8FF, 100);
-+		addApp("工具与 Port", "PortMaster 与内置工具", "bar4-tools.png", 0x27AE60FF, 101 + 4);
-+		addApp("Wi-Fi 网络", "无线网络与连接设置", "bar1-wifi.png", 0x3498DBFF, 101 + 1);
-+		addApp("手柄与蓝牙", "蓝牙配对与手柄设置", "bar2-pad.png", 0x5E6B85FF, 101 + 2);
-+		addApp("快速搜索", "按名称搜索本机游戏", "bar3-search.png", 0xE08A2EFF, 101 + 3);
-+		addApp("系统设置", "系统偏好与界面设置", "bar5-settings.png", 0x62656EFF, 101 + 5);
++		addApp("收藏夹", "打开收藏的游戏", "bar0-heart.png", 0xE65B6AFF, 101 + 0);
++		addApp("手柄与蓝牙", "蓝牙配对与手柄设置", "bar2-pad.png", 0x5E6B85FF, 101 + 1);
++		addApp("快速搜索", "按名称搜索本机游戏", "bar3-search.png", 0xE08A2EFF, 101 + 2);
++		addApp("工具与 Port", "PortMaster 与内置工具", "bar4-tools.png", 0x27AE60FF, 101 + 3);
++		addApp("系统设置", "系统偏好与界面设置", "bar5-settings.png", 0x62656EFF, 101 + 4);
 +	}
 +
 +	if (mHomeCursor < 0)
@@ -2732,16 +2758,17 @@ index a7eafe4..8842685 100644
 +	mFooterLine->setColor(SwitchUI::line());
 +	mFooterLine->setAllowFading(false);
 +
-+	const char* barFiles[7] = { "s2bar0.svg", "s2bar1.svg", "s2bar2.svg", "s2bar3.svg", "s2bar4.svg", "s2bar5.svg", "s2bar6.svg" };
-+	const std::string circleSprite = themeDir + "/_inc/bar/circle.png";
++	const char* barFiles[V168_HOME_BAR_COUNT] = { "s2bar0.svg", "s2bar2.svg", "s2bar3.svg", "s2bar4.svg", "s2bar5.svg", "s2bar6.svg" };
++	const std::string circleSprite = SwitchUI::asset("bar/s2-circle.svg");
 +	const std::string barDir = themeDir + "/_inc/bar/";
 +
 +	mBarRings.clear(); mBarBgs.clear(); mBarIcons.clear();
-+	for (int i = 0; i < 7; i++)
++	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
 +	{
 +		auto ring = std::make_shared<ImageComponent>(mWindow, true, false);
 +		ring->onShow();
 +		ring->setImage(circleSprite);
++		ring->setIsLinear(true);
 +		ring->setColor(0x00C3E3FF);
 +		ring->setAllowFading(false);
 +		mBarRings.push_back(ring);
@@ -2749,6 +2776,7 @@ index a7eafe4..8842685 100644
 +		auto bg = std::make_shared<ImageComponent>(mWindow, true, false);
 +		bg->onShow();
 +		bg->setImage(circleSprite);
++		bg->setIsLinear(true);
 +		bg->setColor(SwitchUI::circleBg());
 +		bg->setAllowFading(false);
 +		mBarBgs.push_back(bg);
@@ -2823,6 +2851,36 @@ index a7eafe4..8842685 100644
 +			}
 +		}
 +	};
++	// 充电呼吸特效：定位顶栏内唯一的电池图标组件（仅第一次渲染时查找）
++	if (!mSwitchBatIcon && !mEntries.empty())
++	{
++		const int ci = mCarousel.getCursorIndex();
++		if (ci >= 0 && ci < (int)mEntries.size())
++		{
++			std::vector<GuiComponent*> stack;
++			for (auto extra : mEntries.at(ci).backgroundExtras) stack.push_back(extra);
++			while (!stack.empty() && !mSwitchBatIcon)
++			{
++				GuiComponent* p = stack.back();
++				stack.pop_back();
++				if (!p) continue;
++				mSwitchBatIcon = dynamic_cast<BatteryIconComponent*>(p);
++				if (mSwitchBatIcon) break;
++				for (unsigned int k = 0; k < p->getChildCount(); k++) stack.push_back(p->getChild(k));
++			}
++		}
++	}
++	if (mSwitchBatIcon)
++	{
++		if (mBatteryCharging)
++		{
++			const float wave = 0.5f + 0.5f * sinf(mChargeAnimTime);
++			mSwitchBatIcon->setOpacity(0.45f + 0.55f * wave);
++		}
++		else
++			mSwitchBatIcon->setOpacity(1.0f);
++	}
++
 +	renderStaticNamed(true);
 +	renderStaticNamed(false);
 +
@@ -2834,7 +2892,8 @@ index a7eafe4..8842685 100644
 +		mTopAccountAvatar->setAllowFading(false);
 +		mTopAvatarRing = std::make_shared<ImageComponent>(mWindow, true, false);
 +		mTopAvatarRing->onShow();
-+		mTopAvatarRing->setImage(SwitchUI::asset("bar/circle.png"));
++		mTopAvatarRing->setImage(SwitchUI::asset("bar/s2-circle.svg"));
++		mTopAvatarRing->setIsLinear(true);
 +		mTopAvatarRing->setColor(SwitchUI::accent());
 +		mTopAvatarRing->setAllowFading(false);
 +		mAccountNameLabel = std::make_shared<TextComponent>(mWindow, "", Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_LEFT);
@@ -2998,7 +3057,7 @@ index a7eafe4..8842685 100644
 +		}
 +	}
 +
-+	static const char* barTipNames[7] = { "收藏", "Wi-Fi 网络", "手柄", "搜索", "工具", "设置", "电源" };
++	static const char* barTipNames[V168_HOME_BAR_COUNT] = { "收藏", "手柄", "搜索", "工具", "设置", "电源" };
 +	static const char* barTipSubs[7] = { "打开收藏夹游戏", "无线网络设置", "手柄与蓝牙设置", "快速搜索游戏", "PortMaster 与内置工具", "系统偏好设置", "休眠、重启或关机" };
 +	if (mBarFocus)
 +	{
@@ -3025,7 +3084,7 @@ index a7eafe4..8842685 100644
 +
 +	const float dia = H * 0.095f;
 +	const float cy = H * 0.758f;
-+	for (int i = 0; i < 7; i++)
++	for (int i = 0; i < V168_HOME_BAR_COUNT; i++)
 +	{
 +		const float cx = v168BarCenterX(i);
 +		const bool cur = (mBarFocus && i == mBarIndex);
@@ -3050,7 +3109,7 @@ index a7eafe4..8842685 100644
 +		auto ic = mBarIcons[i];
 +		ic->setOrigin(0.0f, 0.0f);
 +		const float gd = dia * 0.50f;
-+		ic->setColor(i < 5 ? 0xFFFFFFFF : (SwitchUI::light() ? 0x6E7878FF : 0xDCDCDCFF));
++		ic->setColor(i < 4 ? 0xFFFFFFFF : (SwitchUI::light() ? 0x6E7878FF : 0xDCDCDCFF));
 +		ic->setSize(gd, gd);
 +		ic->setPosition(cx - gd * 0.5f, cy - gd * 0.5f);
 +		ic->render(trans);
@@ -3279,7 +3338,7 @@ index a7eafe4..8842685 100644
 +	mHomeNeedsRefresh = true;
 +	switch (index)
 +	{
-+		case 0: // 爱心：收藏夹合集
++		case 0: // 收藏夹合集（红爱心入口）
 +		{
 +			SystemData* fav = nullptr;
 +			auto& autos = CollectionSystemManager::get()->getAutoCollectionSystems();
@@ -3300,23 +3359,20 @@ index a7eafe4..8842685 100644
 +				ViewController::get()->goToGameList("favorites", true);
 +			break;
 +		}
-+		case 1: // Wi-Fi 网络设置
-+			mWindow->pushGui(new GuiWifi(mWindow, _("WI-FI NETWORKS")));
-+			break;
-+		case 2: // 手柄和蓝牙设置
++		case 1: // 手柄和蓝牙设置
 +			GuiControllersSettings::openControllersSettings(mWindow);
 +			break;
-+		case 3: // 快速搜索游戏
++		case 2: // 快速搜索游戏
 +			showQuickSearch();
 +			break;
-+		case 4: // 工具（Tools 列表）
++		case 3: // 工具（Tools 列表）
 +			if (auto tsys = SystemData::getSystem("tools"); tsys && !tsys->getTheme()) tsys->loadTheme();
 +			ViewController::get()->goToGameList(std::string("tools"), true);
 +			break;
-+		case 5: // 主菜单（设置）
++		case 4: // 主菜单（设置；Wi-Fi 从这里的 网络设置 -> Wi-Fi 网络 进入）
 +			mWindow->pushGui(new GuiMenu(mWindow, true));
 +			break;
-+		case 6: // Switch 电源菜单
++		case 5: // Switch 电源菜单
 +			v168OpenPowerMenu();
 +			break;
 +	}
@@ -3650,7 +3706,7 @@ index a7eafe4..8842685 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..f0d7bb1 100644
+index 407aaf4..4a1add4 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -3670,7 +3726,16 @@ index 407aaf4..f0d7bb1 100644
  class VideoVlcComponent;
  
  struct SystemViewData
-@@ -57,6 +60,7 @@ public:
+@@ -30,6 +33,8 @@ struct SystemViewData
+ };
+ 
+ 
++class BatteryIconComponent;
++
+ class SystemView : public GuiComponent
+ {
+ public:
+@@ -57,6 +62,7 @@ public:
  	// Help
  	std::vector<HelpPrompt> getHelpPrompts() override;
  	virtual HelpStyle getHelpStyle() override;
@@ -3678,7 +3743,7 @@ index 407aaf4..f0d7bb1 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +141,108 @@ private:
+@@ -137,6 +143,113 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3740,6 +3805,11 @@ index 407aaf4..f0d7bb1 100644
 +	std::shared_ptr<ImageComponent> mTopAvatarRing;
 +	std::string mTopAvatarPath;
 +	std::shared_ptr<TextComponent> mAccountNameLabel;
++
++	BatteryIconComponent* mSwitchBatIcon;
++	bool mBatteryCharging;
++	int mChargeCheckMs;
++	float mChargeAnimTime;
 +
 +	// 懒加载窗口复用槽位缓存（固定 14 个槽位，与任意合集大小的游戏列表解耦）
 +	std::vector<int> mSlotBoundIdx;
