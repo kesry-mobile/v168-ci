@@ -2358,7 +2358,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..5d53efe 100644
+index a7eafe4..e285499 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2891,7 +2891,7 @@ index a7eafe4..5d53efe 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2064,1180 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2064,1219 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -3571,11 +3571,33 @@ index a7eafe4..5d53efe 100644
 +			const std::vector<int>& counts,
 +			const std::vector<SystemData*>& systems,
 +			int activeIdx,
-+			const std::function<void(SystemData*)>& onPick)
++			const std::string& filter,
++			const std::function<void(SystemData*)>& onPick,
++			const std::function<void(const std::string&)>& onSearch)
 +			: GuiSettings(window, "切换合集", false)
 +		{
-+			// 仅展示合集名称与懒加载后的款数（款数对尚未加载的合集显示条目行不扫描游戏，只有已知的填款数）
++			// 顶部「搜索」行：点击弹出屏幕键盘，按模拟器名称/系统名过滤用户列表（「重置」可清空关键词）
++			{
++				const std::string q = Utils::String::trim(filter);
++				auto st = std::make_shared<TextComponent>(window,
++					q.empty() ? std::string("点这里搜索模拟器") : ("搜索：" + q),
++					Font::get(20, SwitchUI::fontPath()),
++					q.empty() ? SwitchUI::textSub() : SwitchUI::accent(), ALIGN_RIGHT);
++				st->setVerticalAlignment(ALIGN_CENTER);
++				GuiSwitchCollectionPicker* self = this;
++				addWithLabel("搜索", st, q.empty() && names.empty(), [self, window, q, onSearch]() {
++					auto okCb = [self, onSearch](const std::string& v) {
++						self->close();
++						onSearch(Utils::String::trim(v));
++					};
++					window->pushGui(new GuiTextEditPopupKeyboard(window, "搜索模拟器", q, okCb, false));
++				});
++			}
++			// 仅展示用户名称与懒加载后的款数（款数对尚未加载的用户不扫描游戏，只有已知的填款数）
 +			const int n = (int)names.size();
++			int cursorRow = -1;
++			if (activeIdx >= 0 && activeIdx < n) cursorRow = activeIdx;
++			else if (n > 0) cursorRow = 0;
 +			for (int i = 0; i < n; i++)
 +			{
 +				std::string rtxt = (counts[i] >= 0 ? (std::to_string(counts[i]) + " 款") : std::string("进入切换"));
@@ -3583,38 +3605,55 @@ index a7eafe4..5d53efe 100644
 +				auto rt = std::make_shared<TextComponent>(window, rtxt, Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_RIGHT);
 +				rt->setVerticalAlignment(ALIGN_CENTER);
 +				SystemData* sys = systems[i];
-+				addWithLabel(names[i], rt, i == activeIdx, [this, sys, onPick]() {
++				addWithLabel(names[i], rt, i == cursorRow, [this, sys, onPick]() {
 +					onPick(sys);
 +					close();
 +				});
 +			}
 +			if (n == 0)
 +			{
-+				addEntry("当前暂无游戏合集，进入全库列表看看", true, [this]() {
-+					close();
-+					ViewController::get()->goToGameList(std::string("all"), true);
-+				});
++				if (!Utils::String::trim(filter).empty())
++					addEntry("没有匹配的模拟器，点上方「搜索」修改关键词", false, nullptr);
++				else
++					addEntry("当前暂无可用模拟器，进入全库列表看看", true, [this]() {
++						close();
++						ViewController::get()->goToGameList(std::string("all"), true);
++					});
 +			}
 +		}
 +	};
 +}
 +
-+void SystemView::openSwitchCollectionPicker()
++void SystemView::openSwitchCollectionPicker(const std::string& filter)
 +{
 +	std::vector<std::string> names;
 +	std::vector<int> counts;
 +	std::vector<SystemData*> systems;
-+	// 不扫描各合集游戏：仅对当前已经加载到 mHomeTiles 的激活合集给出真实款数，其余合集显示「进入切换」避免全量扫描
-+	const int activeIdx = (mHomeCollections.empty() ? -1 : std::max(0, std::min((int)mHomeCollections.size() - 1, mActiveCollectionIdx)));
++	const std::string q = v168_lower(Utils::String::trim(filter));
++	// 不扫描各用户游戏：仅对当前已经加载到 mHomeTiles 的激活用户给出真实款数，其余用户显示「进入切换」避免全量扫描
++	const int activeGlobal = (mHomeCollections.empty() ? -1 : std::max(0, std::min((int)mHomeCollections.size() - 1, mActiveCollectionIdx)));
++	int activeIdx = -1;
 +	for (int i = 0; i < (int)mHomeCollections.size(); i++)
 +	{
++		SystemData* s = mHomeCollections[i].sys;
++		if (!q.empty())
++		{
++			const std::string nmAccount = v168_lower(mHomeCollections[i].name);
++			const std::string nmSys = s ? v168_lower(s->getName()) : std::string();
++			const std::string nmFull = s ? v168_lower(s->getFullName()) : std::string();
++			if (nmAccount.find(q) == std::string::npos && nmSys.find(q) == std::string::npos && nmFull.find(q) == std::string::npos)
++				continue;
++		}
++		const bool isActive = (i == activeGlobal);
 +		names.push_back(mHomeCollections[i].name);
-+		counts.push_back(i == activeIdx ? (int)mHomeTiles.size() : -1);
-+		systems.push_back(mHomeCollections[i].sys);
++		counts.push_back(isActive ? (int)mHomeTiles.size() : -1);
++		systems.push_back(s);
++		if (isActive) activeIdx = (int)names.size() - 1;
 +	}
 +	Window* w = mWindow;
 +	auto onPick = [this](SystemData* sys) { selectSwitchCollectionAccount(sys); };
-+	w->pushGui(new GuiSwitchCollectionPicker(w, names, counts, systems, activeIdx < 0 ? 0 : activeIdx, onPick));
++	auto onSearch = [this](const std::string& nf) { openSwitchCollectionPicker(nf); };
++	w->pushGui(new GuiSwitchCollectionPicker(w, names, counts, systems, activeIdx, filter, onPick, onSearch));
 +}
 +
 +void SystemView::selectSwitchCollectionAccount(SystemData* sys)
@@ -4073,7 +4112,7 @@ index a7eafe4..5d53efe 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..4d1a711 100644
+index 407aaf4..b53b116 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -4187,7 +4226,7 @@ index 407aaf4..4d1a711 100644
 +	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
 +
 +	void buildSwitchHome();
-+	void openSwitchCollectionPicker();
++	void openSwitchCollectionPicker(const std::string& filter = "");
 +	void selectSwitchCollectionAccount(SystemData* sys);
 +	void loadActiveCollectionTiles(SystemData* sys);
 +	void renderSwitchHome(const Transform4x4f& parentTrans);
