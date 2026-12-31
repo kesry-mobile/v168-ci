@@ -1408,3 +1408,65 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-rocknix-rootfs.simg`：**2,250,905,584 B**，sha256 `3ca56d3db2e3ef9d22f52a17dfb59fe65d8af8f434afd36823395e82d908bae2`
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `f372deb7a28437d921676399a22d86b674293bb9adcff5de45529f454894f458`
 - 手机当前单层 `mount --bind` 运行同一二进制（sha 已核对一致），停浅色干净首页（电池图标正常显示），背光 8、音量恢复 6% 低音量不静音、`/tmp` 测试文件清空；**手机电池仍在放电（已降到 26%），仍建议用户立即拔插紧充电线或换 5V/2A 墙充恢复充电输入**。
+
+### 11.22 2026-12-31 滑条触屏拖动、用户=全部模拟器（取消空库磁贴、所有游戏排除工具）、右上角翻页重做与切换合集搜索
+
+#### 11.22.1 设置/滑条触屏修复（音量、亮度控制条可点按拖动）
+
+用户反馈「音量、亮度控制条用手滑动去设置，之前试过不行」。真机实测确认：原版 `SliderComponent` 的 `hitTest` 只在**按中小圆点**时才算命中，点/拖轨道全无反应；且 `onMouseMove` 的换算写成 `mMin + ratio * mMax`，对非 0 起点滑条（亮度 5~100）有偏差。修改 `es-core/src/components/SliderComponent.cpp/.h`：
+- `hitTest`：整条轨道（`lineLength + knob/2` 范围，纵向放宽 ±12px 近整行高度；右侧数值文字区不触发）都算命中；
+- `onMouseClick` 按下即 `setMouseCapture` 并先按点击位置跳值（点哪跳哪），之后可连续拖动；松开释放捕获；
+- `onMouseMove` 改为 `updateValueFromMouse(x)`：线性映射 `mMin + ratio * (mMax - mMin)`，并按 `mSingleIncrement` 吸附步进（亮度 5%、音量 1%）；AUTO 档位仍按最左端进入。
+- 真机实测（校准绝对指针）：屏幕亮度点轨道 1→8（8%）、轨道拖动 8→11、圆点拖动 11→3；系统音量点轨道→35%、拖动→84%，测试后恢复 **6% 不静音**。亮度按用户要求调到 10% 档：本机 `max_brightness=13`，写 **1/13≈7.7%**（最接近 10%，2/13 为 15.4%）。
+
+#### 11.22.2 设置页收尾清理（空硬件分组、重复入口、网络信息分组名、LED 隐藏、开发人员选项保留）
+
+- 「设置 → 系统 → 系统设置」：Switch 模式下隐藏重复的「系统信息（CPU/GPU）」行（根页「系统 → 系统信息」已有）与 HARDWARE 里的「屏幕亮度」滑条（根页「屏幕亮度」已有）；隐藏后 V168 的「硬件」分组为空，改为 Switch 模式下不再显示空分组标题（`DISPLAY MODE` 多显示模式设备时才补分组）；由于设备无 LED，`DEVICE_*_LED*` 相关四块（关闭电源 LED / LED 颜色 / LED 亮度 / 摇杆 LED 颜色）在 Switch 模式下全部隐藏（这些块原本由设备环境变量控制）。
+- 「用户界面高级设置」：Switch 模式下隐藏 APPEARANCE 分组（主题集 / 主题配置）与「屏保设置」行（根页已有「主题」「睡眠与屏保」），保留控制选项、显示选项、列表选项、图标选项。
+- 「系统」：去掉与首页电源菜单重复的「退出菜单」入口（系统分类只剩 5 行：系统信息、更新和下载、系统设置、用户界面高级设置、USB OTG 模式）。
+- 「网络设置」：首分组标题由上游中文误译的「系统信息（CPU/GPU）」（`INFORMATION`）改为 Switch 模式显示 **「网络信息」**。
+- **「前端开发人员选项」保留**：先按「调试项」隐藏，用户明确要求「这个保留」，已撤回隐藏——「系统设置 → 高级设置选项」仍有 前端开发人员选项 / 安全性保护 / 系统管理与重置（真机截图复核）。
+
+#### 11.22.3 用户（合集）= 模拟器账号；取消空库 6 张应用磁贴；「所有游戏」只显示真正的游戏
+
+用户三问后定稿（「本来是游戏的位置，为什么会有这些卡片？」「为什么没有用户（合集）？不应该是对每个模拟创建一个用户吗？一个模拟器的游戏都放到同一个模拟器下面」「所有游戏只显示真正的游戏，工具只从工具与 Port 进」「取消空库」「一个用户相当于一个合集，合集入口不单独做」）：
+- **用户 = 一个模拟器 = 一个合集**：`UIModeController::LoadEmptySystems()` 在 Switch 模式恒为 true（`Settings::LoadEmptySystems() || SwitchUI::active()`），ES 会加载全部机种（`es_systems.cfg` 126 个配置）；`SystemData` 构造时对空机种在 Switch 模式下**不加载主题**（避免 120+ 套主题拖慢启动，实测启动 ~11s 与之前相当）；`loadActiveCollectionTiles` 对空模拟器直接返回不加载主题。`mHomeCollections` 改为**全部可见非合集模拟器**（排除 tools/music/musicplayer/imageviewer/screenshots/videos/pico-8/pico8/mplayer/moonlight 等非模拟器系统），不再把 auto/custom 合集当用户、也不做单独「所有游戏/合集」入口；有游戏的模拟器排前面、其余在后（同组内保持 ES 系统顺序），头像按 `i % 6` 重新分配；默认账号 = 第一个有游戏的模拟器（都没有则第一个，空库时为 BBC Micro）。真机「切换合集」列表列出约 120 个模拟器用户（BBC Micro/Amstrad CPC/Macintosh/iOS/Arcade/Daphne/MAME/Final Burn Neo…）。
+- **取消空库 6 张应用磁贴**：`buildSwitchHome` 里「mHomeTiles 为空时摆 6 彩色应用磁贴」的兜底整段删除；无游戏时首页只保留顶栏（头像 + `当前：<模拟器>`、时钟/Wi-Fi/电量）+ 底栏 6 圆 + 底部细线，游戏排留空；`renderSwitchHome` 无选中项时标题/副标题清空（不再显示旧版 `Nintendo Switch` 占位标题），`getHelpPrompts` 空账号时不再显示 `[+ 选项] [A 开始]`。
+- **「所有游戏」只显示真正的游戏**：`CollectionSystemManager::includeFileInAutoCollections` 在 Switch 模式下排除 tools/music/musicplayer/imageviewer/screenshots/videos/mplayer/moonlight 系统与 PICO-8 的 0 字节 `Splore` 启动器占位（PICO-8 卡带仍算游戏）。真机验证：空库时「所有游戏」为 **0 款** + 空态卡片「暂无游戏 / 把游戏 ROM 放进 /storage/roms 对应机种文件夹」（入口仅快速搜索 Y/底栏搜索）；临时放 `/storage/roms/nes/TestGame.nes` 后：「所有游戏」只剩 **TestGame [nes]**（工具 19 项、Splore 都已排除），首页默认用户自动变为 **「当前：Nintendo Entertainment System」** 且 `TestGame` 显示在该用户名下；删除测试 ROM 并重启界面后恢复空库空白首页（`当前：BBC Micro`）。
+- 说明：工具/Port 仍从底栏「工具与 Port」（tools 网格 17 款）进入；「收藏」仍走底栏红心进收藏夹；这些不属于用户账号。
+
+#### 11.22.4 网格右上角翻页重做（用户反馈「右上角设计的这么丑吗？」）
+
+原「所有游戏/工具/模拟器」网格右上角是 `共 N 款` + 两个深色胶囊按钮 `<` `>` + `1 / 1`，空列表也显示翻页，被用户指出难看。改为：
+- 去掉胶囊底，翻页箭头改为干净的 chevron 文字（可用 = 正文色，不可用变淡 `#B8BAC2`/`#676973`）；
+- **单页 / 空列表不显示翻页控件**（`totalPages > 1` 才显示），「共 N 款」在无翻页时右对齐到标题栏右边缘（`0.945W`），有多页时仍停在 `0.78W` 让位给翻页组；
+- 触屏翻页热区只在多页时响应（`switchGridPageCount() > 1`）。
+- 真机验证：工具网格 17 款 2 页 → `共 17 款  <  1 / 2  >`（干净箭头）；所有游戏 1 款 → `共 1 款`（右侧对齐、无翻页）；空库 → `共 0 款`。
+
+#### 11.22.5 「切换合集」用户列表加搜索过滤（用户要求「当前界面，加一个搜索」）
+
+现在用户列表有约 120 个模拟器，滚动很长。在 `GuiSwitchCollectionPicker` 顶部加一行 **「搜索」**（右侧显示当前关键词 `搜索：xxx`，空时提示 `点这里搜索模拟器`）：
+- 点击该行 → 打开 `GuiTextEditPopupKeyboard`（标题「搜索模拟器」，预填当前关键词）→ 输入后按 ✓/START 确认：关闭旧选择页并按关键词重开过滤后的选择页；
+- 匹配规则：按用户显示名（如 `Nintendo Entertainment System`）、系统名（如 `nes`）、fullname 做**小写子串匹配**（大小写不敏感）；空关键词 = 全部；
+- 无匹配时显示行「没有匹配的模拟器，点上方「搜索」修改关键词」，光标落在顶部搜索行；有关键词时搜索行右侧用强调青色显示 `搜索：nes`；
+- OSK 的「重置」按钮回调空串 → 清空关键词回到完整列表；「取消」回到原过滤列表；
+- 过滤后光标默认落在当前激活用户（若在结果里）否则第一个匹配；点任一结果行即切换该模拟器用户并关闭选择页回首页。
+- 真机验证：点搜索行 → OSK 输入 `nes` → 结果 Nintendo Entertainment System / NES (Hacks) / Super Nintendo / Super Nintendo (Hacks) / Super NES MSU-1 / Genesis / Genesis (Hacks)（Genesis 含子串 `nes` 也会匹配）；「重置」清空回完整列表；输入 `suorer`（测试误打）显示无匹配提示行；输入 `super` 得 7 项，点第一项 `Super Cassette Vision` → 选择页关闭、首页头像与 `当前：Super Cassette Vision` 同步切换。
+
+#### 11.22.6 充电恢复确认、亮度/音量状态
+
+- 用户恢复供电后设备已正常充电：`battery status=Charging online=1`，充电电流 `current_now +343→+555mA`，`ncp1854 status=Charging online=1 input_current_limit=1800000`，`usb-charger-0 online=1`，电量从 1% 升到 38%（测试结束时）。此前 11.20.3 记录的「CHRDET=0 不充电」为物理线材/充电头问题，换好供电后即恢复。
+- 充电呼吸特效实测生效：连续三帧右上电池绿色亮度均值 0.498 → 0.461 → 0.386 连续变化（正弦 alpha 呼吸）；非充电态恢复不透明。
+- 亮度 1/13（约 7.7%，最接近用户要求的 10%）；测试结束后音量恢复 6% 不静音。
+
+#### 11.22.7 定制 ES 与最新全绿镜像产物
+
+- 定制 ES：上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom` 分支最终提交 **`bee4020e32e24449042b63a10c23eba1162caf5b`**（`build-es-custom` run `52978068966` 全绿，artifact `es-custom-bin` ID `18334033844`，sha256.txt 与 ELF 核验通过）。
+  - 二进制大小 **10,625,072 B**，sha256 **`a804df2132877963b373218d097bab1615e0e7842c65f7abc122e8de177f308b`**（与 `rocknix/prebuilt/emulationstation`、`build-rootfs.sh` `PATCHED_ES_SHA256` 一致；rootfs 构建强哈希断言通过）。
+  - 本轮 `es-custom` 提交链：`c9881d2`（滑条+隐藏空硬件分组/开发人员选项）→ `7bf5486`（用户=全部模拟器/取消空库/所有游戏排除工具/保留开发人员选项）→ `4005399`（排除 PICO-8 Splore）→ `3c2a79b`（右上角翻页重做）→ `bee4020`（切换合集搜索）。途中 `52972960652`/`52974000438`/`52975302287` 均为同类验证用绿 run。
+- `main` 提交 **`911d4f6`**（`911d4f6e97313be88d71990bdd878781561f5b59`），`rocknix.yml` **run `52979770330`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52979770330）**全绿 completed/success**：
+  - Artifact `v168-rocknix`：**ID `18335848640`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52979770330/artifacts/18335848640）
+  - `v168-rocknix-rootfs.simg`：**2,250,909,680 B**，sha256 `ec70199efa302d3eafe39e5ff1270e5208f85be7e730f800e9d284aa68102a76`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `e90b0595e02d008996f7ef0f4247ee6dfaeaac2d464ca49d488a6949f20252e2`
+- **当前手机状态**：单层 `mount --bind` 热挂载运行与入包完全相同的二进制（`/proc/<pid>/exe` sha256 已核对一致），停**深色空白首页**（顶栏头像 + `当前：BBC Micro`、时钟/Wi-Fi/电量，游戏排留空，底栏 6 圆），背光 1/13（≈7.7%），音量 6% 低音量不静音，电池充电中 38%，测试脚本/临时 ROM/截屏已清理；永久固化只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
+- 本轮另清理了工作区 `temp/` 目录（按 README「临时文件一律放 temp/，用完即清」约定：删掉全部临时补丁、下载的二进制、worktree 与参考源码快照）。

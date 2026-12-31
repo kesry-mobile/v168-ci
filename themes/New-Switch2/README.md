@@ -35,7 +35,7 @@
 - `_inc/components/common.xml`：背景渐变、左上角头像与用户名、右上角时钟/Wi-Fi/电量（`s2-status`）、底部帮助提示（`help`）和 Switch 全屏菜单配色字体。
 - `_inc/config/options.xml`、`colors.xml`、`layout.xml`：主题选项、颜色、尺寸（顶栏头像变量仍来自 `layout.xml`）。
 - `_inc/bar/`、`_inc/ui/`：C++ 首页/网格直接读取的图标与素材。底栏圆图标现用官方 Switch 彩色线稿风的 **`s2bar0.svg`～`s2bar6.svg`**（红爱心、绿 Wi-Fi、蓝手柄、橙放大镜、青扳手为自带彩色 stroke 的 SVG；齿轮 `s2bar5.svg`、电源 `s2bar6.svg` 为纯白 fill/stroke 由 C++ 按深浅色 tint 成 `#6E7878`/`#DCDCDC`），圆底用矢量抗锯齿圆 `_inc/bar/s2-circle.svg`（160×160 纯白圆配线性过滤 `setIsLinear`）按 `#FFFFFF`（浅）/`#505050`（深）tint；左下角掌机轮廓小图标用 `_inc/icons/console-outline.svg`（白色 stroke，按 `text` 色 tint）。另有圆底 `circle.png`、圆角卡片底、选中描边、胶囊按钮与音效素材。
-- `_inc/avatars/profile0.svg`～`profile5.svg`：**V168 原创的 6 款「合集账号」圆形头像**（圆底+白色扁平插画：橙街机摇杆、绿手柄、蓝掌机、紫卡带、红五角星、黄奖杯；画布四角透明天然成圆头像）。首页左上只显示 1 个当前选中合集账号的头像，点它进「切换合集」页换合集后头像随之切换；不要把它们加进 `system.xml` 的静态 extra，顶栏头像由定制 ES C++ 绘制（白名单只渲染 `s2-bg`、`s2-status`）。
+- `_inc/avatars/profile0.svg`～`profile5.svg`：**V168 原创的 6 款「用户（合集=模拟器）」圆形头像**（圆底+白色扁平插画：橙街机摇杆、绿手柄、蓝掌机、紫卡带、红五角星、黄奖杯；画布四角透明天然成圆头像）。首页左上只显示 1 个当前选中模拟器用户账号的头像，点它进「切换合集」页（顶部有搜索过滤）换用户后头像随之切换；不要把它们加进 `system.xml` 的静态 extra，顶栏头像由定制 ES C++ 绘制（白名单只渲染 `s2-bg`、`s2-status`）。
 - `_inc/lang/strings.xml`：主题里显示的文字（默认 `<variables>` 块就是中文界面看到的文字）。
 
 ## 不用刷机，直接同步到手机看效果
