@@ -1378,3 +1378,33 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-rocknix-rootfs.simg`：**2,250,909,680 B**，sha256 `5269b49f9a60b70d9410e4c8dbd4d70aa3c8be0acbfd097e641941bf88e3a9c3`
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `d3d9ce9227a5b65968022dcb80d6755be7a95a56d7ff4bbd2befc8eb8645a359`
 - **当前手机状态**：单层 `mount --bind` 热挂载运行与入包完全相同的 ES 二进制（`/proc/<pid>/exe` sha256 已核对一致），主题含 `s2-circle.svg` 与新头像/底栏 SVG，停在**浅色 Switch 首页（6 圆底栏无 Wi-Fi、保留红心收藏，单账号头像）**，背光 8、音量 **6% 低音量不静音**，电池当前因未恢复输入仍在放电（见 11.20.3 物理排查建议），OTG `auto/device/0`；手机 `/tmp` 测试脚本与截图已全部清理。永久固化只需刷 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
+
+### 11.21 2026-12-31 修复非充电态电池图标消失（顶栏电池图标改为几何直绘）
+
+#### 11.21.1 现象与根因定位
+
+用户看首页截图后指出：**「你没发现电池图标没了吗？」**（右上角只有 `xx%` 百分比和 Wi-Fi/时间，百分比右侧没有横电池图标）。复盘截图确认规律：**电池处于充电态（用 `incharge` 闪电横电池贴图）时图标能显示；一旦变为 `Discharging` 后图标就消失**，而 `BatteryTextComponent` 的 `xx%` 文字一直正常。
+
+排查过程（多次主题 XML 实测与源码核对）：
+1. 主题内 `battery-icon-0/25/50/75/100/charging.svg` 文件都存在且结构正常，XML 档位标签 `full/at75/at50/at25/empty/incharge` 与上游 `BatteryIconComponent::applyTheme` 完全一致，`queryBatteryInformation()` 也返回 `hasBattery=true`、`level` 正确、`isCharging=false`。
+2. 把 `<batteryIcon>` 移出 `<stackpanel>` 改成独立 extra 后图标仍不显示——读 `SystemView::renderSwitchHome` 源码确认 `renderStaticNamed` **只渲染标签为 `s2-bg` 和 `s2-status` 的静态 extra**，其他单独追加的 extra 根本不进渲染列表。
+3. 放回 `s2-status` 内无论只写 `<maxSize>1 1</maxSize>`（被 StackPanel 反复用当前宽度调 `setMaxSize` 压宽）还是换 `<size>`，图标都不显示；再读 `ImageComponent::render` 源码（第 628 行）：**当 `mTexture` 未完成加载（或加载异常卡在 `!mTextureLoaded && !mTexture->isLoaded()`）时直接 `bind(); return;`，只画空纹理**，会导致图标一直隐形而不抛异常。既然原版 `BatteryIconComponent` 换图/显隐链路与 `ImageComponent` 贴图加载态在这组放电档 SVG 上不可靠，而继续猜 SVG 光栅化细节成本高，决定**改为最确定的纯几何直绘**。
+4. 中间尝试过由 `SystemView` 自持 `ImageComponent` 加载原 SVG（run `52909900962`），上机截图仍未画出（同样卡在贴图加载路径），随后改为零贴图加载方案一次成功。
+
+#### 11.21.2 修复方案（纯几何 drawRect 直绘，零贴图依赖）
+
+- `common.xml`：从 `s2-status` 的 `StackPanel` 中移除 `<batteryIcon>`（不再参与 StackPanel 宽度分配与 `maxSize` 重算），保留 `clock + networkIcon + batteryText`（左到右视觉顺序仍是 `时钟  Wi-Fi  xx%`）；将 `s2-status` 调整为 `<pos>0.56 0.06</pos>`、`<size>0.362 0.05</size>`，让百分比文字右边界停在 `x≈0.922W`（约 1180px）。
+- `SystemView`：1.5 秒定时读取电池 `status` 时一并读取 `capacity` 到 `mSwitchBatLevel`。在 `renderSwitchHome` 绘制完 `s2-status` 后、画头像前，直接调用 `Renderer::setMatrix(trans)` + `Renderer::drawRect`（不依赖任何 SVG/TextureResource 加载，必显示）绘制 Switch 风格横电池：
+  - 位置：`bx = 0.934W`、`by = 0.085H - bh/2`（垂直中心 `0.085H ≈ 61px` 与时钟/Wi-Fi/百分比严格对齐），宽 `bw = 0.037W`、高按 `48:26` 比例，右边留出触点与约 34px 屏幕右边距；与左侧百分比留有干净间距。
+  - 样式：四条边画外壳框、右侧画正极触点；内部按 `capacity/100` 比例画电芯填充条，颜色取 `SwitchUI::text()`（浅深色自动跟随主题文字色，深色模式下自动变浅）；**电量 ≤10% 非充电时电芯填充自动变红（`#E94F4F`）低电量告警**。
+  - **充电态与呼吸特效**：`status == "Charging"` 时外壳与触点变为绿色（`#3CC73E`）、电芯亮绿（`#4CD964`），alpha 按 `0.40 + 0.60*wave`（约 `0.40..1.0`）正弦柔和呼吸明暗，非充电立即恢复不透明。呼吸节奏沿用 `mChargeAnimTime` 推进与 1.5 秒状态轮询，不碰充电硬件寄存器。
+
+#### 11.21.3 真机验证与产物
+
+- 真机热挂载后截图 + 2.5 倍放大裁剪验证：当前放电 `26%` 时右上角显示 **`13:49  [Wi-Fi]  26%  [横电池图标(约1/4电芯)]`**，外壳边缘锐利无锯齿、正极触点完整、位置与字号对齐，消失问题彻底解决。因测试时充电器仍未恢复输入，充电绿色呼吸态受 `Charging` 精确门控（代码已就位）。
+- 定制 ES：`es-custom` 提交 **`b9f60b90243e4bbe798e4dfcdf009010608c3683`** 的 `build-es-custom` run **`52910777153`** 全绿（artifact `es-custom-bin` ID `18306514163`）。二进制大小 **10,625,072 B**，sha256 **`1a1bd06032e87d5d2ac36722893fb4f8cedf4c883aa23bb61c7a51b741fe2411`**（`PATCHED_ES_SHA256` 已同步）。主题配置 `common.xml` 与新二进制同 commit 入 `main`。
+- `main` 提交 **`28cc468`**（`28cc46832e40ab0826bc457852fddcc684a60da0`），`rocknix.yml` **run `52911396423`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52911396423）**全绿 completed/success**：
+  - Artifact `v168-rocknix`：**ID `18308013135`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52911396423/artifacts/18308013135）
+  - `v168-rocknix-rootfs.simg`：**2,250,905,584 B**，sha256 `3ca56d3db2e3ef9d22f52a17dfb59fe65d8af8f434afd36823395e82d908bae2`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `f372deb7a28437d921676399a22d86b674293bb9adcff5de45529f454894f458`
+- 手机当前单层 `mount --bind` 运行同一二进制（sha 已核对一致），停浅色干净首页（电池图标正常显示），背光 8、音量恢复 6% 低音量不静音、`/tmp` 测试文件清空；**手机电池仍在放电（已降到 26%），仍建议用户立即拔插紧充电线或换 5V/2A 墙充恢复充电输入**。
