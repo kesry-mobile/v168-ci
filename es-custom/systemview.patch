@@ -4301,7 +4301,7 @@ index 59153c8..59ab06a 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..b4aa4e9 100644
+index ceb4e6e..2b54f75 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,25 @@
@@ -4378,7 +4378,7 @@ index ceb4e6e..b4aa4e9 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +266,631 @@ void BasicGameListView::onShow()
+@@ -224,4 +266,632 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -4720,36 +4720,36 @@ index ceb4e6e..b4aa4e9 100644
 +	mGridHeader->setPosition(W * 0.055f, H * 0.04f);
 +	mGridHeader->render(trans);
 +
++	const int totalPages = switchGridPageCount();
++	const bool showPager = (totalPages > 1);
++
 +	mGridCount->setColor(SwitchUI::textSub());
 +	mGridCount->setText("共 " + std::to_string(emptyState ? 0 : n) + " 款");
 +	mGridCount->setSize(W * 0.30f, H * 0.064f);
-+	mGridCount->setPosition(W * 0.48f, H * 0.042f);
++	// 单页/空列表时不显示翻页控件，「共 N 款」右对齐到标题栏右边缘
++	mGridCount->setPosition(showPager ? W * 0.48f : W * 0.645f, H * 0.042f);
 +	mGridCount->render(trans);
 +
-+	const bool canPrev = (curPage > 0);
-+	const bool canNext = (curPage + 1 < switchGridPageCount());
-+	for (int i = 0; i < 2; i++)
++	if (showPager)
 +	{
-+		float bx, by, bw, bh;
-+		v168GridPageButtonRect(i, bx, by, bw, bh);
-+		auto bg = mGridPageBtnBg[i];
-+		const unsigned int pcol = (i == 0 ? canPrev : canNext) ? (SwitchUI::light() ? 0xDEDEDEFF : 0x43444BFF) : (SwitchUI::light() ? 0xECECF0FF : 0x323338FF);
-+		bg->setCenterColor(pcol);
-+		bg->setEdgeColor(pcol);
-+		bg->setOrigin(0.0f, 0.0f);
-+		bg->setSize(bw, bh);
-+		bg->setPosition(bx, by);
-+		bg->render(trans);
-+		mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? SwitchUI::text() : (SwitchUI::light() ? 0xA8AAB2FF : 0x7A7B84FF));
-+		mGridPageBtnTxt[i]->setSize(bw, bh);
-+		mGridPageBtnTxt[i]->setPosition(bx, by);
-+		mGridPageBtnTxt[i]->render(trans);
-+	}
++		const bool canPrev = (curPage > 0);
++		const bool canNext = (curPage + 1 < totalPages);
++		// 翻页箭头：干净的 chevron 文字（去掉原来的深色胶囊底），可用为正文色、不可用变淡
++		for (int i = 0; i < 2; i++)
++		{
++			float bx, by, bw, bh;
++			v168GridPageButtonRect(i, bx, by, bw, bh);
++			mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? SwitchUI::text() : (SwitchUI::light() ? 0xB8BAC2FF : 0x676973FF));
++			mGridPageBtnTxt[i]->setSize(bw, bh);
++			mGridPageBtnTxt[i]->setPosition(bx, by);
++			mGridPageBtnTxt[i]->render(trans);
++		}
 +
-+	mGridPageInfo->setText(std::to_string(curPage + 1) + " / " + std::to_string(switchGridPageCount()));
-+	mGridPageInfo->setSize(W * 0.05f, H * 0.064f);
-+	mGridPageInfo->setPosition(W * 0.85f, H * 0.042f);
-+	mGridPageInfo->render(trans);
++		mGridPageInfo->setText(std::to_string(curPage + 1) + " / " + std::to_string(totalPages));
++		mGridPageInfo->setSize(W * 0.05f, H * 0.064f);
++		mGridPageInfo->setPosition(W * 0.85f, H * 0.042f);
++		mGridPageInfo->render(trans);
++	}
 +
 +	// 选中项信息栏（空态时信息已由中央空态卡片呈现，不再重复显示占位项名称）
 +	if (!emptyState)
@@ -4945,7 +4945,8 @@ index ceb4e6e..b4aa4e9 100644
 +
 +	if (pressed)
 +	{
-+		// 翻页按钮：直接响应按下
++		// 翻页按钮：直接响应按下（只有多页时才响应）
++		if (switchGridPageCount() > 1)
 +		for (int i = 0; i < 2; i++)
 +		{
 +			float bx, by, bw, bh;
