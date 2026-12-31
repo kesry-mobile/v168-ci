@@ -2162,7 +2162,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..e2eac92 100644
+index a7eafe4..621b7bd 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2388,7 +2388,7 @@ index a7eafe4..e2eac92 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +787,68 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +787,69 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2423,6 +2423,7 @@ index a7eafe4..e2eac92 100644
 +			mChargeCheckMs = 0;
 +			const std::string st = Utils::String::trim(Utils::FileSystem::readAllText("/sys/class/power_supply/battery/status"));
 +			mBatteryCharging = (st == "Charging");
++			mSwitchBatLevel = std::atoi(Utils::String::trim(Utils::FileSystem::readAllText("/sys/class/power_supply/battery/capacity")).c_str());
 +		}
 +		if (mBatteryCharging)
 +		{
@@ -2457,7 +2458,7 @@ index a7eafe4..e2eac92 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1118,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1119,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2479,7 +2480,7 @@ index a7eafe4..e2eac92 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1150,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1151,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2513,7 +2514,7 @@ index a7eafe4..e2eac92 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1716,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1717,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2526,7 +2527,7 @@ index a7eafe4..e2eac92 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1737,7 @@ void SystemView::onShow()
+@@ -1443,6 +1738,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2534,7 +2535,7 @@ index a7eafe4..e2eac92 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1750,11 @@ void SystemView::onHide()
+@@ -1455,6 +1751,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2546,7 +2547,7 @@ index a7eafe4..e2eac92 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1827,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1828,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2559,7 +2560,7 @@ index a7eafe4..e2eac92 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1851,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1852,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2682,7 +2683,7 @@ index a7eafe4..e2eac92 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1980,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1981,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2691,7 +2692,7 @@ index a7eafe4..e2eac92 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2060,1165 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2061,1197 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -3035,6 +3036,38 @@ index a7eafe4..e2eac92 100644
 +
 +	renderStaticNamed(true);
 +	renderStaticNamed(false);
++
++	// Switch HOS 顶栏电池横图标：由 SystemView 直接绘制 ImageComponent（绕过 BatteryIconComponent 显隐/StackPanel maxSize 问题），
++	// 按真实电量档位选择 SVG，充电时显示闪电图标并施加正弦呼吸透明度。
++	{
++		if (mSwitchBatLevel < 0)
++			mSwitchBatLevel = std::atoi(Utils::String::trim(Utils::FileSystem::readAllText("/sys/class/power_supply/battery/capacity")).c_str());
++		if (!mSwitchBatImg)
++		{
++			mSwitchBatImg = std::make_shared<ImageComponent>(mWindow, true, false);
++			mSwitchBatImg->onShow();
++			mSwitchBatImg->setAllowFading(false);
++		}
++		std::string iconFile = "battery-icon-0.svg";
++		if (mBatteryCharging) iconFile = "battery-icon-charging.svg";
++		else if (mSwitchBatLevel > 75) iconFile = "battery-icon-100.svg";
++		else if (mSwitchBatLevel > 50) iconFile = "battery-icon-75.svg";
++		else if (mSwitchBatLevel > 25) iconFile = "battery-icon-50.svg";
++		else if (mSwitchBatLevel > 5) iconFile = "battery-icon-25.svg";
++		const std::string iconPath = SwitchUI::asset("icons/" + iconFile);
++		if (iconPath != mSwitchBatImgPath)
++		{
++			mSwitchBatImg->setImage(iconPath);
++			mSwitchBatImgPath = iconPath;
++		}
++		float bw = W * 0.038f;
++		float bh = bw * (26.0f / 48.0f);
++		mSwitchBatImg->setSize(bw, bh);
++		mSwitchBatImg->setColorShift(SwitchUI::text());
++		mSwitchBatImg->setOpacity(mBatteryCharging ? (0.45f + 0.55f * (0.5f + 0.5f * sinf(mChargeAnimTime))) : 1.0f);
++		mSwitchBatImg->setPosition(W * 0.9345f, H * 0.085f - bh * 0.5f);
++		mSwitchBatImg->render(trans);
++	}
 +
 +	// 左上角单账号头像（当前选中合集专属设计头像）+ 右侧淡色当前合集昵称；点击进「切换合集」页
 +	if (!mTopAccountAvatar)
@@ -3858,7 +3891,7 @@ index a7eafe4..e2eac92 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..4a1add4 100644
+index 407aaf4..958d89b 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -3895,7 +3928,7 @@ index 407aaf4..4a1add4 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +143,113 @@ private:
+@@ -137,6 +143,116 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3959,6 +3992,9 @@ index 407aaf4..4a1add4 100644
 +	std::shared_ptr<TextComponent> mAccountNameLabel;
 +
 +	BatteryIconComponent* mSwitchBatIcon;
++	std::shared_ptr<ImageComponent> mSwitchBatImg;
++	std::string mSwitchBatImgPath;
++	int mSwitchBatLevel = -1;
 +	bool mBatteryCharging;
 +	int mChargeCheckMs;
 +	float mChargeAnimTime;
