@@ -5307,7 +5307,7 @@ index dba3764..155b337 100644
  			{
  				mHotItem = i / 4;
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 3d05e67..567bb54 100644
+index 3d05e67..abe203c 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
 @@ -1,4 +1,6 @@
@@ -5317,7 +5317,15 @@ index 3d05e67..567bb54 100644
  #include "components/ButtonComponent.h"
  #include "components/MultiLineMenuEntry.h"
  #include "TextToSpeech.h"
-@@ -66,6 +68,8 @@ MenuComponent::MenuComponent(Window* window,
+@@ -39,6 +41,7 @@ MenuComponent::MenuComponent(Window* window,
+ 	mGrid.setZIndex(10);
+ 
+ 	mBackground.setImagePath(theme->Background.path, false);
++	if (SwitchUI::active()) mBackground.setImagePath(SwitchUI::asset("ui/pixel.png"), false);
+ 	mBackground.setEdgeColor(theme->Background.color);
+ 	mBackground.setCenterColor(theme->Background.centerColor);
+ 	mBackground.setCornerSize(theme->Background.cornerSize);
+@@ -66,6 +69,8 @@ MenuComponent::MenuComponent(Window* window,
  	setSubTitle(subTitle);
  
  	mGrid.setEntry(mHeaderGrid, Vector2i(0, 0), false, true, Vector2i(1, 1), mTabs == nullptr ? GridFlags::BORDER_BOTTOM : GridFlags::BORDER_NONE);
@@ -5326,7 +5334,7 @@ index 3d05e67..567bb54 100644
  	//mGrid.setEntry(mTitle, Vector2i(0, 0), false);
  
  	mGrid.setUnhandledInputCallback([this](InputConfig* config, Input input) -> bool {
-@@ -127,6 +131,8 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
+@@ -127,6 +132,8 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
  
  void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName)
  {
@@ -5335,7 +5343,7 @@ index 3d05e67..567bb54 100644
  	if (iconName.empty())
  		return;
  		
-@@ -182,7 +188,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+@@ -182,7 +189,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
  
  	addMenuIcon(mWindow, row, iconName);
  
@@ -5344,7 +5352,7 @@ index 3d05e67..567bb54 100644
  	row.addElement(text, true);
  
  	if (EsLocale::isRTL())
-@@ -213,7 +219,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+@@ -213,7 +220,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
  		row.addElement(std::make_shared<MultiLineMenuEntry>(mWindow, Utils::String::toUpper(label), description, multiLine), true);
  	}
  	else
@@ -5353,7 +5361,7 @@ index 3d05e67..567bb54 100644
  
  	if (comp != nullptr)
  		row.addElement(comp, false);
-@@ -260,7 +266,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+@@ -260,7 +267,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
  
  void MenuComponent::setTitle(const std::string& title, const std::shared_ptr<Font>& font)
  {
@@ -5362,8 +5370,21 @@ index 3d05e67..567bb54 100644
  	
  	if (font != nullptr)
  		mTitle->setFont(font);
-@@ -316,7 +322,7 @@ void MenuComponent::setTitleImage(std::shared_ptr<ImageComponent> titleImage, bo
+@@ -314,9 +321,20 @@ void MenuComponent::setTitleImage(std::shared_ptr<ImageComponent> titleImage, bo
+ 	updateSize();	
+ }
  
++void MenuComponent::update(int deltaTime)
++{
++	GuiComponent::update(deltaTime);
++	if (SwitchUI::active())
++	{
++		mBackground.setCenterColor(SwitchUI::bg());
++		mBackground.setEdgeColor(SwitchUI::bg());
++		mGrid.setSeparatorColor(SwitchUI::line());
++	}
++}
++
  void MenuComponent::setSubTitle(const std::string& text)
  {
 -	if (text.empty())
@@ -5371,7 +5392,7 @@ index 3d05e67..567bb54 100644
  	{
  		if (mSubtitle != nullptr)
  		{
-@@ -335,7 +341,7 @@ void MenuComponent::setSubTitle(const std::string& text)
+@@ -335,7 +353,7 @@ void MenuComponent::setSubTitle(const std::string& text)
  		auto theme = ThemeData::getMenuTheme();
  
  		mSubtitle = std::make_shared<TextComponent>(mWindow, 
@@ -5380,7 +5401,7 @@ index 3d05e67..567bb54 100644
  			theme->TextSmall.font, theme->TextSmall.color, ALIGN_CENTER);
  
  		mHeaderGrid->setEntry(mSubtitle, Vector2i(0, 1), false, true);
-@@ -422,13 +428,21 @@ void MenuComponent::updateSize()
+@@ -422,13 +440,21 @@ void MenuComponent::updateSize()
  
  void MenuComponent::onSizeChanged()
  {
@@ -5404,7 +5425,7 @@ index 3d05e67..567bb54 100644
  
  	if (mTabs == nullptr || mTabs->size() == 0)
  		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +452,25 @@ void MenuComponent::onSizeChanged()
+@@ -438,7 +464,25 @@ void MenuComponent::onSizeChanged()
  		mGrid.setRowHeight(1, titleHeight * 2);
  	}
  
@@ -5431,6 +5452,18 @@ index 3d05e67..567bb54 100644
  
  	// Fix size if the Title Image replaces the title
  	if (mTitleImage != nullptr && (mTitle == nullptr || !mTitle->isVisible()))
+diff --git a/es-core/src/components/MenuComponent.h b/es-core/src/components/MenuComponent.h
+index 4416d19..5a4a497 100644
+--- a/es-core/src/components/MenuComponent.h
++++ b/es-core/src/components/MenuComponent.h
+@@ -27,6 +27,7 @@ public:
+ 		const std::string& subTitle = "", bool tabbedUI = true);
+ 
+ 	void onSizeChanged() override;
++	void update(int deltaTime) override;
+ 
+ 	inline void setUpdateType(ComponentListFlags::UpdateType updateType) { mList->setUpdateType(updateType); }
+ 
 diff --git a/es-core/src/components/OptionListComponent.h b/es-core/src/components/OptionListComponent.h
 index 43ca97e..2f53cf2 100644
 --- a/es-core/src/components/OptionListComponent.h
