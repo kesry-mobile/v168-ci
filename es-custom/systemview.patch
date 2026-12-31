@@ -23,7 +23,7 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..b2a865c 100644
+index 8ecafc4..b4180ea 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
 @@ -1,4 +1,5 @@
@@ -208,7 +208,47 @@ index 8ecafc4..b2a865c 100644
  	  }
  	}
  
-@@ -5192,15 +5321,18 @@ void GuiMenu::openUISettings()
+@@ -2045,7 +2174,8 @@ void GuiMenu::openSystemSettings()
+         });
+     }
+ 
+-	if (Utils::Platform::GetEnv("DEVICE_PWR_LED_CONTROL") == "true") {
++	// V168 设备没有 LED 灯：Switch 模式下不再显示电源 LED 开关
++	if (!SwitchUI::active() && Utils::Platform::GetEnv("DEVICE_PWR_LED_CONTROL") == "true") {
+ 		// Disable Power LED
+ 		auto pwr_led_disabled = std::make_shared<SwitchComponent>(mWindow);
+ 		bool pwrleddisabled = SystemConf::getInstance()->get("powerled.disabled") == "1";
+@@ -2057,7 +2187,8 @@ void GuiMenu::openSystemSettings()
+ 		});
+ 	}
+ 
+-	if (Utils::Platform::GetEnv("DEVICE_LED_CONTROL") == "true"){
++	// V168 设备没有 LED 灯：Switch 模式下不再显示 LED 颜色选项
++	if (!SwitchUI::active() && Utils::Platform::GetEnv("DEVICE_LED_CONTROL") == "true"){
+ 		// Provides LED management
+ 		auto optionsColors = std::make_shared<OptionListComponent<std::string> >(mWindow, _("LED COLOR"), false);
+ 		std::vector<std::string> availableColors = ApiSystem::getInstance()->getAvailableColors();
+@@ -2086,7 +2217,8 @@ void GuiMenu::openSystemSettings()
+ 		});
+ 	}
+ 
+-	if (Utils::Platform::GetEnv("DEVICE_LED_BRIGHTNESS") == "true"){
++	// V168 设备没有 LED 灯：Switch 模式下不再显示 LED 亮度选项
++	if (!SwitchUI::active() && Utils::Platform::GetEnv("DEVICE_LED_BRIGHTNESS") == "true"){
+ 	        // Sets LED brightness
+ 	        auto optionsLEDBrightness = std::make_shared<OptionListComponent<std::string> >(mWindow, _("LED BRIGHTNESS"), false);
+ 	        std::string selectedLEDBrightness = SystemConf::getInstance()->get("led.brightness");
+@@ -2108,7 +2240,8 @@ void GuiMenu::openSystemSettings()
+ 		});
+ 	}
+ 
+-	if (Utils::Platform::GetEnv("DEVICE_ANALOG_STICKS_LED_CONTROL") == "true"){
++	// V168 设备没有 LED 灯：Switch 模式下不再显示摇杆 LED 颜色入口
++	if (!SwitchUI::active() && Utils::Platform::GetEnv("DEVICE_ANALOG_STICKS_LED_CONTROL") == "true"){
+ 		s->addEntry(_("ANALOG STICKS LED COLOR"), true, [this] { openAnalogSticksLedControls(); });
+ 	}
+ 
+@@ -5192,15 +5325,18 @@ void GuiMenu::openUISettings()
  
  	auto s = new GuiSettings(mWindow, _("USER INTERFACE SETTINGS").c_str());
  
@@ -234,7 +274,7 @@ index 8ecafc4..b2a865c 100644
  		auto selectedSet = themeSets.find(Settings::getInstance()->getString("ThemeSet"));
  		if (selectedSet == themeSets.end())
  			selectedSet = themeSets.begin();
-@@ -5299,6 +5431,7 @@ void GuiMenu::openUISettings()
+@@ -5299,6 +5435,7 @@ void GuiMenu::openUISettings()
  			});
  		}		
  	}
@@ -242,7 +282,7 @@ index 8ecafc4..b2a865c 100644
  
  #if defined(ROCKNIX)
  	s->addGroup(_("CONTROL OPTIONS"));
-@@ -5336,7 +5469,9 @@ void GuiMenu::openUISettings()
+@@ -5336,7 +5473,9 @@ void GuiMenu::openUISettings()
  	};
  #endif
  	s->addGroup(_("DISPLAY OPTIONS"));
@@ -253,7 +293,7 @@ index 8ecafc4..b2a865c 100644
  	s->addOptionList(_("LIST TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("slide"), "slide" },{ _("fade & slide"), "fade & slide" },{ _("instant"), "instant" } }, "TransitionStyle", true);
  	s->addOptionList(_("GAME LAUNCH TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("fast fade"), "fast fade" },{ _("slide"), "slide" },{ _("fast slide"), "fast slide" },{ _("instant"), "instant" } }, "GameTransitionStyle", true);
  
-@@ -5593,7 +5728,7 @@ void GuiMenu::openNetworkSettings(bool selectWifiEnable, bool selectAdhocEnable)
+@@ -5593,7 +5732,7 @@ void GuiMenu::openNetworkSettings(bool selectWifiEnable, bool selectAdhocEnable)
  	Window *window = mWindow;
  
  	auto s = new GuiSettings(mWindow, _("NETWORK SETTINGS").c_str());
