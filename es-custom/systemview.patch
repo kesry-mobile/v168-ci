@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..ac20634 100644
+index a7eafe4..8842685 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2512,7 +2512,7 @@ index a7eafe4..ac20634 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2040,1135 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2040,1136 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2580,6 +2580,7 @@ index a7eafe4..ac20634 100644
 +	const std::string cardSprite = themeDir + "/_inc/ui/hos-sq-card.png";
 +	const std::string frameSprite = themeDir + "/_inc/ui/hos-sq-frame.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
++	const std::string whiteTex = SwitchUI::asset("ui/pixel.png");
 +	mHomeTiles.clear();
 +	// 固定 14 个可复用卡片组件槽位：与合集内游戏总数无关，避免几百上千个游戏时创建海量控件与贴图
 +	if (mTileCardBgs.size() != V168_HOME_POOL_SLOTS)
@@ -2833,7 +2834,7 @@ index a7eafe4..ac20634 100644
 +		mTopAccountAvatar->setAllowFading(false);
 +		mTopAvatarRing = std::make_shared<ImageComponent>(mWindow, true, false);
 +		mTopAvatarRing->onShow();
-+		mTopAvatarRing->setImage(themeDir + "/_inc/bar/circle.png");
++		mTopAvatarRing->setImage(SwitchUI::asset("bar/circle.png"));
 +		mTopAvatarRing->setColor(SwitchUI::accent());
 +		mTopAvatarRing->setAllowFading(false);
 +		mAccountNameLabel = std::make_shared<TextComponent>(mWindow, "", Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_LEFT);
