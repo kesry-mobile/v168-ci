@@ -2162,7 +2162,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..621b7bd 100644
+index a7eafe4..ed4a4c6 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -3037,36 +3037,36 @@ index a7eafe4..621b7bd 100644
 +	renderStaticNamed(true);
 +	renderStaticNamed(false);
 +
-+	// Switch HOS 顶栏电池横图标：由 SystemView 直接绘制 ImageComponent（绕过 BatteryIconComponent 显隐/StackPanel maxSize 问题），
-+	// 按真实电量档位选择 SVG，充电时显示闪电图标并施加正弦呼吸透明度。
++	// Switch HOS 顶栏电池图标：纯几何 drawRect 绘制（不依赖 SVG 贴图加载，100% 可显示），按电量百分比填充，充电变绿正弦呼吸
 +	{
 +		if (mSwitchBatLevel < 0)
 +			mSwitchBatLevel = std::atoi(Utils::String::trim(Utils::FileSystem::readAllText("/sys/class/power_supply/battery/capacity")).c_str());
-+		if (!mSwitchBatImg)
-+		{
-+			mSwitchBatImg = std::make_shared<ImageComponent>(mWindow, true, false);
-+			mSwitchBatImg->onShow();
-+			mSwitchBatImg->setAllowFading(false);
-+		}
-+		std::string iconFile = "battery-icon-0.svg";
-+		if (mBatteryCharging) iconFile = "battery-icon-charging.svg";
-+		else if (mSwitchBatLevel > 75) iconFile = "battery-icon-100.svg";
-+		else if (mSwitchBatLevel > 50) iconFile = "battery-icon-75.svg";
-+		else if (mSwitchBatLevel > 25) iconFile = "battery-icon-50.svg";
-+		else if (mSwitchBatLevel > 5) iconFile = "battery-icon-25.svg";
-+		const std::string iconPath = SwitchUI::asset("icons/" + iconFile);
-+		if (iconPath != mSwitchBatImgPath)
-+		{
-+			mSwitchBatImg->setImage(iconPath);
-+			mSwitchBatImgPath = iconPath;
-+		}
-+		float bw = W * 0.038f;
-+		float bh = bw * (26.0f / 48.0f);
-+		mSwitchBatImg->setSize(bw, bh);
-+		mSwitchBatImg->setColorShift(SwitchUI::text());
-+		mSwitchBatImg->setOpacity(mBatteryCharging ? (0.45f + 0.55f * (0.5f + 0.5f * sinf(mChargeAnimTime))) : 1.0f);
-+		mSwitchBatImg->setPosition(W * 0.9345f, H * 0.085f - bh * 0.5f);
-+		mSwitchBatImg->render(trans);
++		int lv = mSwitchBatLevel; if (lv < 0) lv = 0; if (lv > 100) lv = 100;
++		const float wave = 0.5f + 0.5f * sinf(mChargeAnimTime);
++		const unsigned int alpha = (unsigned int)(255.0f * (mBatteryCharging ? (0.40f + 0.60f * wave) : 1.0f)) & 0xFFu;
++		const unsigned int baseCol = SwitchUI::text() & 0xFFFFFF00u;
++		const unsigned int colShell = mBatteryCharging ? (0x3CC73E00u | alpha) : (baseCol | alpha);
++		const unsigned int colFill = mBatteryCharging ? (0x4CD96400u | alpha) : ((lv <= 10) ? (0xE94F4F00u | alpha) : (baseCol | alpha));
++
++		const float bw = W * 0.037f;
++		const float bh = bw * (26.0f / 48.0f);
++		const float bx = W * 0.934f;
++		const float by = H * 0.085f - bh * 0.5f;
++		const float t = 2.2f;
++
++		Renderer::setMatrix(trans);
++		// 外壳四边 + 右侧正极触点
++		Renderer::drawRect(bx, by, bw, t, colShell);
++		Renderer::drawRect(bx, by + bh - t, bw, t, colShell);
++		Renderer::drawRect(bx, by, t, bh, colShell);
++		Renderer::drawRect(bx + bw - t, by, t, bh, colShell);
++		Renderer::drawRect(bx + bw, by + bh * 0.30f, 2.8f, bh * 0.40f, colShell);
++		// 内部电量条（按真实电量比例）
++		const float iwMax = bw - 2.0f * t - 3.0f;
++		const float ih = bh - 2.0f * t - 2.5f;
++		const float fw = iwMax * ((float)lv / 100.0f);
++		if (fw > 0.4f && ih > 0.4f)
++			Renderer::drawRect(bx + t + 1.5f, by + t + 1.25f, fw, ih, colFill);
 +	}
 +
 +	// 左上角单账号头像（当前选中合集专属设计头像）+ 右侧淡色当前合集昵称；点击进「切换合集」页
@@ -3891,7 +3891,7 @@ index a7eafe4..621b7bd 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..958d89b 100644
+index 407aaf4..4d1a711 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -3928,7 +3928,7 @@ index 407aaf4..958d89b 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +143,116 @@ private:
+@@ -137,6 +143,114 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3992,8 +3992,6 @@ index 407aaf4..958d89b 100644
 +	std::shared_ptr<TextComponent> mAccountNameLabel;
 +
 +	BatteryIconComponent* mSwitchBatIcon;
-+	std::shared_ptr<ImageComponent> mSwitchBatImg;
-+	std::string mSwitchBatImgPath;
 +	int mSwitchBatLevel = -1;
 +	bool mBatteryCharging;
 +	int mChargeCheckMs;
