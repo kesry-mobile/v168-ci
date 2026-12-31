@@ -23,7 +23,7 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..9558fc2 100644
+index 8ecafc4..6154c35 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
 @@ -1,4 +1,5 @@
@@ -86,7 +86,7 @@ index 8ecafc4..9558fc2 100644
  	}
  	else
  	{
-@@ -246,6 +280,130 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -246,6 +280,100 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  	}
  }
  
@@ -107,55 +107,25 @@ index 8ecafc4..9558fc2 100644
 +		window->pushGui(s);
 +	});
 +
-+	// 3. 主题（对应 Switch 主题浅色/深色；直接显示配色方案选项，走原生 subset 保存与主题重载）
++	// 3. 主题（Switch 主题浅色/深色：点选后立即切换主题并关闭所有菜单回已重载首页，避免旧菜单背景残色）
 +	addEntry("主题", true, [window] {
-+		auto system = ViewController::get()->getState().getSystem();
-+		if (!system || !system->getTheme())
-+		{
-+			GuiMenu::openThemeConfiguration(window, nullptr, nullptr);
-+			return;
-+		}
-+		auto theme = system->getTheme();
-+		const std::string subset = "color-scheme";
-+		auto sets = ThemeData::getSubSet(theme->getSubSets(), subset);
++		const std::string cur = (Settings::getInstance()->getString("subset.color-scheme") == "light") ? std::string("light") : std::string("dark");
 +		auto themePage = new GuiSettings(window, "主题", false);
-+		if (sets.empty())
-+		{
-+			themePage->addEntry("当前主题配色选项不可在此直接编辑", false, nullptr);
-+			window->pushGui(themePage);
-+			return;
-+		}
-+		std::string settingName = "subset." + subset;
-+		std::string selectedName = Settings::getInstance()->getString(settingName);
-+		if (selectedName.empty()) selectedName = theme->getDefaultSubSetValue(subset);
-+
-+		std::string defaultVal = theme->getDefaultSubSetValue(subset);
-+		std::string displayName;
-+		for (const auto& ss : sets) { if (!ss.subSetDisplayName.empty()) { displayName = ss.subSetDisplayName; break; } }
-+		if (displayName.empty()) displayName = "配色方案";
-+		auto item = std::make_shared<OptionListComponent<std::string>>(window, displayName, false);
-+		item->setTag(settingName);
-+		bool foundSel = false;
-+		for (auto it = sets.begin(); it != sets.end(); ++it)
-+		{
-+			bool sel = (it->name == selectedName);
-+			if (sel) foundSel = true;
-+			item->add(it->displayName, it->name, sel);
-+		}
-+		if (!foundSel)
-+			item->selectFirstItem();
-+
-+		themePage->addWithLabel(displayName.empty() ? std::string("配色方案") : displayName, item);
-+		themePage->addSaveFunc([themePage, item, settingName, defaultVal, window]() {
-+			std::string value = item->getSelected();
-+			if (value == defaultVal) value = "";
-+			if (Settings::getInstance()->setString(settingName, value))
-+			{
-+				CollectionSystemManager::get()->updateSystemsList();
-+				ViewController::get()->reloadAll(window);
-+				window->closeSplashScreen();
-+			}
-+		});
++		auto applyMode = [window](const char* mode) {
++			Settings::getInstance()->setString("subset.color-scheme", mode);
++			Settings::getInstance()->saveFile();
++			CollectionSystemManager::get()->updateSystemsList();
++			ViewController::get()->reloadAll(window);
++			window->closeSplashScreen();
++			while (window->peekGui() && window->peekGui() != ViewController::get())
++				delete window->peekGui();
++		};
++		auto tLight = std::make_shared<TextComponent>(window, cur == "light" ? "当前" : "", Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_RIGHT);
++		tLight->setVerticalAlignment(ALIGN_CENTER);
++		auto tDark = std::make_shared<TextComponent>(window, cur == "dark" ? "当前" : "", Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_RIGHT);
++		tDark->setVerticalAlignment(ALIGN_CENTER);
++		themePage->addWithLabel("浅色", tLight, cur == "light", [applyMode]() { applyMode("light"); });
++		themePage->addWithLabel("深色", tDark, cur == "dark", [applyMode]() { applyMode("dark"); });
 +		window->pushGui(themePage);
 +	});
 +
