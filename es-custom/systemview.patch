@@ -23,7 +23,7 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/CollectionSystemManager.cpp b/es-app/src/CollectionSystemManager.cpp
-index 9c8ba96..0cc1d6c 100644
+index 9c8ba96..e15c572 100644
 --- a/es-app/src/CollectionSystemManager.cpp
 +++ b/es-app/src/CollectionSystemManager.cpp
 @@ -12,6 +12,7 @@
@@ -34,7 +34,7 @@ index 9c8ba96..0cc1d6c 100644
  #include "LocaleES.h"
  #include <pugixml/src/pugixml.hpp>
  #include <fstream>
-@@ -1499,6 +1500,15 @@ bool CollectionSystemManager::includeFileInAutoCollections(FileData* file)
+@@ -1499,6 +1500,18 @@ bool CollectionSystemManager::includeFileInAutoCollections(FileData* file)
  	// we exclude non-game files from collections (i.e. "kodi", entries from non-game systems)
  	// if/when there are more in the future, maybe this can be a more complex method, with a proper list
  	// but for now a simple string comparison is more performant
@@ -44,6 +44,9 @@ index 9c8ba96..0cc1d6c 100644
 +		const std::string sname = file->getSystem()->getName();
 +		if (sname == "tools" || sname == "music" || sname == "musicplayer" || sname == "imageviewer" ||
 +			sname == "screenshots" || sname == "videos" || sname == "mplayer" || sname == "moonlight")
++			return false;
++		// PICO-8 的 Splore 是 0 字节启动器占位，不是真正的游戏，不进入「所有游戏」（PICO-8 卡带仍会显示）
++		if (sname == "pico-8" && file->getName() == "Splore")
 +			return false;
 +	}
 +
