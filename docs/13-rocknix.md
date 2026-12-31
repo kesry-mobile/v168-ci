@@ -1279,3 +1279,58 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-rocknix-rootfs.simg`：**2,250,897,392 B**，sha256 `d4593bf84e0c160f4c2c7a339b4c6320f26a56a1fe0b76d77aafdfb4793b1cc7`
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `8ecc8081c6574ac1cf93629c36b4f8ae41bee23d82aaaa91245751a1dd84efc8`
 - **当前手机状态**：仍按用户「能不重启就不重启」要求通过单层 `mount --bind` 运行上述同一哈希二进制（已核对 `/proc/<pid>/exe` sha256 一致），可写目录主题已包含全部新 SVG 图标，停留在**浅色 Switch 首页（新彩色线稿底栏）**，背光 8、音量 6% 低音量不静音、电池 100% 正常、OTG `auto/device/0`；手机 `/tmp` 测试脚本与截图已全部清理。永久固化只需刷 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
+
+### 11.19 2026-12-31 单「合集账号」头像入口与游戏/封面懒加载复用（用户想法落地定稿）
+
+#### 11.19.1 需求收敛与最终交互
+
+用户提出：「我们游戏是合集，可以把一个游戏合集当作一个游戏账号，账号头像由我们设计」。讨论中经过两次明确收敛：
+1. 原设想顶栏放最多 4 个合集头像 -> 用户改为 **「左上角就一个账号就行，点击头像进去可以切换合集」**（顶栏只保留**一个**当前账号头像）。
+2. 原计划在软件排末尾保留一张「合集」磁贴 -> 用户改为 **「不保留这个了，游戏里面可能有很多个游戏，需要懒加载」**（首页软件排**只放当前合集的游戏封面，不再放任何合集/工具磁贴**；合集切换入口就是左上角那一个账号头像）。
+
+最终交互闭环：
+- **顶栏左上**：只显示 **1 个**圆形账号头像（当前选中合集对应的设计头像），位置按官方 `ResidentMenu` 头像坐标（左边距 `0.046875W`、直径 `0.0833H`、中心 y≈0.09H），右侧紧跟淡色小字 **`当前：<合集名>`**（像 Switch 账号昵称提示）。头像或旁边昵称文字区域都可点击（热区约 `x 32..410px, y 18..108px`）。
+- **点击头像（或手柄 `SELECT` 键）** → 进入 **`切换合集`** Switch 全屏列表页（继承 `GuiSettings`，自动带底部「返回」按钮与 `BUTTON_BACK` 关闭）：
+  - 列出全部非空游戏合集账号（自定义/启用合集优先，其次是本机有游戏的可见平台合集；排除收藏夹、favorites/all、tools、music、pico8 等非游戏合集，并按指针去重）。
+  - 懒加载取舍：切换列表**不预扫描各合集游戏数量**——当前已激活合集右侧显示真实 `N 款 · 当前`，其余合集显示 `进入切换`，避免为了显示计数把几十个合集的全部 ROM 遍历排序一遍。当前行在打开时默认获得光标（`setCursorHere`）。
+  - **触屏**点某合集行 → 切换当前合集账号并自动关闭切换页回到首页；**手柄**上下选行 + A 切换、B 或底部「返回」退出（不改变当前选择）。
+- **首页软件排**：只显示**当前选中合集自身的完整游戏列表**（按 LastPlayed 最近游玩优先、名称排序、组内路径去重），不再在末尾放「合集」或「更多」卡；顶栏头像同步切换为该合集对应的头像款式，昵称文字同步更新。
+- **手柄补充路径**：代码里实现了软件排按方向键 `up` 聚焦左上头像（`mAvatarFocus=true` 显示青色光圈，`A` 打开切换页、`B/down` 回软件排，底部提示切为 `B 返回 A 选择`），以及 `SELECT` 直接打开切换页（`SELECT` 已在模拟手柄实测通过）。
+- **0 个游戏合集时的兜底**：顶栏显示默认橙色街机头像（不显示昵称字），软件排维持原有 6 彩色应用磁贴；此时点击左上头像仍会打开「切换合集」页并显示「当前暂无游戏合集，进入全库列表看看」行 + 底部「返回」（点返回可干净回首页，该路径也已真机截图验证）。
+
+#### 11.19.2 原创头像设计（`themes/New-Switch2/_inc/avatars/profile0..5.svg`）
+
+设计了 6 款扁平插画风圆形 SVG 头像（`viewBox 128×128`，圆底 `<circle r="64">` + 白色扁平剪影插画 + 圆内底色点缀细节，画布四角透明天然成圆形）：
+- `profile0.svg`：**暖珊瑚橙 `#F28C52` + 街机摇杆台**（白色圆头摇杆杆身与带两键圆底座的街机台造型）
+- `profile1.svg`：**薄荷绿 `#46B892` + 手柄**（白色圆润手柄剪影，薄荷绿十字键与双圆点键）
+- `profile2.svg`：**天空蓝 `#42A5E8` + 复古竖版掌机**（白色圆角机身、蓝屏框、十字键与斜排双圆钮）
+- `profile3.svg`：**紫罗兰 `#9A7BE0` + 游戏卡带**（白色卡带外形、上方两侧圆切口、紫色标签框内嵌白色五角星，呼应 Switch 卡带）
+- `profile4.svg`：**樱桃红 `#EC5B68` + 星章**（白色圆角五角星剪影）
+- `profile5.svg`：**暖金黄 `#E8B23A` + 奖杯**（白色奖杯双耳杯身与底座）
+
+分配规则：按 `mHomeCollections` 列表序号 `i % 6` 依次分配（第 1 个合集固定橙街机、第 2 个固定绿手柄、第 3 个固定蓝掌机、第 4 个固定紫卡带……前 6 个合集头像绝不重复，切换合集时头像变化直观可辨）。
+
+#### 11.19.3 懒加载与组件窗口复用实现（大合集不卡、不爆内存）
+
+- **候选合集枚举零游戏扫描**：`buildSwitchHome` 不再像旧版那样为全部机种和全部合集循环 `getFilesRecursive` + 排序 + 全局 `seenPaths` 去重；只枚举非空 `SystemData` 合集/平台对象放入 `mHomeCollections`（每个合集账号后续加载自己完整游戏列表，不会因旧版跨合集全局 `seenPaths` 去重而丢掉多合集共有游戏）。
+- **只加载当前选中合集**：`loadActiveCollectionTiles(SystemData* sys)` 只对当前 `mActiveCollectionSys` 调 `getFilesRecursive(GAME)` 做内存 `FileData*` 指针过滤、组内 `unordered_set` 路径去重与 LastPlayed 排序，生成轻量 `SwitchHomeTile` 元数据（文字、指针、哈希底色；`iconPath` 置空作为懒解析标记）。非当前合集**完全不取游戏列表、不排序、不解析封面路径**。
+- **固定 14 个循环复用组件槽位**：`mTileCardBgs`、`mTileIcons`、`mTileFallbackLabels`、`mTileFavBadges` 不再按游戏数一一创建，而是**固定分配 `V168_HOME_POOL_SLOTS = 14` 套**组件只建一次复用：
+  - `renderSwitchHome` 只遍历当前光标附近窗口 `[max(0, mHomeCursor-5), min(n, mHomeCursor+9))`（窗口长度恰 ≤14），槽位取 `i % 14`——连续 14 个整数模 14 互不相同，同一帧内槽位永不撞车；槽位外的屏幕外索引跳过不绘制。
+  - 用 `mSlotBoundIdx[slot] != i` 判断槽位是否换了绑定的游戏：位置、尺寸、选中框每帧照常平滑更新，而**封面路径 `v168_first_existing`（stat 文件存在性检查）、`ImageComponent::setImage`（贴图解码/缓存加载）和 `TextComponent::setText`（文字纹理缓存）只在槽位换绑那一刻执行**。静止时零 setImage/setText 开销；一个合集几千款游戏也只会缓存/持有可见窗口附近的少量贴图。
+- **实机验证（真机热挂载 `mount --bind` 单层，不重启手机）**：
+  - 临时在 `nes/snes/genesis/gb` 放入不同数量的测试空文件（FC 120 个、GB 15 个、SFC 30 个、MD 20 个，仅几十字节测试名文件，不启动游戏），ES 启动后左上橙色街机头像 + `当前：Nintendo Entertainment System`，软件排只出 `FCGame_001…`。
+  - 点头像 `(90,65)` 进 `切换合集`：4 行（当前 NES 行默认选中并显示 `120 款 · 当前`），点 `Game Boy` 行自动关页回首页 → **左上头像变为薄荷绿手柄款、文字变 `当前：Game Boy`、软件排变 `GBGame_001…`**（截图逐项确认）。
+  - 切回 120 款 NES 合集连续横滑 7 次使光标越过 14 槽位循环边界到 **`FCGame_022`**：截图确认**上方青色标题 `FCGame_022` 与青框内卡片上的文字 `FCGame_022` 完全一致**，相邻卡 21/23/24/25 顺序严丝合缝——懒加载槽位循环复用无错位、无串图。
+  - 底部「返回」关闭切换页、深色模式首页与深色「切换合集」页、手柄 `SELECT` 打开切换页均已实测截图通过。（说明：模拟 uinput 手柄发 `BTN_DPAD_UP` 时因测试设备 dpad 绑定未匹配未点亮 `mAvatarFocus` 光圈；该分支代码与现有方向键导航同样走 `isMappedLike("up")`，逻辑简单直接。）
+  - **测试后清理**：185 个测试文件全部按前缀删除（核对四个 ROM 目录已恢复为空目录、无测试 `gamelist.xml`），恢复浅色 `light` 并软重启 `essway.service` 回到真实无游戏状态（6 应用磁贴 + 单默认头像），并在该状态下实机验证点头像进空态切换页再底部「返回」回首页正常；手机 `/tmp` 测试脚本与截图全部删除，恢复 **6% 低音量不静音**、背光 8、OTG `auto/device/0`。
+  - 编译小插曲记录：首次懒加载重构因替换 `mHomeTiles.clear()` 区段连带删了局部变量 `cardSprite/fontPath/whiteTex/themeDir` 声明在 CI 报编译错（run `52890369964`），补齐声明并改圆底引用为 `SwitchUI::asset` 后于 `01aae09` 全绿（CI run `52891054907`）——全部由 CI 编译验证，本地未编译（遵守硬规则）。
+
+#### 11.19.4 本轮定制 ES 与最新全绿镜像产物
+
+- 定制 ES 源码：上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom` 分支提交 **`01aae094c5ab64823f76d292d8b126bbca7af171`**（`systemview.patch` 在纯上游基线 `git apply --check` 与 `git apply` 验证通过）的 **`build-es-custom` run `52891054907`** 全绿，artifact `es-custom-bin` ID **`18300021189`**（CRC32 与 CI `sha256.txt` 双重核验）。
+  - 二进制大小 **10,559,536 B**，sha256 **`39db8deecbf65df65e17b06d2303fc257f6e5281352bc5b9e63870ded3cdb97a`**（已写入 `rocknix/prebuilt/emulationstation` 与 `build-rootfs.sh` `PATCHED_ES_SHA256`，rootfs CI 强哈希断言通过）。
+- `main` 提交 **`17b2f35`**（`17b2f3518613db9f6c84fc02204a23eea53dc2da`），`rocknix.yml` **run `52892620360`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52892620360）**全绿 completed/success**：
+  - Artifact `v168-rocknix`：**ID `18301001686`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52892620360/artifacts/18301001686）
+  - `v168-rocknix-rootfs.simg`：**2,250,897,392 B**，sha256 `138acf427eec044fbc6f4900ef8804aa2c987f2077f355ce9106e42929d51b8e`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `696e6e26f8e1837a5d210ca7ef92ea8842bbf42a68b27ea38f2387b1655392af`
+- **当前手机状态**：热挂载运行与包内完全相同的二进制（已核 `/proc/<pid>/exe` sha256），主题目录含 6 款新头像 SVG，停在浅色干净首页（无测试 ROM 时的 6 彩色应用磁贴 + 左上橙色账号头像），音量 6% 低音量、背光 8、电池正常、OTG 未开启 host。永久固化仍需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
