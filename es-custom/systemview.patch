@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..0622305 100644
+index a7eafe4..10203d0 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2021,7 +2021,7 @@ index a7eafe4..0622305 100644
  #include "animations/LambdaAnimation.h"
  #include "guis/GuiMsgBox.h"
  #include "views/UIModeController.h"
-@@ -28,11 +30,57 @@
+@@ -28,11 +30,61 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
@@ -2048,6 +2048,7 @@ index a7eafe4..0622305 100644
 +static void v168_playSound(const char* name);
 +static std::string v168UiFontPath();
 +static float v168BarCenterX(int i);
++static const int V168_HOME_POOL_SLOTS = 14;
 +static inline float v168HomeCardS()  { return (float)Renderer::getScreenHeight() * 0.356f; }
 +static inline float v168HomePitch()  { return v168HomeCardS() + (float)Renderer::getScreenWidth() * 0.0109f; }
 +static inline float v168HomeBaseX()  { return (float)Renderer::getScreenWidth() * 0.078f; }
@@ -2069,6 +2070,9 @@ index a7eafe4..0622305 100644
 +	mHomeNeedsRefresh = false;
 +	mBarFocus = false;
 +	mBarIndex = 0;
++	mActiveCollectionSys = nullptr;
++	mActiveCollectionIdx = 0;
++	mAvatarFocus = false;
 +	mSoftSleep = false;
 +	mSoftSleepSavedBright = -1;
 +	mSleepJoyBase = 0;
@@ -2079,7 +2083,7 @@ index a7eafe4..0622305 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +297,24 @@ void SystemView::populate()
+@@ -249,6 +301,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2104,7 +2108,7 @@ index a7eafe4..0622305 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +441,88 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +445,113 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2121,6 +2125,12 @@ index a7eafe4..0622305 100644
 +	}
 +	if (mSwitchHome)
 +	{
++		if (config->isMappedTo("select", input))
++		{
++			if (input.value != 0)
++				openSwitchCollectionPicker();
++			return true;
++		}
 +		if (config->isMappedTo("y", input))
 +		{
 +			if (input.value != 0 && !mBarFocus)
@@ -2140,7 +2150,20 @@ index a7eafe4..0622305 100644
 +		{
 +			if (input.value != 0)
 +			{
-+				if (mBarFocus)
++				if (mAvatarFocus)
++				{
++					if (config->isMappedLike("down", input) || config->isMappedTo(BUTTON_BACK, input))
++					{
++						mAvatarFocus = false;
++						v168_playSound("move");
++					}
++					else if (config->isMappedTo(BUTTON_OK, input))
++					{
++						mAvatarFocus = false;
++						openSwitchCollectionPicker();
++					}
++				}
++				else if (mBarFocus)
 +				{
 +					if (config->isMappedLike("left", input))
 +					{
@@ -2174,8 +2197,14 @@ index a7eafe4..0622305 100644
 +					{
 +						if (mHomeCursor + 1 < nTiles) { mHomeCursor++; v168_playSound("move"); }
 +					}
++					else if (config->isMappedLike("up", input))
++					{
++						// Switch HOME 原版交互：软件排按「上」聚焦左上角账号头像
++						if (!mHomeCollections.empty() || true) { mAvatarFocus = true; v168_playSound("move"); }
++					}
 +					else if (config->isMappedLike("down", input))
 +					{
++						mAvatarFocus = false;
 +						mBarFocus = true;
 +						v168_playSound("move");
 +					}
@@ -2193,7 +2222,7 @@ index a7eafe4..0622305 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +751,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +780,55 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2249,7 +2278,7 @@ index a7eafe4..0622305 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1069,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1098,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2271,7 +2300,7 @@ index a7eafe4..0622305 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1101,27 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1130,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2280,6 +2309,12 @@ index a7eafe4..0622305 100644
 +		std::vector<HelpPrompt> prompts;
 +		if (mSoftSleep || mPowerMenuOpen)
 +			return prompts;
++		if (mAvatarFocus)
++		{
++			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { mAvatarFocus = false; refreshSwitchHelp(); }));
++			prompts.push_back(HelpPrompt(BUTTON_OK, "选择", [this] { mAvatarFocus = false; openSwitchCollectionPicker(); }));
++			return prompts;
++		}
 +		if (mBarFocus)
 +		{
 +			prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { mBarFocus = false; refreshSwitchHelp(); }));
@@ -2299,7 +2334,7 @@ index a7eafe4..0622305 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1661,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1696,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2312,7 +2347,7 @@ index a7eafe4..0622305 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1682,7 @@ void SystemView::onShow()
+@@ -1443,6 +1717,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2320,7 +2355,7 @@ index a7eafe4..0622305 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1695,11 @@ void SystemView::onHide()
+@@ -1455,6 +1730,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2332,7 +2367,7 @@ index a7eafe4..0622305 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1772,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1807,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2345,7 +2380,7 @@ index a7eafe4..0622305 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1796,109 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1831,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2369,6 +2404,19 @@ index a7eafe4..0622305 100644
 +
 +		const float W = (float)Renderer::getScreenWidth();
 +		const float H = (float)Renderer::getScreenHeight();
++
++		// 左上角单账号头像区域（头像 + 「当前合集名」文字热区）：点击即进入「切换合集」页
++		if (x >= W * 0.025f && x <= W * 0.32f && y >= H * 0.025f && y <= H * 0.15f)
++		{
++			if (pressed)
++			{
++				mAvatarFocus = false;
++				v168_playSound("select");
++				openSwitchCollectionPicker();
++				refreshSwitchHelp();
++			}
++			return true;
++		}
 +
 +		// 右下圆形快捷栏：触摸单击即打开（保留快捷入口的一步直达体验）
 +		if (y >= H * 0.695f && y <= H * 0.83f)
@@ -2455,7 +2503,7 @@ index a7eafe4..0622305 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1912,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1960,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2464,7 +2512,7 @@ index a7eafe4..0622305 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +1992,991 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2040,1146 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2526,23 +2574,54 @@ index a7eafe4..0622305 100644
 +
 +void SystemView::buildSwitchHome()
 +{
-+	mHomeTiles.clear();
-+	mTileCardBgs.clear();
-+	mTileIcons.clear();
-+	mTileFallbackLabels.clear();
-+	mTileFavBadges.clear();
-+
-+	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/tile-card.png")
++	const std::string themeDir = Utils::FileSystem::exists("/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/hos-sq-card.png")
 +		? "/storage/.config/emulationstation/themes/New-Switch2" : "/usr/share/themes/New-Switch2";
++	const std::string fontPath = v168UiFontPath();
 +	const std::string cardSprite = themeDir + "/_inc/ui/hos-sq-card.png";
 +	const std::string frameSprite = themeDir + "/_inc/ui/hos-sq-frame.png";
-+	const std::string defaultGameCover = themeDir + "/_inc/bar/cover-game.png";
 +	const std::string heartSprite = themeDir + "/_inc/bar/bar0-heart.png";
-+	const std::string fontPath = SwitchUI::fontPath();
-+	const std::string whiteTex = "/usr/config/emulationstation/resources/white.png";
++	mHomeTiles.clear();
++	// 固定 14 个可复用卡片组件槽位：与合集内游戏总数无关，避免几百上千个游戏时创建海量控件与贴图
++	if (mTileCardBgs.size() != V168_HOME_POOL_SLOTS)
++	{
++		mTileCardBgs.clear();
++		mTileIcons.clear();
++		mTileFallbackLabels.clear();
++		mTileFavBadges.clear();
++		mSlotBoundIdx.clear();
++		for (int i = 0; i < V168_HOME_POOL_SLOTS; i++)
++		{
++			auto bg = std::make_shared<NinePatchComponent>(mWindow, cardSprite, SwitchUI::cardBg(), SwitchUI::cardBg());
++			bg->setCornerSize(Vector2f(11.0f, 11.0f));
++			mTileCardBgs.push_back(bg);
 +
-+	auto addTile = [&](const std::string& label, const std::string& subtitle, const std::string& iconPath,
-+		bool isFallback, int totalCount, FileData* g, SystemData* s, bool more)
++			auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
++			ic->onShow();
++			ic->setRoundCorners(0.032f);
++			ic->setColor(0xFFFFFFFF);
++			ic->setAllowFading(false);
++			mTileIcons.push_back(ic);
++
++			auto fl = std::make_shared<TextComponent>(mWindow, "", Font::get(20, fontPath), SwitchUI::text(), ALIGN_CENTER);
++			fl->setMultiLine(TextComponent::MULTILINE);
++			fl->setHorizontalAlignment(ALIGN_CENTER);
++			fl->setVerticalAlignment(ALIGN_CENTER);
++			mTileFallbackLabels.push_back(fl);
++
++			auto fav = std::make_shared<ImageComponent>(mWindow, true, false);
++			fav->onShow();
++			fav->setImage(heartSprite);
++			fav->setColor(0xFF3C50FF);
++			fav->setAllowFading(false);
++			mTileFavBadges.push_back(fav);
++
++			mSlotBoundIdx.push_back(-1);
++		}
++	}
++
++	// 只构建轻量元数据（不在此处解析封面路径或加载贴图）
++	auto addTileMeta = [&](const std::string& label, const std::string& subtitle, const std::string& iconPath,
++		bool isFallback, int totalCount, FileData* g, SystemData* sys, bool more)
 +	{
 +		SwitchHomeTile t;
 +		t.label = label;
@@ -2551,7 +2630,7 @@ index a7eafe4..0622305 100644
 +		t.isFallbackIcon = isFallback;
 +		t.totalCount = totalCount;
 +		t.game = g;
-+		t.sys = s;
++		t.sys = sys;
 +		t.isMore = more;
 +		t.appColor = 0;
 +		t.appAction = -1;
@@ -2563,153 +2642,75 @@ index a7eafe4..0622305 100644
 +			t.appColor = palette[hsh % 8];
 +		}
 +		mHomeTiles.push_back(t);
-+
-+		auto bg = std::make_shared<NinePatchComponent>(mWindow, cardSprite, SwitchUI::cardBg(), SwitchUI::cardBg());
-+		bg->setCornerSize(Vector2f(11.0f, 11.0f));
-+		mTileCardBgs.push_back(bg);
-+
-+		auto ic = std::make_shared<ImageComponent>(mWindow, true, false);
-+		ic->onShow();
-+		ic->setRoundCorners(0.032f);
-+		ic->setImage(iconPath.empty() ? defaultGameCover : iconPath);
-+		ic->setColor(0xFFFFFFFF);
-+		ic->setAllowFading(false);
-+		mTileIcons.push_back(ic);
-+
-+		auto fl = std::make_shared<TextComponent>(mWindow, label, Font::get(more ? 25 : 20, fontPath), SwitchUI::text(), ALIGN_CENTER);
-+		fl->setMultiLine(TextComponent::MULTILINE);
-+		fl->setHorizontalAlignment(ALIGN_CENTER);
-+		fl->setVerticalAlignment(ALIGN_CENTER);
-+		mTileFallbackLabels.push_back(fl);
-+
-+		auto fav = std::make_shared<ImageComponent>(mWindow, true, false);
-+		fav->onShow();
-+		fav->setImage(heartSprite);
-+		fav->setColor(0xFF3C50FF);
-+		fav->setAllowFading(false);
-+		mTileFavBadges.push_back(fav);
 +	};
 +
-+	struct GroupEntry
++	// 只枚举合集对象本身（SystemData 指针），不为非当前合集扫描排序游戏列表；
++	// 仅对当前选中的合集账号加载其游戏元数据（封面贴图与路径 further 由渲染窗口懒加载）。
++	mHomeCollections.clear();
++	std::unordered_set<SystemData*> addedSys;
++	auto addCollectionCandidate = [&](SystemData* sys)
 +	{
-+		std::vector<FileData*> games;
-+		std::string name;
-+		SystemData* sys;
-+		std::string icon;
-+		std::string lastPlayed;
-+	};
-+
-+	std::vector<GroupEntry> groups;
-+	std::unordered_set<std::string> seenPaths;
-+
-+	auto collectGroup = [&](std::vector<FileData*> raw, const std::string& name, SystemData* targetSys, const std::string& icon)
-+	{
-+		if (targetSys == nullptr)
++		if (!sys || sys->getRootFolder() == nullptr || addedSys.count(sys))
 +			return;
-+		GroupEntry g;
-+		g.name = name;
-+		g.sys = targetSys;
-+		g.icon = icon;
-+		for (auto f : raw)
-+		{
-+			if (f == nullptr || f->getType() != GAME || f->isPlaceHolder())
-+				continue;
-+			if (!seenPaths.insert(f->getFullPath()).second)
-+				continue;
-+			g.games.push_back(f);
-+			const std::string lp = f->getMetadata(MetaDataId::LastPlayed);
-+			if (lp > g.lastPlayed)
-+				g.lastPlayed = lp;
-+		}
-+		if (g.games.empty())
-+			return;
-+		std::sort(g.games.begin(), g.games.end(), [](FileData* a, FileData* b) {
-+			const std::string la = a->getMetadata(MetaDataId::LastPlayed);
-+			const std::string lb = b->getMetadata(MetaDataId::LastPlayed);
-+			if ((la.empty()) != (lb.empty()))
-+				return !la.empty();
-+			if (la != lb)
-+				return la > lb;
-+			return Utils::String::toLower(a->getName()) < Utils::String::toLower(b->getName());
-+		});
-+		groups.push_back(g);
-+	};
-+
-+	for (auto sys : SystemData::sSystemVector)
-+	{
-+		if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
-+			continue;
 +		std::string nm = v168_lower(sys->getName());
-+		if (nm == "tools" || nm == "music" || nm == "musicplayer" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8")
-+			continue;
-+		std::vector<FileData*> games = sys->getRootFolder()->getFilesRecursive(GAME);
-+		std::string sysName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
-+		std::string sysLogo = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString() });
-+		collectGroup(games, sysName, sys, sysLogo);
-+	}
-+
-+	auto addCollectionGroup = [&](SystemData* sys, bool autoPop, CollectionSystemData* autoData)
-+	{
-+		if (!sys || !sys->isCollection() || sys->getRootFolder() == nullptr)
++		if (nm == "favorites" || nm == "all" || nm == "tools" || nm == "music" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8" || nm == "musicplayer")
 +			return;
-+		if (autoPop && autoData && !autoData->isPopulated)
-+			CollectionSystemManager::get()->populateAutoCollection(autoData);
-+		std::string nm = v168_lower(sys->getName()) + " " + v168_lower(sys->getFullName());
-+		if (sys->getName() == "favorites" || nm.find("fav") != std::string::npos || nm.find("收藏") != std::string::npos)
++		if (nm.find("fav") != std::string::npos || nm.find("收藏") != std::string::npos)
 +			return;
-+		if (v168_lower(sys->getName()) == "all")
-+			return;
-+		std::string colName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
-+		std::string colIcon = v168_first_existing({ themeDir + "/_inc/logos/" + sys->getThemeFolder() + ".png", sys->getProperty("logo").toString(), sys->getProperty("image").toString(), themeDir + "/_inc/logos/custom-collections.png" });
-+		collectGroup(sys->getRootFolder()->getFilesRecursive(GAME), colName, sys, colIcon);
++		addedSys.insert(sys);
++		SwitchCollectionAccount a;
++		a.name = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
++		a.sys = sys;
++		unsigned int hsh = 2166136261u;
++		for (size_t ci = 0; ci < a.name.size(); ci++) { hsh ^= (unsigned char)a.name[ci]; hsh *= 16777619u; }
++		a.avatarIndex = (int)(hsh % 6);
++		mHomeCollections.push_back(a);
 +	};
-+
++	// 游戏合集（自定义合集与启用合集）优先
++	for (auto sys : SystemData::sSystemVector)
++		if (sys && sys->isCollection() && sys->isVisible())
++			addCollectionCandidate(sys);
 +	auto& autoCols = CollectionSystemManager::get()->getAutoCollectionSystems();
 +	for (auto& it : autoCols)
 +		if (it.second.isEnabled)
-+			addCollectionGroup(it.second.system, true, &it.second);
-+
++			addCollectionCandidate(it.second.system);
 +	auto customCols = CollectionSystemManager::get()->getCustomCollectionSystems();
 +	for (auto it : customCols)
 +		if (it.second.isEnabled)
-+			addCollectionGroup(it.second.system, false, nullptr);
-+
-+	std::sort(groups.begin(), groups.end(), [](const GroupEntry& a, const GroupEntry& b) {
-+		if (a.lastPlayed != b.lastPlayed)
-+			return a.lastPlayed > b.lastPlayed;
-+		return Utils::String::toLower(a.name) < Utils::String::toLower(b.name);
-+	});
-+
-+	// Switch HOS 首页一条干净软件排（全局去重、最近游玩优先），不再出现多个「更多」卡；
-+	// 排末尾只放一张「所有游戏」磁贴进入全库封面网格。
-+	std::vector<FileData*> flatGames;
-+	for (const auto& g : groups)
-+		for (FileData* game : g.games)
-+			flatGames.push_back(game);
-+
-+	const int totalUnique = (int)flatGames.size();
-+	const int rowCount = std::min(18, totalUnique);
-+	for (int i = 0; i < rowCount; i++)
++			addCollectionCandidate(it.second.system);
++	// 没有自定义合集时也允许以可见游戏平台机种合集作为账号切换项（只加入非空的）
++	if (mHomeCollections.empty())
 +	{
-+		FileData* game = flatGames[i];
-+		std::string ic = v168_first_existing({ game->getThumbnailPath(false), game->getImagePath(), game->getMarqueePath() });
-+		SystemData* sys = game->getSystem();
-+		std::string sub = sys ? sys->getFullName() : "";
-+		if (game->getFavorite())
-+			sub += (sub.empty() ? "" : "  ·  ") + std::string("已收藏");
-+		addTile(game->getName(), sub, ic, ic.empty(), totalUnique, game, sys, false);
++		for (auto sys : SystemData::sSystemVector)
++		{
++			if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
++				continue;
++			std::string nm = v168_lower(sys->getName());
++			if (nm == "tools" || nm == "music" || nm == "musicplayer" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8")
++				continue;
++			if (!sys->getRootFolder()->getFilesRecursive(GAME).empty())
++				addCollectionCandidate(sys);
++		}
 +	}
-+	if (totalUnique > 0)
-+	{
-+		addTile("所有游戏", "共 " + std::to_string(totalUnique) + " 款游戏 · 打开游戏库", "", false, totalUnique, nullptr, SystemData::getSystem("all"), true);
-+	}
++
++	mActiveCollectionIdx = 0;
++	if (mActiveCollectionSys != nullptr)
++		for (int i = 0; i < (int)mHomeCollections.size(); i++)
++			if (mHomeCollections[i].sys == mActiveCollectionSys) { mActiveCollectionIdx = i; break; }
++	if (mActiveCollectionIdx < 0 || mActiveCollectionIdx >= (int)mHomeCollections.size())
++		mActiveCollectionIdx = 0;
++	mActiveCollectionSys = mHomeCollections.empty() ? nullptr : mHomeCollections[mActiveCollectionIdx].sys;
++
++	// 只加载当前选中合集的游戏列表
++	if (!mHomeCollections.empty())
++		loadActiveCollectionTiles(mHomeCollections[mActiveCollectionIdx].sys);
 +
 +	// 没有可展开游戏时：像 Switch 应用磁贴一样摆出彩色圆角入口卡片，首页永远不空屏
 +	if (mHomeTiles.empty())
 +	{
 +		const std::string barDir = themeDir + "/_inc/bar/";
 +		auto addApp = [&](const std::string& label, const std::string& sub, const std::string& iconFile, unsigned int col, int action) {
-+			addTile(label, sub, barDir + iconFile, false, 0, nullptr, nullptr, false);
++			addTileMeta(label, sub, barDir + iconFile, false, 0, nullptr, nullptr, false);
 +			mHomeTiles.back().appColor = col;
 +			mHomeTiles.back().appAction = action;
 +		};
@@ -2810,7 +2811,7 @@ index a7eafe4..0622305 100644
 +void SystemView::renderSwitchHome(const Transform4x4f& parentTrans)
 +{
 +	(void)parentTrans;
-+	if (mBarBgs.empty() || mTileCardBgs.size() != mHomeTiles.size())
++	if (mBarBgs.empty() || mTileCardBgs.size() != V168_HOME_POOL_SLOTS)
 +		buildSwitchHome();
 +	Transform4x4f trans = Transform4x4f::Identity();
 +	const float W = (float)Renderer::getScreenWidth();
@@ -2826,7 +2827,7 @@ index a7eafe4..0622305 100644
 +					continue;
 +				const std::string tag = extra->getTag();
 +				const bool isBg = (tag == "s2-bg");
-+				const bool isTopBar = (tag == "s2-avatar" || tag == "s2-status");
++				const bool isTopBar = (tag == "s2-status");
 +				if ((backgroundOnly && isBg) || (!backgroundOnly && isTopBar))
 +					extra->render(trans);
 +			}
@@ -2834,6 +2835,57 @@ index a7eafe4..0622305 100644
 +	};
 +	renderStaticNamed(true);
 +	renderStaticNamed(false);
++
++	// 左上角单账号头像（当前选中合集专属设计头像）+ 右侧淡色当前合集昵称；点击进「切换合集」页
++	if (!mTopAccountAvatar)
++	{
++		mTopAccountAvatar = std::make_shared<ImageComponent>(mWindow, true, false);
++		mTopAccountAvatar->onShow();
++		mTopAccountAvatar->setAllowFading(false);
++		mTopAvatarRing = std::make_shared<ImageComponent>(mWindow, true, false);
++		mTopAvatarRing->onShow();
++		mTopAvatarRing->setImage(themeDir + "/_inc/bar/circle.png");
++		mTopAvatarRing->setColor(SwitchUI::accent());
++		mTopAvatarRing->setAllowFading(false);
++		mAccountNameLabel = std::make_shared<TextComponent>(mWindow, "", Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_LEFT);
++		mAccountNameLabel->setVerticalAlignment(ALIGN_CENTER);
++	}
++	{
++		const int accCount = (int)mHomeCollections.size();
++		const int curIdx = (accCount > 0 && mActiveCollectionIdx >= 0 && mActiveCollectionIdx < accCount) ? mActiveCollectionIdx : 0;
++		const int avIdx = accCount > 0 ? mHomeCollections[curIdx].avatarIndex : 0;
++		const std::string avPath = SwitchUI::asset("avatars/profile" + std::to_string(avIdx) + ".svg");
++		if (mTopAvatarPath != avPath)
++		{
++			mTopAccountAvatar->setImage(avPath);
++			mTopAvatarPath = avPath;
++		}
++		const float ad = H * 0.0833f;
++		const float acx = W * 0.046875f + ad * 0.5f;
++		const float acy = H * 0.09f;
++		if (mAvatarFocus)
++		{
++			const float rd = ad + 10.0f;
++			mTopAvatarRing->setColor(SwitchUI::accent());
++			mTopAvatarRing->setOrigin(0.5f, 0.5f);
++			mTopAvatarRing->setSize(rd, rd);
++			mTopAvatarRing->setPosition(acx, acy);
++			mTopAvatarRing->render(trans);
++		}
++		mTopAccountAvatar->setOrigin(0.5f, 0.5f);
++		mTopAccountAvatar->setSize(ad, ad);
++		mTopAccountAvatar->setPosition(acx, acy);
++		mTopAccountAvatar->render(trans);
++
++		const std::string accLabel = accCount > 0 ? ("当前：" + mHomeCollections[curIdx].name) : "";
++		if (mAccountNameLabel->getText() != accLabel)
++			mAccountNameLabel->setText(accLabel);
++		mAccountNameLabel->setColor(SwitchUI::textSub());
++		mAccountNameLabel->setSize(W * 0.5f, H * 0.034f);
++		mAccountNameLabel->setPosition(acx + ad * 0.5f + 14.0f, acy - H * 0.017f);
++		mAccountNameLabel->render(trans);
++	}
++
 +
 +	const float cardS = v168HomeCardS();
 +	const float pitch = v168HomePitch();
@@ -2844,19 +2896,27 @@ index a7eafe4..0622305 100644
 +	if (mHomeCursor < 0) mHomeCursor = 0;
 +	if (mHomeCursor >= n && n > 0) mHomeCursor = n - 1;
 +
-+	for (int i = 0; i < n; i++)
++	// 只遍历光标附近可见窗口的索引，组件槽位按 i % 14 循环复用；贴图/文字仅在换绑时重设
++	const int winStart = std::max(0, mHomeCursor - 5);
++	const int winEnd = std::min(n, mHomeCursor + (V168_HOME_POOL_SLOTS - 5));
++	for (int i = winStart; i < winEnd; i++)
 +	{
 +		const float tileX = baseX + ((float)i - mRowScroll) * pitch;
 +		if (tileX + cardS < -cardS || tileX > W + cardS)
 +			continue;
 +
-+		const auto& t = mHomeTiles[i];
-+		const bool sel = (!mBarFocus && i == mHomeCursor);
++		const int slot = ((i % V168_HOME_POOL_SLOTS) + V168_HOME_POOL_SLOTS) % V168_HOME_POOL_SLOTS;
++		if (mSlotBoundIdx.size() < V168_HOME_POOL_SLOTS)
++			mSlotBoundIdx.resize(V168_HOME_POOL_SLOTS, -1);
++		const bool rebind = (mSlotBoundIdx[slot] != i);
++
++		SwitchHomeTile& t = mHomeTiles[i];
++		const bool sel = (!mBarFocus && !mAvatarFocus && i == mHomeCursor);
 +		const float sz = sel ? cardS * 1.025f : cardS;
 +		const float cx = tileX + cardS * 0.5f;
 +		const float cy = rowY + cardS * 0.5f;
 +
-+		auto bg = mTileCardBgs[i];
++		auto bg = mTileCardBgs[slot];
 +		const unsigned int cardCol = t.appColor != 0 ? t.appColor : SwitchUI::cardBg();
 +		bg->setCenterColor(cardCol);
 +		bg->setEdgeColor(cardCol);
@@ -2864,59 +2924,78 @@ index a7eafe4..0622305 100644
 +		bg->setPosition(cx - sz * 0.5f, cy - sz * 0.5f);
 +		bg->render(trans);
 +
-+		auto ic = mTileIcons[i];
++		auto ic = mTileIcons[slot];
++		auto fl = mTileFallbackLabels[slot];
++		auto fav = mTileFavBadges[slot];
 +		ic->setOrigin(0.5f, 0.5f);
++
++		if (rebind)
++		{
++			// 封面路径只在第一次进入可见槽位时才做文件存在性检查
++			if (!t.isMore && t.appAction < 0 && t.iconPath.empty())
++			{
++				if (t.game != nullptr)
++					t.iconPath = v168_first_existing({ t.game->getThumbnailPath(false), t.game->getImagePath(), t.game->getMarqueePath() });
++				if (!t.iconPath.empty())
++					t.isFallbackIcon = false;
++			}
++			if (t.appAction >= 0)
++			{
++				ic->setImage(t.iconPath);
++				fl->setVisible(false);
++			}
++			else if (t.isMore || t.isFallbackIcon)
++			{
++				ic->setVisible(false);
++				fl->setText(t.label);
++				fl->setColor(t.isMore ? SwitchUI::text() : 0xFFFFFFFF);
++				fl->setVisible(true);
++			}
++			else
++			{
++				ic->setImage(t.iconPath);
++				ic->setColor(0xFFFFFFFF);
++				fl->setVisible(false);
++			}
++			mSlotBoundIdx[slot] = i;
++		}
++
 +		if (t.appAction >= 0)
 +		{
-+			// Switch 应用磁贴：彩色圆角方块内居中大号白色图标
 +			ic->setVisible(true);
 +			ic->setColor(0xFFFFFFFF);
-+			ic->setMaxSize(sz * 0.52f, sz * 0.52f);
-+			ic->setPosition(cx, cy);
++			ic->setSize(sz * 0.52f, sz * 0.52f);
++			ic->setPosition(cx - sz * 0.26f, cy - sz * 0.26f);
 +			ic->render(trans);
 +		}
-+		else if (t.isMore)
++		else if (t.isMore || t.isFallbackIcon)
 +		{
 +			ic->setVisible(false);
-+			auto fl = mTileFallbackLabels[i];
-+			fl->setColor(SwitchUI::text());
-+			fl->setText(t.label);
-+			fl->setSize(sz * 0.86f, sz * 0.50f);
-+			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.25f);
++			fl->setVisible(true);
++			fl->setSize(sz * 0.86f, sz * (t.isMore ? 0.50f : 0.64f));
++			fl->setPosition(cx - sz * 0.43f, cy - sz * (t.isMore ? 0.25f : 0.32f));
 +			fl->render(trans);
-+		}
-+		else if (!t.isFallbackIcon)
-+		{
-+			ic->setVisible(true);
-+			ic->setColor(0xFFFFFFFF);
-+			ic->setMinSize(sz, sz);
-+			ic->setPosition(cx, cy);
-+			ic->render(trans);
-+			mTileFallbackLabels[i]->setVisible(false);
 +		}
 +		else
 +		{
-+			ic->setVisible(false);
-+			auto fl = mTileFallbackLabels[i];
-+			fl->setColor(0xFFFFFFFF);
-+			fl->setText(t.label);
-+			fl->setSize(sz * 0.86f, sz * 0.64f);
-+			fl->setPosition(cx - sz * 0.43f, cy - sz * 0.32f);
-+			fl->render(trans);
++			ic->setVisible(true);
++			ic->setSize(sz, sz);
++			ic->setPosition(cx - sz * 0.5f, cy - sz * 0.5f);
++			ic->render(trans);
++			fl->setVisible(false);
 +		}
 +
 +		if (t.game != nullptr && t.game->getFavorite() && !t.isMore)
 +		{
-+			auto fav = mTileFavBadges[i];
-+			fav->setVisible(true);
 +			const float bw = 28.0f;
++			fav->setVisible(true);
 +			fav->setOrigin(0.0f, 0.0f);
 +			fav->setSize(bw, bw);
 +			fav->setPosition(cx + cardS * 0.5f - bw - 6.0f, cy - cardS * 0.5f + 6.0f);
 +			fav->render(trans);
 +		}
 +		else
-+			mTileFavBadges[i]->setVisible(false);
++			fav->setVisible(false);
 +
 +		if (sel)
 +		{
@@ -2946,6 +3025,8 @@ index a7eafe4..0622305 100644
 +		mHomeTitle->setText("Nintendo Switch");
 +		mHomeSub->setText("选择下方应用开始使用");
 +	}
++	if (mAvatarFocus)
++		mHomeTitle->setText("选择游戏合集");
 +	mHomeTitle->setColor(SwitchUI::accent());
 +	const float titleCx = mBarFocus ? (W * 0.5f) : (baseX + cardS * 0.5f);
 +	mHomeTitle->setSize(W * 0.56f, H * 0.042f);
@@ -3009,11 +3090,140 @@ index a7eafe4..0622305 100644
 +		v168RenderPowerMenu();
 +}
 +
++
++void SystemView::loadActiveCollectionTiles(SystemData* sys)
++{
++	// 仅加载当前这一个合集的游戏列表元数据；封面路径与贴图延迟到进入可见槽位时才解析加载
++	mHomeTiles.clear();
++	for (int i = 0; i < V168_HOME_POOL_SLOTS && i < (int)mSlotBoundIdx.size(); i++)
++		mSlotBoundIdx[i] = -1;
++	if (sys == nullptr || sys->getRootFolder() == nullptr)
++		return;
++	if (!sys->getTheme())
++		sys->loadTheme();
++
++	std::vector<FileData*> raw = sys->getRootFolder()->getFilesRecursive(GAME);
++	std::vector<FileData*> games;
++	std::unordered_set<std::string> seen;
++	games.reserve(std::min<size_t>(raw.size(), 200000));
++	for (FileData* f : raw)
++	{
++		if (f == nullptr || f->getType() != GAME || f->isPlaceHolder())
++			continue;
++		if (!seen.insert(f->getFullPath()).second)
++			continue;
++		games.push_back(f);
++	}
++	std::sort(games.begin(), games.end(), [](FileData* a, FileData* b) {
++		const std::string la = a->getMetadata(MetaDataId::LastPlayed);
++		const std::string lb = b->getMetadata(MetaDataId::LastPlayed);
++		if ((la.empty()) != (lb.empty())) return !la.empty();
++		if (la != lb) return la > lb;
++		return Utils::String::toLower(a->getName()) < Utils::String::toLower(b->getName());
++	});
++
++	std::string subName = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
++	const int totalCount = (int)games.size();
++	static const unsigned int palette[8] = { 0x2B8AD8FF, 0x279D7EFF, 0xC86A42FF, 0x7A62B8FF, 0xC9962EFF, 0x2F9C95FF, 0xB55478FF, 0x4E6D96FF };
++	mHomeTiles.reserve(games.size());
++	for (FileData* game : games)
++	{
++		SwitchHomeTile t;
++		t.label = game->getName();
++		t.subtitle = subName + (game->getFavorite() ? std::string("  ·  已收藏") : "");
++		t.iconPath = ""; // 懒解析标记：首次进入可见窗口才计算封面路径
++		t.isFallbackIcon = true;
++		t.totalCount = totalCount;
++		t.game = game;
++		t.sys = sys;
++		t.isMore = false;
++		unsigned int hsh = 2166136261u;
++		for (size_t ci = 0; ci < t.label.size(); ci++) { hsh ^= (unsigned char)t.label[ci]; hsh *= 16777619u; }
++		t.appColor = palette[hsh % 8];
++		t.appAction = -1;
++		mHomeTiles.push_back(t);
++	}
++}
++
++namespace
++{
++	class GuiSwitchCollectionPicker : public GuiSettings
++	{
++	public:
++		GuiSwitchCollectionPicker(Window* window,
++			const std::vector<std::string>& names,
++			const std::vector<int>& counts,
++			const std::vector<SystemData*>& systems,
++			int activeIdx,
++			const std::function<void(SystemData*)>& onPick)
++			: GuiSettings(window, "切换合集", false)
++		{
++			// 仅展示合集名称与懒加载后的款数（款数对尚未加载的合集显示条目行不扫描游戏，只有已知的填款数）
++			const int n = (int)names.size();
++			for (int i = 0; i < n; i++)
++			{
++				std::string rtxt = (counts[i] >= 0 ? (std::to_string(counts[i]) + " 款") : std::string("进入切换"));
++				if (i == activeIdx) rtxt += "  ·  当前";
++				auto rt = std::make_shared<TextComponent>(window, rtxt, Font::get(20, SwitchUI::fontPath()), SwitchUI::textSub(), ALIGN_RIGHT);
++				rt->setVerticalAlignment(ALIGN_CENTER);
++				SystemData* sys = systems[i];
++				addWithLabel(names[i], rt, i == activeIdx, [this, sys, onPick]() {
++					onPick(sys);
++					close();
++				});
++			}
++			if (n == 0)
++			{
++				addEntry("当前暂无游戏合集，进入全库列表看看", true, [this]() {
++					close();
++					ViewController::get()->goToGameList(std::string("all"), true);
++				});
++			}
++		}
++	};
++}
++
++void SystemView::openSwitchCollectionPicker()
++{
++	std::vector<std::string> names;
++	std::vector<int> counts;
++	std::vector<SystemData*> systems;
++	// 不扫描各合集游戏：仅对当前已经加载到 mHomeTiles 的激活合集给出真实款数，其余合集显示「进入切换」避免全量扫描
++	const int activeIdx = (mHomeCollections.empty() ? -1 : std::max(0, std::min((int)mHomeCollections.size() - 1, mActiveCollectionIdx)));
++	for (int i = 0; i < (int)mHomeCollections.size(); i++)
++	{
++		names.push_back(mHomeCollections[i].name);
++		counts.push_back(i == activeIdx ? (int)mHomeTiles.size() : -1);
++		systems.push_back(mHomeCollections[i].sys);
++	}
++	Window* w = mWindow;
++	auto onPick = [this](SystemData* sys) { selectSwitchCollectionAccount(sys); };
++	w->pushGui(new GuiSwitchCollectionPicker(w, names, counts, systems, activeIdx < 0 ? 0 : activeIdx, onPick));
++}
++
++void SystemView::selectSwitchCollectionAccount(SystemData* sys)
++{
++	if (sys == nullptr)
++		return;
++	mActiveCollectionSys = sys;
++	mActiveCollectionIdx = 0;
++	for (int i = 0; i < (int)mHomeCollections.size(); i++)
++		if (mHomeCollections[i].sys == sys) { mActiveCollectionIdx = i; break; }
++	mHomeCursor = 0;
++	mRowScroll = 0.0f;
++	mBarFocus = false;
++	mAvatarFocus = false;
++	loadActiveCollectionTiles(sys);
++	mHomeNeedsRefresh = false;
++	refreshSwitchHelp();
++}
++
 +void SystemView::activateSwitchHomeTile(int index)
 +{
 +	if (index < 0 || index >= (int)mHomeTiles.size())
 +		return;
 +	mBarFocus = false;
++	mAvatarFocus = false;
 +	mHomeCursor = index;
 +	const auto& t = mHomeTiles[index];
 +	v168_playSound("select");
@@ -3041,15 +3251,7 @@ index a7eafe4..0622305 100644
 +	}
 +	else if (t.isMore)
 +	{
-+		mHomeNeedsRefresh = true;
-+		SystemData* all = SystemData::getSystem("all");
-+		if (all != nullptr)
-+		{
-+			if (!all->getTheme()) all->loadTheme();
-+			ViewController::get()->goToGameList(all, true);
-+		}
-+		else
-+			ViewController::get()->goToGameList(std::string("all"), true);
++		openSwitchCollectionPicker();
 +	}
 +	else if (t.sys != nullptr)
 +	{
@@ -3082,6 +3284,7 @@ index a7eafe4..0622305 100644
 +
 +void SystemView::activateSwitchBar(int index)
 +{
++	mAvatarFocus = false;
 +	mBarFocus = false;
 +	mHomeNeedsRefresh = true;
 +	switch (index)
@@ -3457,7 +3660,7 @@ index a7eafe4..0622305 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..5b37eae 100644
+index 407aaf4..f0d7bb1 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -3485,7 +3688,7 @@ index 407aaf4..5b37eae 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +141,84 @@ private:
+@@ -137,6 +141,108 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -3530,11 +3733,35 @@ index 407aaf4..5b37eae 100644
 +	std::shared_ptr<ImageComponent> mFooterLine;
 +	std::shared_ptr<ImageComponent> mHomeConsole;
 +
++	// 单账号头像切换合集（顶栏只显示当前选中合集对应的一个专属头像，点击进入切换列表）
++	struct SwitchCollectionAccount
++	{
++		std::string name;
++		SystemData* sys;
++		std::vector<FileData*> games;
++		int avatarIndex;
++	};
++	std::vector<SwitchCollectionAccount> mHomeCollections;
++	SystemData* mActiveCollectionSys;
++	int mActiveCollectionIdx;
++	bool mAvatarFocus;
++
++	std::shared_ptr<ImageComponent> mTopAccountAvatar;
++	std::shared_ptr<ImageComponent> mTopAvatarRing;
++	std::string mTopAvatarPath;
++	std::shared_ptr<TextComponent> mAccountNameLabel;
++
++	// 懒加载窗口复用槽位缓存（固定 14 个槽位，与任意合集大小的游戏列表解耦）
++	std::vector<int> mSlotBoundIdx;
++
 +	std::vector<std::shared_ptr<ImageComponent>> mBarRings;
 +	std::vector<std::shared_ptr<ImageComponent>> mBarBgs;
 +	std::vector<std::shared_ptr<ImageComponent>> mBarIcons;
 +
 +	void buildSwitchHome();
++	void openSwitchCollectionPicker();
++	void selectSwitchCollectionAccount(SystemData* sys);
++	void loadActiveCollectionTiles(SystemData* sys);
 +	void renderSwitchHome(const Transform4x4f& parentTrans);
 +	void activateSwitchBar(int index);
 +	void activateSwitchHomeTile(int index);
