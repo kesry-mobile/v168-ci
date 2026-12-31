@@ -23,10 +23,17 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..0311efc 100644
+index 8ecafc4..2b0de05 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
-@@ -22,6 +22,9 @@
+@@ -1,4 +1,6 @@
+ #include "guis/GuiMenu.h"
++#include "utils/SwitchTheme.h"
++#include "utils/Paths.h"
+ 
+ #include "components/OptionListComponent.h"
+ #include "components/SliderComponent.h"
+@@ -22,6 +24,9 @@
  #include "guis/GuiSystemInformation.h"
  #include "guis/GuiControllersSettings.h"
  #include "guis/GuiAnalogSticksLedControls.h"
@@ -36,7 +43,40 @@ index 8ecafc4..0311efc 100644
  #include "views/UIModeController.h"
  #include "views/ViewController.h"
  #include "CollectionSystemManager.h"
-@@ -213,6 +216,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -135,6 +140,32 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+ 	// MAIN MENU
+ 	bool isFullUI = !UIModeController::getInstance()->isUIModeKid() && !UIModeController::getInstance()->isUIModeKiosk();
+ 
++	// Switch HOS 功能路径设置根目录（非 Switch 主题保持原主菜单不变）
++	if (SwitchUI::active() && isFullUI)
++	{
++		mMenu.setTitle("设置");
++		buildSwitchRootMenu();
++		addChild(&mMenu);
++		// 不调用 addVersionInfo()，保持官方 Switch「设置」单标题无英文版本副标题
++		setSize(mMenu.getSize());
++
++		if (animate)
++		{
++			if (Renderer::ScreenSettings::fullScreenMenus())
++				animateTo(Vector2f((Renderer::getScreenWidth() - getSize().x()) / 2, (Renderer::getScreenHeight() - getSize().y()) / 2));
++			else
++				animateTo(Vector2f((Renderer::getScreenWidth() - mSize.x()) / 2, Renderer::getScreenHeight() * 0.15f));
++		}
++		else
++		{
++			if (Renderer::ScreenSettings::fullScreenMenus())
++				setPosition((Renderer::getScreenWidth() - mSize.x()) / 2, (Renderer::getScreenHeight() - mSize.y()) / 2);
++			else
++				setPosition((Renderer::getScreenWidth() - mSize.x()) / 2, Renderer::getScreenHeight() * 0.15f);
++		}
++		return;
++	}
++
+ 	// KODI >
+ 	// GAMES SETTINGS >
+ 	// CONTROLLER & BLUETOOTH >
+@@ -213,6 +244,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  			addEntry(_("UPDATES & DOWNLOADS"), true, [this] { openUpdatesSettings(); }, "iconUpdates");
  
  		addEntry(_("SYSTEM SETTINGS").c_str(), true, [this] { openSystemSettings(); }, "iconSystem");
@@ -46,6 +86,149 @@ index 8ecafc4..0311efc 100644
  	}
  	else
  	{
+@@ -246,6 +280,130 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+ 	}
+ }
+ 
++void GuiMenu::buildSwitchRootMenu()
++{
++	Window* window = mWindow;
++	GuiMenu* pthis = this;
++
++	// 1. 网络设置（对应 Switch Internet Settings；Wi-Fi 从 设置 > 网络设置 > Wi-Fi 网络 进入）
++	addEntry("网络设置", true, [this] { openNetworkSettings(); });
++
++	// 2. 手柄与传感器（对应 Switch Controllers and Sensors；收纳手柄蓝牙、手柄检测与咪咕手柄特有项）
++	addEntry("手柄与传感器", true, [window] {
++		auto s = new GuiSettings(window, "手柄与传感器", false);
++		s->addEntry("手柄与蓝牙设置", true, [window] { GuiControllersSettings::openControllersSettings(window); });
++		s->addEntry("手柄检测", true, [window] { v168OpenPadTest(window); });
++		s->addEntry("咪咕手柄", true, [window] { v168OpenMiguSettings(window); });
++		window->pushGui(s);
++	});
++
++	// 3. 主题（对应 Switch 主题浅色/深色；直接显示配色方案选项，走原生 subset 保存与主题重载）
++	addEntry("主题", true, [window] {
++		auto system = ViewController::get()->getState().getSystem();
++		if (!system || !system->getTheme())
++		{
++			GuiMenu::openThemeConfiguration(window, nullptr, nullptr);
++			return;
++		}
++		auto theme = system->getTheme();
++		const std::string subset = "color-scheme";
++		auto sets = ThemeData::getSubSet(theme->getSubSets(), subset);
++		auto themePage = new GuiSettings(window, "主题", false);
++		if (sets.empty())
++		{
++			themePage->addEntry("当前主题配色选项不可在此直接编辑", false, nullptr);
++			window->pushGui(themePage);
++			return;
++		}
++		std::string settingName = "subset." + subset;
++		std::string selectedName = Settings::getInstance()->getString(settingName);
++		if (selectedName.empty()) selectedName = theme->getDefaultSubSetValue(subset);
++
++		std::string defaultVal = theme->getDefaultSubSetValue(subset);
++		std::string displayName;
++		for (const auto& ss : sets) { if (!ss.subSetDisplayName.empty()) { displayName = ss.subSetDisplayName; break; } }
++		if (displayName.empty()) displayName = "配色方案";
++		auto item = std::make_shared<OptionListComponent<std::string>>(window, displayName, false);
++		item->setTag(settingName);
++		bool foundSel = false;
++		for (auto it = sets.begin(); it != sets.end(); ++it)
++		{
++			bool sel = (it->name == selectedName);
++			if (sel) foundSel = true;
++			item->add(it->displayName, it->name, sel);
++		}
++		if (!foundSel)
++			item->selectFirstItem();
++
++		themePage->addWithLabel(displayName.empty() ? std::string("配色方案") : displayName, item);
++		themePage->addSaveFunc([themePage, item, settingName, defaultVal, window]() {
++			std::string value = item->getSelected();
++			if (value == defaultVal) value = "";
++			if (Settings::getInstance()->setString(settingName, value))
++			{
++				CollectionSystemManager::get()->updateSystemsList();
++				ViewController::get()->reloadAll(window);
++				window->closeSplashScreen();
++			}
++		});
++		window->pushGui(themePage);
++	});
++
++	// 4. 屏幕亮度（原生背光滑条）
++	addEntry("屏幕亮度", true, [window] {
++		auto s = new GuiSettings(window, "屏幕亮度", false);
++		std::vector<BrightnessDevice> brightnesses;
++		if (ApiSystem::getInstance()->getBrightness(brightnesses))
++		{
++			int n = 0;
++			bool dualScreen = Utils::Platform::GetEnv("DEVICE_HAS_DUAL_SCREEN") == "true";
++			for (auto brightness : brightnesses)
++			{
++				n++;
++				if (n > 1 && !dualScreen) break;
++				auto brightnessComponent = std::make_shared<SliderComponent>(window, 5.f, 100.f, 5.f, "%");
++				brightnessComponent->setValue(brightness.value);
++				brightnessComponent->setOnValueChanged([n, brightness](const float &newVal) {
++					BrightnessDevice brightness_new = brightness;
++					brightness_new.value = (int)Math::round(newVal);
++					ApiSystem::getInstance()->setBrightness(brightness_new);
++					std::string nstr = n > 1 ? std::to_string(n) : std::string("");
++					SystemConf::getInstance()->set("display.brightness" + nstr, std::to_string((int)Math::round(newVal)));
++				});
++				s->addWithLabel(n > 1 ? ("屏幕亮度 " + std::to_string(n)) : std::string("屏幕亮度"), brightnessComponent);
++			}
++		}
++		window->pushGui(s);
++	});
++
++	// 5. 声音设置
++	addEntry("声音设置", true, [pthis] { pthis->openSoundSettings(); });
++
++	// 6. 数据管理（游戏设置、合集设置、元数据抓取收纳到 Switch 数据管理分类下）
++	addEntry("数据管理", true, [pthis, window] {
++		auto s = new GuiSettings(window, "数据管理", false);
++		s->addEntry("游戏设置", true, [pthis] { pthis->openGamesSettings(); });
++		s->addEntry("游戏合辑设置", true, [pthis] { pthis->openCollectionSystemSettings(); });
++		s->addEntry("元数据抓取器", true, [pthis] { pthis->openScraperSettings(); });
++		window->pushGui(s);
++	});
++
++	// 7. 睡眠与屏保（睡眠模式路径，打开现有屏保/休眠时间设置页）
++	addEntry("睡眠与屏保", true, [pthis] { pthis->openScreensaverOptions(); });
++
++	// 8. 系统（Switch System 分类：系统信息、系统更新、系统时区语言、界面高级设置与 V168 USB OTG）
++	addEntry("系统", true, [pthis, window] {
++		auto s = new GuiSettings(window, "系统", false);
++		s->addEntry("系统信息（CPU/GPU）", true, [pthis] { pthis->openSystemInformations(); });
++		s->addEntry("更新和下载", true, [pthis] { pthis->openUpdatesSettings(); });
++		s->addEntry("系统设置", true, [pthis] { pthis->openSystemSettings(); });
++		s->addEntry("用户界面高级设置", true, [pthis] { pthis->openUISettings(); });
++		s->addEntry("USB OTG 模式", true, [window] { v168OpenOtgSettings(window); });
++		s->addEntry("退出菜单", true, [pthis] { pthis->openQuitMenu(); });
++		window->pushGui(s);
++	});
++}
++
+ void GuiMenu::openResetOptions()
+ {
+ 	Window *window = mWindow;
+diff --git a/es-app/src/guis/GuiMenu.h b/es-app/src/guis/GuiMenu.h
+index 4ed6ee1..2b63b77 100644
+--- a/es-app/src/guis/GuiMenu.h
++++ b/es-app/src/guis/GuiMenu.h
+@@ -43,6 +43,7 @@ public:
+ private:
+         void addEntry(const std::string& name, bool add_arrow, const std::function<void()>& func, const std::string iconName = "");
+         void addVersionInfo();
++        void buildSwitchRootMenu();
+         void openCollectionSystemSettings();
+         void openConfigInput(); 
+         void openScraperSettings();
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
 index 0000000..9f48f96
@@ -2010,7 +2193,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..43dbc22 100644
+index a7eafe4..e2eac92 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2030,7 +2213,7 @@ index a7eafe4..43dbc22 100644
  #include "Window.h"
  #include "LocaleES.h"
  #include "ApiSystem.h"
-@@ -28,11 +32,65 @@
+@@ -28,11 +32,66 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
@@ -2058,6 +2241,7 @@ index a7eafe4..43dbc22 100644
 +static std::string v168UiFontPath();
 +static float v168BarCenterX(int i);
 +static const int V168_HOME_POOL_SLOTS = 14;
++static const int V168_HOME_BAR_COUNT = 6;
 +static inline float v168HomeCardS()  { return (float)Renderer::getScreenHeight() * 0.356f; }
 +static inline float v168HomePitch()  { return v168HomeCardS() + (float)Renderer::getScreenWidth() * 0.0109f; }
 +static inline float v168HomeBaseX()  { return (float)Renderer::getScreenWidth() * 0.078f; }
@@ -2096,7 +2280,7 @@ index a7eafe4..43dbc22 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +307,24 @@ void SystemView::populate()
+@@ -249,6 +308,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2121,7 +2305,7 @@ index a7eafe4..43dbc22 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +451,113 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +452,113 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2235,7 +2419,7 @@ index a7eafe4..43dbc22 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +786,68 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +787,68 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2304,7 +2488,7 @@ index a7eafe4..43dbc22 100644
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1117,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1118,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2326,7 +2510,7 @@ index a7eafe4..43dbc22 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1149,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1150,33 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2360,7 +2544,7 @@ index a7eafe4..43dbc22 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1715,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1716,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2373,7 +2557,7 @@ index a7eafe4..43dbc22 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1736,7 @@ void SystemView::onShow()
+@@ -1443,6 +1737,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2381,7 +2565,7 @@ index a7eafe4..43dbc22 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1749,11 @@ void SystemView::onHide()
+@@ -1455,6 +1750,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2393,7 +2577,7 @@ index a7eafe4..43dbc22 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1826,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1827,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2406,7 +2590,7 @@ index a7eafe4..43dbc22 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1850,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1851,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -2529,7 +2713,7 @@ index a7eafe4..43dbc22 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1979,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +1980,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -2538,7 +2722,7 @@ index a7eafe4..43dbc22 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2059,1166 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2060,1165 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2590,7 +2774,6 @@ index a7eafe4..43dbc22 100644
 +}
 +
 +// 与 New-Switch2 主题顶栏配套的 Switch 原生比例：大正方形圆角软件封面、左锚点平滑横滑、右下圆形快捷图标
-+static const int V168_HOME_BAR_COUNT = 6;
 +
 +static float v168BarCenterX(int i)
 +{
@@ -5155,7 +5338,7 @@ index dba3764..155b337 100644
  			{
  				mHotItem = i / 4;
 diff --git a/es-core/src/components/MenuComponent.cpp b/es-core/src/components/MenuComponent.cpp
-index 3d05e67..81950a4 100644
+index 3d05e67..84283cb 100644
 --- a/es-core/src/components/MenuComponent.cpp
 +++ b/es-core/src/components/MenuComponent.cpp
 @@ -1,4 +1,5 @@
@@ -5164,7 +5347,16 @@ index 3d05e67..81950a4 100644
  #include "components/ButtonComponent.h"
  #include "components/MultiLineMenuEntry.h"
  #include "TextToSpeech.h"
-@@ -127,6 +128,8 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
+@@ -66,6 +67,8 @@ MenuComponent::MenuComponent(Window* window,
+ 	setSubTitle(subTitle);
+ 
+ 	mGrid.setEntry(mHeaderGrid, Vector2i(0, 0), false, true, Vector2i(1, 1), mTabs == nullptr ? GridFlags::BORDER_BOTTOM : GridFlags::BORDER_NONE);
++	if (SwitchUI::active())
++		mGrid.setSeparatorColor(SwitchUI::line());
+ 	//mGrid.setEntry(mTitle, Vector2i(0, 0), false);
+ 
+ 	mGrid.setUnhandledInputCallback([this](InputConfig* config, Input input) -> bool {
+@@ -127,6 +130,8 @@ void MenuComponent::addTab(const std::string label, const std::string value, boo
  
  void MenuComponent::addMenuIcon(Window* window, ComponentListRow& row, const std::string& iconName)
  {
@@ -5173,7 +5365,7 @@ index 3d05e67..81950a4 100644
  	if (iconName.empty())
  		return;
  		
-@@ -182,7 +185,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
+@@ -182,7 +187,7 @@ void MenuComponent::addWithLabel(const std::string& label, const std::shared_ptr
  
  	addMenuIcon(mWindow, row, iconName);
  
@@ -5182,7 +5374,7 @@ index 3d05e67..81950a4 100644
  	row.addElement(text, true);
  
  	if (EsLocale::isRTL())
-@@ -213,7 +216,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
+@@ -213,7 +218,7 @@ void MenuComponent::addWithDescription(const std::string& label, const std::stri
  		row.addElement(std::make_shared<MultiLineMenuEntry>(mWindow, Utils::String::toUpper(label), description, multiLine), true);
  	}
  	else
@@ -5191,7 +5383,7 @@ index 3d05e67..81950a4 100644
  
  	if (comp != nullptr)
  		row.addElement(comp, false);
-@@ -260,7 +263,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
+@@ -260,7 +265,7 @@ void MenuComponent::addEntry(const std::string& name, bool add_arrow, const std:
  
  void MenuComponent::setTitle(const std::string& title, const std::shared_ptr<Font>& font)
  {
@@ -5200,7 +5392,16 @@ index 3d05e67..81950a4 100644
  	
  	if (font != nullptr)
  		mTitle->setFont(font);
-@@ -335,7 +338,7 @@ void MenuComponent::setSubTitle(const std::string& text)
+@@ -316,7 +321,7 @@ void MenuComponent::setTitleImage(std::shared_ptr<ImageComponent> titleImage, bo
+ 
+ void MenuComponent::setSubTitle(const std::string& text)
+ {
+-	if (text.empty())
++	if (text.empty() || SwitchUI::active())
+ 	{
+ 		if (mSubtitle != nullptr)
+ 		{
+@@ -335,7 +340,7 @@ void MenuComponent::setSubTitle(const std::string& text)
  		auto theme = ThemeData::getMenuTheme();
  
  		mSubtitle = std::make_shared<TextComponent>(mWindow, 
@@ -5209,7 +5410,7 @@ index 3d05e67..81950a4 100644
  			theme->TextSmall.font, theme->TextSmall.color, ALIGN_CENTER);
  
  		mHeaderGrid->setEntry(mSubtitle, Vector2i(0, 1), false, true);
-@@ -424,11 +427,18 @@ void MenuComponent::onSizeChanged()
+@@ -424,11 +429,18 @@ void MenuComponent::onSizeChanged()
  {
  	GuiComponent::onSizeChanged();
  
@@ -5230,7 +5431,7 @@ index 3d05e67..81950a4 100644
  
  	if (mTabs == nullptr || mTabs->size() == 0)
  		mGrid.setRowHeight(1, 0.00001f);
-@@ -438,7 +448,25 @@ void MenuComponent::onSizeChanged()
+@@ -438,7 +450,25 @@ void MenuComponent::onSizeChanged()
  		mGrid.setRowHeight(1, titleHeight * 2);
  	}
  
