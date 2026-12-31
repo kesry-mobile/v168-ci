@@ -1470,3 +1470,61 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `e90b0595e02d008996f7ef0f4247ee6dfaeaac2d464ca49d488a6949f20252e2`
 - **当前手机状态**：单层 `mount --bind` 热挂载运行与入包完全相同的二进制（`/proc/<pid>/exe` sha256 已核对一致），停**深色空白首页**（顶栏头像 + `当前：BBC Micro`、时钟/Wi-Fi/电量，游戏排留空，底栏 6 圆），背光 1/13（≈7.7%），音量 6% 低音量不静音，电池充电中 38%，测试脚本/临时 ROM/截屏已清理；永久固化只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
 - 本轮另清理了工作区 `temp/` 目录（按 README「临时文件一律放 temp/，用完即清」约定：删掉全部临时补丁、下载的二进制、worktree 与参考源码快照）。
+
+### 11.23 2027-01-01 OTG 手柄排查：NCP1854 OTG 故障丢 5V（鼠标能用→换手柄枚举不了）+ xpad 补发 XUSB 启动包
+
+用户报「OTG 接 USB 鼠标正常，换 USB 手柄（ShanWan Q34，`045e:028e`）又无效；拔掉 OTG 后充不了电」。排查下来是**两个独立问题叠加**，都已定位并修（内核 `v168-rocknix-7.0.10` 提交 `101e4319c` + `6e22c585c`，CI run `52996894581`）。
+
+#### 11.23.1 「拔掉 OTG 充不了电」：不是驱动问题，是接充电器时接触/反复插拔的抖动
+
+- 23:14:38 拔掉 OTG 适配器：`usb 1-1: USB disconnect` → `ncp1854: OTG boost disabled` → `charger re-armed after OTG (status=0xc0 state=12)` → `V168-OTG core reset ...` → `V168-OTG device re-arm ...` → `state otg configured -> off`；角色正常回 `device`（`role=device force_role=auto id_level=1`），升压已关、充电重新使能。
+- 23:14:54–23:15:09 芯片连续三次「`charger plugged in` → 1~4 秒后 `charger unplugged`」抖动（每次硬件都报 `chip lost its configuration (CTRL2=0x16), re-initialising`），23:15:09 第三次后稳定为 `port dcp: input limit 1800000 uA`。
+- 之后实测：`battery status=Charging`、`charge_now` 690000→736000（mAh）、电流 0.29~0.58 A、电量 29%→32%，界面截图右上角 31% 绿色充电电池图标。即 **OTG 拔出后充电是自动恢复的**，中间 15 秒不充是充电线/插头接触（或用户反复插拔）导致；`musb-mtk: device session never became valid` 是 host 切回 device 后 20 秒内等不到 USB 主机来枚举（接的是充电器，不是电脑），与充电无关。
+- 以后遇到「插上充电器没反应」先看 `journalctl -k | grep ncp1854`：`plugged in` 后很快 `unplugged` = 线/插头接触；一直停在 `state otg configured` 而没有 `charging enabled` 才是 OTG 切换的驱动问题。
+
+#### 11.23.2 「鼠标能用、换手柄无效」的直接原因：NCP1854 进 otg fault 后把 5V 升压关了（内核 `101e4319c`）
+
+- 现象：23:46 鼠标（`1EA7:0066 2.4G Mouse`）在 OTG 上正常枚举（HID + input 节点）；23:46:12 拔掉鼠标后 `ncp1854` 进 `otg fault`、`usb_otg_vbus` 变 `disabled`；23:48:17 插手柄时内核只打印 `usb 1-1: new full-speed USB device number 15 using musb-hdrc` 就没下文（正常应接 `input: Microsoft X-Box 360 pad`），总线上没有任何设备——**没有 5V 谁插上都不枚举**，鼠标同理。
+- 根因（`drivers/power/supply/ncp1854_charger.c`）：
+  - 主机模式下 VBUS 是芯片自己升压出来的 5V，PMIC `CHRDET` 与芯片 `VIN_SNS` 都会看到它 → `ncp1854_update_port()` 把自家升压记成「charger plugged in」并在 5 秒后分类成 `port dcp`（输入限 1.8A）。日志实证：23:49:55 `charger plugged in, classifying the port`、23:49:57 `port dcp: input limit 1800000 uA`，此时 `usb_otg_vbus=enabled`、主机模式、手柄已枚举。
+  - 设备拔掉 → `CHRDET` 掉 → `charger unplugged` → 芯片 latch 到 `otg fault`（`regmap 0x00=0xf0`，`CTRL1=0x15`）；
+  - `ncp1854_check_and_recover()` 把 `STATE_OTG_FAULT` 当不健康：连续 8 次「修复」，每次 `otg_active=false`、清 `OTG_EN`（`CTRL1_OTG_EN`）、`hw_init`、并因 `chg->vbus` 仍为真而重新使能充电——等于把主机端口唯一的 5V 源关掉；8 次后放弃（`charger still unhealthy (otg fault) after 8 repairs, leaving it alone until the next plug event`）。此时 regulator core 仍认为 `usb_otg_vbus` 处于 enabled（是驱动在背后清了 `OTG_EN`），不会再调 enable，端口就一直没 5V，**直到切一次角色**（`force_role=device`→`auto` 触发 `otg_disable`/`otg_enable`；实测 23:49:50 `OTG boost enabled`、`state otg fault -> otg setup`、`charger healthy again after 8 attempt(s)`，23:50:03 手柄枚举成功 `devnum=17`）。
+- 修复（`101e4319c`，`otg_active` 期间不再把 VBUS 当充电器、不再走「清 OTG_EN」式修复）：
+  - `ncp1854_otg_enable()`：进主机模式先清 `vbus/vbus_since/port_type/enum_trusted`；
+  - `ncp1854_update_port()`：`otg_active` 直接返回（不再产生 `charger plugged in/unplugged` 与 DCP 分类）；
+  - `ncp1854_update_full()`：升压期间保持 full latch 不变；`ncp1854_converge_after_otg()`：升压期间不跑；
+  - `ncp1854_check_and_recover()`：`otg_active` 时只有 `OTG_SETUP/OTG_UNCONF/OTG_CONF` 算健康；其余状态在 8 次预算内**重新武装升压**——第一次写 `OTG_EN` 0→1 边沿，仍不行再 `CTRL1_REG_RST`+`hw_init`+`OTG_EN=1`（即 `otg_disable`/`otg_enable` 的退出重入序列），不再清 `OTG_EN`、不再开充电；恢复后打印 `OTG boost healthy again after N re-arm(s)`，放弃时打印 `OTG boost still not running (...) after 8 re-arms`；
+  - `poll_work()`：升压期间 1 秒轮询（原来无 VBUS 时 5 秒），及时发现芯片 latch。
+
+#### 11.23.3 剩下的问题：手柄枚举正常但一个输入报告都不发（内核 `6e22c585c`）
+
+- 23:50 之后（5V 正常、`devnum=17`、`1-1:1.0 -> xpad`、`/dev/input/event3` = `Microsoft X-Box 360 pad`）实测：
+  - 主机硬件端点状态正常：hw ep7（EP1 IN）`RXCSR=0x1020`（`REQPKT=1` + `DISNYET`）、`RXMAXP=32`、`RXTYPE=0xb1`（interrupt/FS/ep1）、`RXINT=1`、`RXFUN=17`、`RXCOUNT=0`；`RXTOG=0`、`RXTOGEN=0xfffe`（期望 DATA0）；`busctl ep7 RXFUN=17`；`DevCtl=0x5d`（host + FS 设备在线）；
+  - `musb-hdrc` 中断计数 4 秒不动（112854→112857 只多了 3，来自控制/描述符读），`RXTOG` 保持 0 → **设备一次数据包都没发过**（对 IN 一直 NAK）；`evtest` 0 事件（ES 独占/停 ES 都一样）；
+  - 控制端点通：`0xC1/0x01 wValue=0x100 len=20` 返回 20 字节 `0014fff7ffffc0ffc0ffc0ffc0ff000000000000`；LED/震动 OUT 包与 `0x21/0x09` SET_REPORT 均返回成功；
+  - 鼠标在同一条主机中断 IN 通路上正常（`usbhid` + input 节点）→ **不是 MUSB/OTG 主机通路问题**；
+  - 设备描述符：`bMaxPower=500mA`、接口 `class=0xff/subclass=0x5d/proto=0x01`、两个端点 `0x81` interrupt IN（32B，1ms）+ `0x02` **interrupt OUT**（32B，1ms）。注意 OUT 端点是 EP2 且为 interrupt：xpad 的 `ep_irq_out` 取 endpoint[1]（`0x02`），`usb_sndintpipe` 正常；之前排查脚本用 `USBDEVFS_BULK` 往 EP2 发包（musb 会把该端点配成 bulk：`ep2 TXTYPE=0xb2`），与 xpad 走的中断 OUT 不完全一样。
+- 关键对照：历史唯一一次出按键事件（2026-12-29 22:36 `BTN_SOUTH`/`BTN_EAST` = 304/305）恰好发生在用 usbfs 发过「LED 亮灯 `01 03 06` + 震动 off `00 08 00*5` + control SET_REPORT」并重绑 `xpad` 之后；而本机 `xpad` 的 `CONFIG_JOYSTICK_XPAD_FF`/`_LEDS` 都没开，**除 magic 厂商读（`0xC1/0x01 wValue=0x100`）外从不发任何输出报告**；Windows 的 XUSB 驱动则一连接就发 LED/震动这类初始化包。
+- 修复（`6e22c585c`）：
+  - `arch/arm64/configs/v168_defconfig`：打开 `CONFIG_JOYSTICK_XPAD_FF=y`、`CONFIG_JOYSTICK_XPAD_LEDS=y`（`LEDS_CLASS=m` 与 `JOYSTICK_XPAD=m` 满足 Kconfig `LEDS_CLASS=y || LEDS_CLASS=JOYSTICK_XPAD` 的条件）；
+  - `drivers/input/joystick/xpad.c`：新增 `xpad_send_360_startup()`（ROUND 208）——`XTYPE_XBOX360` 的 `xpad_start_input()` 在 magic 厂商读之后，复用 xpad 自己的 `out_packets`（LED 槽 + FF 槽）经中断 OUT 端点依次发 LED 常亮 `01 03 06` 与震动 off `00 08 00 00 00 00 00 00`（先 LED 后震动，`last_out_packet = XPAD_OUT_FF_IDX`）；未开 FF/LEDS 编译时函数为空，其它 xtype 行为不变；真手柄只需忽略这两包。
+- 待真机验证（写这份记录时手机已离线，没能读到 00:04「按了」之后的 `evtest` 日志）：
+  1. 刷新包后插手柄：`/sys/class/leds/xpad0/` 应出现（LED 常亮），`evtest /dev/input/event3` 按 A/B/摇杆应出事件，ES 里手柄可用；
+  2. 鼠标拔掉再插手柄：5V 不再掉；`journalctl -k | grep -E "ncp1854|OTG boost"` 应只看到 `OTG boost faulted ... re-arming` / `OTG boost re-armed` / `OTG boost healthy again`，不再有主机模式下的 `charger plugged in` / `charger repair`；
+  3. 若仍无输入：用含 `usbmon` 的新内核抓 EP1 IN 的 URB 状态，并验证 toggle 假设（把 `RXTOG` 的 ep1 位改成 1 即期望 DATA1，看是否来包）。
+
+#### 11.23.4 CI 产物（run `52996894581`，v168-ci `main` `035f1e5`，内核 `6e22c585c`）
+
+- `rocknix.yml` **run `52996894581`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52996894581）**全绿 completed/success**（16:10:05Z 起、16:34:55Z 完；kernel job `164093148435`、rootfs job `164098639395`）：
+  - Artifact `v168-rocknix-kernel`：**ID `18342124544`**（16,707,970 B）：`kernel-info.txt` 的 `kernel_commit=6e22c585ce9f7d1298dac81d325b968f728dd074`；`kernel.config` 有 `CONFIG_JOYSTICK_XPAD=m`、`CONFIG_JOYSTICK_XPAD_FF=y`、`CONFIG_JOYSTICK_XPAD_LEDS=y`、`CONFIG_INPUT_FF_MEMLESS=y`、`CONFIG_USB_MON=m`；`modules.tgz`（292 个模块）里 `xpad.ko`、`ncp1854_charger.ko` 确为新源码编译（`xpad.ko` 含 `led_classdev_register`/`input_ff_create_memless` 符号引用，`ncp1854_charger.ko` 含 `OTG boost re-armed (attempt %u): state %s (status %#x)` 等新字符串），`xpad.o`/`ncp1854_charger.o` 编译无 warning、`kernel-build.log` 0 error。
+  - Artifact `v168-rocknix`：**ID `18344062271`**（2,258,858,170 B zip）：
+    - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `75494effbf978ee9a66612dcd9bb3e5bbf396cf4817d816b4df75de9e158b76a`（已下载本地 `sha256sum` 核对）
+    - `v168-rocknix-rootfs.simg`：**2,250,926,064 B**，sha256 `ce2ccd01002c8dbada578793a9659dac8ce78e80ac91ff4d2764bcc322219778`
+    - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`；`SYSTEM` 2,231,230,464 B sha256 `b4f2891a3141bce371c319b08f58d50e5bf7a563b1010150a73cbf376f4d958a`
+- 刷法：`fastboot flash boot boot-rocknix-v168.img` + `fastboot flash linux v168-rocknix-rootfs.simg`——**boot 与 rootfs 必须同刷**：`xpad.ko` / `ncp1854_charger.ko` 是内核模块、在 rootfs 的 SYSTEM 里，只刷 boot 不生效；刷 `linux` 分区不清 `/storage` 用户数据与已存设置。
+
+#### 11.23.5 调试通道备忘
+
+- `usbmon.ko`：内核 `a3bd8fd5d` 起 `CONFIG_USB_MON=m`（不默认加载）；run `52986622038` 的 `v168-rocknix-kernel` artifact 里已有 `7.0.10+/kernel/drivers/usb/mon/usbmon.ko`，但当时手机跑的内核（`f0449f22d`）没编 `USB_MON`，`insmod` 报 `Unknown symbol usb_mon_register / usb_mon_deregister`；要抓 USB 包需刷新内核。
+- 手动恢复 OTG 5V（修复内核之前/应急）：`echo device > /sys/module/usb_conn_gpio/parameters/force_role; sleep 2; echo auto > /sys/module/usb_conn_gpio/parameters/force_role`（触发 `otg_disable`/`otg_enable`，清 `otg fault` 并重新使能升压，实测有效）。
+- 读 MUSB 端点寄存器：`/dev/mem` 映射 `0x11200000`（`O_RDWR`，因为要写 INDEX `0x0e` 选端点），`0x16` RXCSR、`0x14` RXMAXP、`0x1c` RXTYPE、`0x1d` RXINT、`0x18` RXCOUNT、`0x1a` TXTYPE、`0x1b` TXINT、`0x12` TXCSR；toggle 寄存器 `0x80` RXTOG、`0x82` RXTOGEN、`0x84` TXTOG、`0x86` TXTOGEN；busctl `0x480+8*ep`（TXFUN/RXFUN）。读回后把 INDEX 恢复原值。
