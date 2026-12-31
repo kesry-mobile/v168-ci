@@ -23,7 +23,7 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..5f730f1 100644
+index 8ecafc4..b2a865c 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
 @@ -1,4 +1,5 @@
@@ -86,7 +86,7 @@ index 8ecafc4..5f730f1 100644
  	}
  	else
  	{
-@@ -246,6 +280,99 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -246,6 +280,98 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  	}
  }
  
@@ -170,7 +170,7 @@ index 8ecafc4..5f730f1 100644
 +	// 7. 睡眠与屏保（睡眠模式路径，打开现有屏保/休眠时间设置页）
 +	addEntry("睡眠与屏保", true, [pthis] { pthis->openScreensaverOptions(); });
 +
-+	// 8. 系统（Switch System 分类：系统信息、系统更新、系统时区语言、界面高级设置与 V168 USB OTG）
++	// 8. 系统（Switch System 分类：系统信息、系统更新、系统时区语言、界面高级设置与 V168 USB OTG；退出/重启/关机统一走首页底栏电源菜单，不再重复放「退出菜单」）
 +	addEntry("系统", true, [pthis, window] {
 +		auto s = new GuiSettings(window, "系统", false);
 +		s->addEntry("系统信息（CPU/GPU）", true, [pthis] { pthis->openSystemInformations(); });
@@ -178,7 +178,6 @@ index 8ecafc4..5f730f1 100644
 +		s->addEntry("系统设置", true, [pthis] { pthis->openSystemSettings(); });
 +		s->addEntry("用户界面高级设置", true, [pthis] { pthis->openUISettings(); });
 +		s->addEntry("USB OTG 模式", true, [window] { v168OpenOtgSettings(window); });
-+		s->addEntry("退出菜单", true, [pthis] { pthis->openQuitMenu(); });
 +		window->pushGui(s);
 +	});
 +}
@@ -186,6 +185,83 @@ index 8ecafc4..5f730f1 100644
  void GuiMenu::openResetOptions()
  {
  	Window *window = mWindow;
+@@ -1620,8 +1746,9 @@ void GuiMenu::openSystemSettings()
+ 
+ 	s->addGroup(_("SYSTEM"));
+ 
+-	// System informations
+-	s->addEntry(_("INFORMATION"), true, [this] { openSystemInformations(); });
++	// System informations（Switch 模式下「系统信息（CPU/GPU）」已由设置根页「系统」直接提供，这里不再重复）
++	if (!SwitchUI::active())
++		s->addEntry(_("INFORMATION"), true, [this] { openSystemInformations(); });
+ 
+ 	// language choice
+ 	auto language_choice = std::make_shared<OptionListComponent<std::string> >(window, _("LANGUAGE"), false);
+@@ -1967,7 +2094,9 @@ void GuiMenu::openSystemSettings()
+ 	    if(n > 1) {
+ 	      lnstr = " " + std::to_string(n);
+ 	    }
+-	    s->addWithLabel(_("SCREEN BRIGHTNESS") + lnstr, brightnessComponent);
++	    // Switch 模式下亮度已由设置根页「屏幕亮度」独立提供，这里不再重复显示滑条
++	    if (!SwitchUI::active())
++	      s->addWithLabel(_("SCREEN BRIGHTNESS") + lnstr, brightnessComponent);
+ 	  }
+ 	}
+ 
+@@ -5192,15 +5321,18 @@ void GuiMenu::openUISettings()
+ 
+ 	auto s = new GuiSettings(mWindow, _("USER INTERFACE SETTINGS").c_str());
+ 
+-	// theme set
+-	auto theme = ThemeData::getMenuTheme();
+-	auto themeSets = ThemeData::getThemeSets();
+-	auto system = ViewController::get()->getState().getSystem();
++	// Switch 模式下「主题」已由设置根页独立入口提供，这里不再重复显示主题集/主题配置
++	if (!SwitchUI::active())
++	{
++		// theme set
++		auto theme = ThemeData::getMenuTheme();
++		auto themeSets = ThemeData::getThemeSets();
++		auto system = ViewController::get()->getState().getSystem();
+ 
+-	s->addGroup(_("APPEARANCE"));
++		s->addGroup(_("APPEARANCE"));
+ 
+-	if (system != nullptr && !themeSets.empty())
+-	{		
++		if (system != nullptr && !themeSets.empty())
++		{		
+ 		auto selectedSet = themeSets.find(Settings::getInstance()->getString("ThemeSet"));
+ 		if (selectedSet == themeSets.end())
+ 			selectedSet = themeSets.begin();
+@@ -5299,6 +5431,7 @@ void GuiMenu::openUISettings()
+ 			});
+ 		}		
+ 	}
++	}
+ 
+ #if defined(ROCKNIX)
+ 	s->addGroup(_("CONTROL OPTIONS"));
+@@ -5336,7 +5469,9 @@ void GuiMenu::openUISettings()
+ 	};
+ #endif
+ 	s->addGroup(_("DISPLAY OPTIONS"));
+-	s->addEntry(_("SCREENSAVER SETTINGS"), true, std::bind(&GuiMenu::openScreensaverOptions, this));
++	// Switch 模式下屏保/休眠等待已由设置根页「睡眠与屏保」独立提供，这里不再重复
++	if (!SwitchUI::active())
++		s->addEntry(_("SCREENSAVER SETTINGS"), true, std::bind(&GuiMenu::openScreensaverOptions, this));
+ 	s->addOptionList(_("LIST TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("slide"), "slide" },{ _("fade & slide"), "fade & slide" },{ _("instant"), "instant" } }, "TransitionStyle", true);
+ 	s->addOptionList(_("GAME LAUNCH TRANSITION"), { { _("auto"), "auto" },{ _("fade"), "fade" },{ _("fast fade"), "fast fade" },{ _("slide"), "slide" },{ _("fast slide"), "fast slide" },{ _("instant"), "instant" } }, "GameTransitionStyle", true);
+ 
+@@ -5593,7 +5728,7 @@ void GuiMenu::openNetworkSettings(bool selectWifiEnable, bool selectAdhocEnable)
+ 	Window *window = mWindow;
+ 
+ 	auto s = new GuiSettings(mWindow, _("NETWORK SETTINGS").c_str());
+-	s->addGroup(_("INFORMATION"));
++	s->addGroup(SwitchUI::active() ? std::string("网络信息") : _("INFORMATION"));
+ 
+ 	auto ips = ApiSystem::getInstance()->getIpAddresses();
+ 	if (ips.empty()) {
 diff --git a/es-app/src/guis/GuiMenu.h b/es-app/src/guis/GuiMenu.h
 index 4ed6ee1..2b63b77 100644
 --- a/es-app/src/guis/GuiMenu.h
@@ -1415,10 +1491,10 @@ index 0000000..0b09793
 +#endif
 diff --git a/es-app/src/guis/GuiV168PadTest.cpp b/es-app/src/guis/GuiV168PadTest.cpp
 new file mode 100644
-index 0000000..b0d8f5b
+index 0000000..a675a59
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168PadTest.cpp
-@@ -0,0 +1,600 @@
+@@ -0,0 +1,606 @@
 +#include "guis/GuiV168PadTest.h"
 +#include "components/NinePatchComponent.h"
 +#include "utils/SwitchTheme.h"
@@ -1442,14 +1518,20 @@ index 0000000..b0d8f5b
 +	const char* V168_UI_DIR1 = "/usr/share/themes/New-Switch2/_inc/ui/";
 +	const char* V168_UI_DIR2 = "/storage/.config/emulationstation/themes/New-Switch2/_inc/ui/";
 +
-+	const unsigned int COL_BG = 0x2D2D2DFF;
-+	const unsigned int COL_BODY_OUT = 0x3A4354FF;
-+	const unsigned int COL_BODY = 0x242934FF;
-+	const unsigned int COL_OFF = 0x3A4150FF;
-+	const unsigned int COL_ON = 0x00C3E3FF;
-+	const unsigned int COL_TEXT = 0xF2F4F8FF;
-+	const unsigned int COL_TEXT_DIM = 0x9AA4B4FF;
-+	const unsigned int COL_DARK_TEXT = 0x101820FF;
++	// 颜色随 Switch 主题深/浅配色自适应（与首页/咪咕/OTG 等页面共用同一套 SwitchUI 色板）
++	inline unsigned int COL_BG()         { return SwitchUI::bg(); }
++	inline unsigned int COL_BODY_OUT()   { return SwitchUI::light() ? 0xC2C5CCFF : 0x3A4354FF; }
++	inline unsigned int COL_BODY()       { return SwitchUI::light() ? 0xDDDFE4FF : 0x242934FF; }
++	inline unsigned int COL_SIDE_PANEL() { return SwitchUI::light() ? 0xFFFFFFFF : 0x20252FFF; }
++	inline unsigned int COL_OFF()        { return SwitchUI::light() ? 0xF7F7F9FF : 0x3A4150FF; }
++	inline unsigned int COL_ON()         { return SwitchUI::accent(); }
++	inline unsigned int COL_TEXT()       { return SwitchUI::text(); }
++	inline unsigned int COL_TEXT_DIM()   { return SwitchUI::textSub(); }
++	inline unsigned int COL_DARK_TEXT()  { return 0x102028FF; }
++	inline unsigned int COL_TITLE()      { return SwitchUI::selRowText(); }
++	inline unsigned int COL_RING_OFF()   { return SwitchUI::light() ? 0x9AA0ABFF : 0x556071FF; }
++	inline unsigned int COL_DOT_OFF()    { return SwitchUI::light() ? 0x4A4D55FF : 0xE2E8F0FF; }
++	inline unsigned int COL_BACK_BG()    { return SwitchUI::btnBg(); }
 +
 +	int64_t v168PadNowMs()
 +	{
@@ -1503,7 +1585,7 @@ index 0000000..b0d8f5b
 +	mBg = std::make_shared<ImageComponent>(window, true, false);
 +	mBg->onShow();
 +	mBg->setImage(V168_WHITE_TEX);
-+	mBg->setColor(COL_BG);
++	mBg->setColor(COL_BG());
 +	mBg->setAllowFading(false);
 +
 +	auto mk = [window](const std::string& tex, unsigned int col)
@@ -1516,10 +1598,10 @@ index 0000000..b0d8f5b
 +		return img;
 +	};
 +
-+	mBodyOuter = mk(v168UiTex("ninepatch-card.png"), COL_BODY_OUT);
-+	mBody = mk(v168UiTex("ninepatch-card.png"), COL_BODY);
-+	mSidePanel[0] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
-+	mSidePanel[1] = mk(v168UiTex("ninepatch-card.png"), 0x20252FFF);
++	mBodyOuter = mk(v168UiTex("ninepatch-card.png"), COL_BODY_OUT());
++	mBody = mk(v168UiTex("ninepatch-card.png"), COL_BODY());
++	mSidePanel[0] = mk(v168UiTex("ninepatch-card.png"), COL_SIDE_PANEL());
++	mSidePanel[1] = mk(v168UiTex("ninepatch-card.png"), COL_SIDE_PANEL());
 +
 +	auto font = Font::get(FONT_SIZE_MEDIUM, V168_UI_FONT);
 +	auto small = Font::get(FONT_SIZE_SMALL, V168_UI_FONT);
@@ -1537,65 +1619,65 @@ index 0000000..b0d8f5b
 +		return x;
 +	};
 +
-+	mBackBg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), 0x42434AFF, 0x42434AFF);
++	mBackBg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), COL_BACK_BG(), COL_BACK_BG());
 +	mBackBg->setCornerSize(Vector2f(14.0f, 14.0f));
-+	mBackTxt = mkSmallText("返回", COL_TEXT, ALIGN_CENTER);
++	mBackTxt = mkSmallText("返回", COL_TEXT(), ALIGN_CENTER);
 +	mBackRect[0] = mBackRect[1] = mBackRect[2] = mBackRect[3] = 0.0f;
 +
-+	mTitle = mkText("手柄检测", COL_ON, ALIGN_LEFT);
-+	mPadNameTxt = mkSmallText("", COL_TEXT_DIM, ALIGN_LEFT);
++	mTitle = mkText("手柄检测", COL_TITLE(), ALIGN_LEFT);
++	mPadNameTxt = mkSmallText("", COL_TEXT_DIM(), ALIGN_LEFT);
 +
 +	const char* tNames[2] = { "LT", "RT" };
 +	const char* bNames[2] = { "LB", "RB" };
 +	for (int i = 0; i < 2; i++)
 +	{
-+		mTrigBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mTrigTxt[i] = mkSmallText(tNames[i], COL_TEXT, ALIGN_CENTER);
-+		mBumpBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mBumpTxt[i] = mkSmallText(bNames[i], COL_TEXT, ALIGN_CENTER);
++		mTrigBg[i] = mk(v168UiTex("pill.png"), COL_OFF());
++		mTrigTxt[i] = mkSmallText(tNames[i], COL_TEXT(), ALIGN_CENTER);
++		mBumpBg[i] = mk(v168UiTex("pill.png"), COL_OFF());
++		mBumpTxt[i] = mkSmallText(bNames[i], COL_TEXT(), ALIGN_CENTER);
 +	}
 +
 +	const char* dNames[4] = { "上", "下", "左", "右" };
 +	for (int i = 0; i < 4; i++)
 +	{
-+		mDpadBg[i] = mk(v168UiTex("ninepatch-card.png"), COL_OFF);
-+		mDpadTxt[i] = mkSmallText(dNames[i], COL_TEXT, ALIGN_CENTER);
++		mDpadBg[i] = mk(v168UiTex("ninepatch-card.png"), COL_OFF());
++		mDpadTxt[i] = mkSmallText(dNames[i], COL_TEXT(), ALIGN_CENTER);
 +	}
 +
 +	const char* fNames[4] = { "Y", "X", "A", "B" };
 +	for (int i = 0; i < 4; i++)
 +	{
-+		mFaceBg[i] = mk(v168UiTex("circle.png"), COL_OFF);
-+		mFaceTxt[i] = mkText(fNames[i], COL_TEXT, ALIGN_CENTER);
++		mFaceBg[i] = mk(v168UiTex("circle.png"), COL_OFF());
++		mFaceTxt[i] = mkText(fNames[i], COL_TEXT(), ALIGN_CENTER);
 +	}
 +
 +	const char* sLabels[2] = { "L3", "R3" };
 +	for (int i = 0; i < 2; i++)
 +	{
-+		mStickRing[i] = mk(v168UiTex("ring.png"), 0x556071FF);
-+		mStickDot[i] = mk(v168UiTex("circle.png"), 0xE2E8F0FF);
-+		mStickLabel[i] = mkSmallText(sLabels[i], COL_TEXT_DIM, ALIGN_CENTER);
++		mStickRing[i] = mk(v168UiTex("ring.png"), COL_RING_OFF());
++		mStickDot[i] = mk(v168UiTex("circle.png"), COL_DOT_OFF());
++		mStickLabel[i] = mkSmallText(sLabels[i], COL_TEXT_DIM(), ALIGN_CENTER);
 +	}
 +
 +	const char* mLabels[2] = { "BACK", "START" };
 +	for (int i = 0; i < 2; i++)
 +	{
-+		mMetaBg[i] = mk(v168UiTex("pill.png"), COL_OFF);
-+		mMetaTxt[i] = mkSmallText(mLabels[i], COL_TEXT, ALIGN_CENTER);
++		mMetaBg[i] = mk(v168UiTex("pill.png"), COL_OFF());
++		mMetaTxt[i] = mkSmallText(mLabels[i], COL_TEXT(), ALIGN_CENTER);
 +	}
 +
 +	const char* sideTitles[2] = { "左摇杆", "右摇杆" };
 +	for (int i = 0; i < 2; i++)
 +	{
-+		mSideTitle[i] = mkText(sideTitles[i], COL_TEXT, ALIGN_LEFT);
-+		mSideLine1[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
-+		mSideLine2[i] = mkSmallText("", COL_TEXT, ALIGN_LEFT);
++		mSideTitle[i] = mkText(sideTitles[i], COL_TEXT(), ALIGN_LEFT);
++		mSideLine1[i] = mkSmallText("", COL_TEXT(), ALIGN_LEFT);
++		mSideLine2[i] = mkSmallText("", COL_TEXT(), ALIGN_LEFT);
 +	}
-+	mSideTrig = mkSmallText("", COL_ON, ALIGN_LEFT);
++	mSideTrig = mkSmallText("", COL_ON(), ALIGN_LEFT);
 +
-+	mPressedTxt = mkText("", COL_ON, ALIGN_CENTER);
-+	mHintTxt1 = mkSmallText("所有手柄按键（含 B）仅用于点亮测试，不会退出页面", COL_TEXT_DIM, ALIGN_CENTER);
-+	mHintTxt2 = mkSmallText("退出：触摸右上「返回」或同时按 BACK+START   ·   按其它手柄任意键自动切换检测对象", COL_TEXT_DIM, ALIGN_CENTER);
++	mPressedTxt = mkText("", COL_ON(), ALIGN_CENTER);
++	mHintTxt1 = mkSmallText("所有手柄按键（含 B）仅用于点亮测试，不会退出页面", COL_TEXT_DIM(), ALIGN_CENTER);
++	mHintTxt2 = mkSmallText("退出：触摸右上「返回」或同时按 BACK+START   ·   按其它手柄任意键自动切换检测对象", COL_TEXT_DIM(), ALIGN_CENTER);
 +
 +	refreshPads();
 +	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
@@ -1775,14 +1857,14 @@ index 0000000..b0d8f5b
 +                               bool pressed, const Transform4x4f& trans)
 +{
 +	const bool active = pressed || std::fabs(x) > 0.06f || std::fabs(y) > 0.06f;
-+	mStickRing[which]->setColor(active ? COL_ON : 0x556071FF);
++	mStickRing[which]->setColor(active ? COL_ON() : COL_RING_OFF());
 +	mStickRing[which]->setSize(ringD, ringD);
 +	mStickRing[which]->setPosition(cx - ringD * 0.5f, cy - ringD * 0.5f);
 +	mStickRing[which]->render(trans);
 +
 +	const float dotD = ringD * 0.40f;
 +	const float maxOff = ringD * 0.20f;
-+	mStickDot[which]->setColor(active ? COL_ON : 0xE2E8F0FF);
++	mStickDot[which]->setColor(active ? COL_ON() : COL_DOT_OFF());
 +	mStickDot[which]->setSize(dotD, dotD);
 +	mStickDot[which]->setPosition(cx + x * maxOff - dotD * 0.5f, cy + y * maxOff - dotD * 0.5f);
 +	mStickDot[which]->render(trans);
@@ -1811,12 +1893,12 @@ index 0000000..b0d8f5b
 +	mBackRect[1] = H * 0.042f;
 +	mBackRect[2] = W * 0.13f;
 +	mBackRect[3] = H * 0.072f;
-+	mBackBg->setCenterColor(0x42434AFF);
-+	mBackBg->setEdgeColor(0x42434AFF);
++	mBackBg->setCenterColor(COL_BACK_BG());
++	mBackBg->setEdgeColor(COL_BACK_BG());
 +	mBackBg->setSize(mBackRect[2], mBackRect[3]);
 +	mBackBg->setPosition(mBackRect[0], mBackRect[1]);
 +	mBackBg->render(trans);
-+	mBackTxt->setColor(COL_TEXT);
++	mBackTxt->setColor(COL_TEXT());
 +	mBackTxt->setSize(mBackRect[2], mBackRect[3]);
 +	mBackTxt->setPosition(mBackRect[0], mBackRect[1]);
 +	mBackTxt->render(trans);
@@ -1879,11 +1961,11 @@ index 0000000..b0d8f5b
 +	{
 +		const float tx = i == 0 ? bx + bw * 0.07f : bx + bw * 0.69f;
 +		const bool on = (i == 0 ? mSnap.lt : mSnap.rt) > 100;
-+		mTrigBg[i]->setColor(on ? COL_ON : COL_OFF);
++		mTrigBg[i]->setColor(on ? COL_ON() : COL_OFF());
 +		mTrigBg[i]->setSize(tw, th);
 +		mTrigBg[i]->setPosition(tx, by - th - H * 0.008f);
 +		mTrigBg[i]->render(trans);
-+		mTrigTxt[i]->setColor(on ? COL_DARK_TEXT : COL_TEXT);
++		mTrigTxt[i]->setColor(on ? COL_DARK_TEXT() : COL_TEXT());
 +		mTrigTxt[i]->setSize(tw, th);
 +		mTrigTxt[i]->setPosition(tx, by - th - H * 0.008f);
 +		mTrigTxt[i]->render(trans);
@@ -1892,11 +1974,11 @@ index 0000000..b0d8f5b
 +		const float bh2 = H * 0.046f;
 +		const float bx2 = i == 0 ? bx + bw * 0.09f : bx + bw * 0.71f;
 +		const bool bon = i == 0 ? mSnap.lb : mSnap.rb;
-+		mBumpBg[i]->setColor(bon ? COL_ON : COL_OFF);
++		mBumpBg[i]->setColor(bon ? COL_ON() : COL_OFF());
 +		mBumpBg[i]->setSize(bwid, bh2);
 +		mBumpBg[i]->setPosition(bx2, by + bh * 0.06f);
 +		mBumpBg[i]->render(trans);
-+		mBumpTxt[i]->setColor(bon ? COL_DARK_TEXT : COL_TEXT);
++		mBumpTxt[i]->setColor(bon ? COL_DARK_TEXT() : COL_TEXT());
 +		mBumpTxt[i]->setSize(bwid, bh2);
 +		mBumpTxt[i]->setPosition(bx2, by + bh * 0.06f);
 +		mBumpTxt[i]->render(trans);
@@ -1915,11 +1997,11 @@ index 0000000..b0d8f5b
 +	{
 +		const float x = dpos[i][0] - dsize * 0.5f;
 +		const float y = dpos[i][1] - dsize * 0.5f;
-+		mDpadBg[i]->setColor(dvals[i] ? COL_ON : COL_OFF);
++		mDpadBg[i]->setColor(dvals[i] ? COL_ON() : COL_OFF());
 +		mDpadBg[i]->setSize(dsize, dsize);
 +		mDpadBg[i]->setPosition(x, y);
 +		mDpadBg[i]->render(trans);
-+		mDpadTxt[i]->setColor(dvals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mDpadTxt[i]->setColor(dvals[i] ? COL_DARK_TEXT() : COL_TEXT());
 +		mDpadTxt[i]->setSize(dsize, dsize);
 +		mDpadTxt[i]->setPosition(x, y);
 +		mDpadTxt[i]->render(trans);
@@ -1938,11 +2020,11 @@ index 0000000..b0d8f5b
 +	{
 +		const float x = apos[i][0] - ad * 0.5f;
 +		const float y = apos[i][1] - ad * 0.5f;
-+		mFaceBg[i]->setColor(avals[i] ? COL_ON : COL_OFF);
++		mFaceBg[i]->setColor(avals[i] ? COL_ON() : COL_OFF());
 +		mFaceBg[i]->setSize(ad, ad);
 +		mFaceBg[i]->setPosition(x, y);
 +		mFaceBg[i]->render(trans);
-+		mFaceTxt[i]->setColor(avals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mFaceTxt[i]->setColor(avals[i] ? COL_DARK_TEXT() : COL_TEXT());
 +		mFaceTxt[i]->setSize(ad, ad);
 +		mFaceTxt[i]->setPosition(x, y);
 +		mFaceTxt[i]->render(trans);
@@ -1957,7 +2039,7 @@ index 0000000..b0d8f5b
 +	for (int i = 0; i < 2; i++)
 +	{
 +		const bool on = i == 0 ? mSnap.l3 : mSnap.r3;
-+		mStickLabel[i]->setColor(on ? COL_ON : COL_TEXT_DIM);
++		mStickLabel[i]->setColor(on ? COL_ON() : COL_TEXT_DIM());
 +		const float cx = i == 0 ? bx + bw * 0.22f : bx + bw * 0.78f;
 +		mStickLabel[i]->setSize(ringD, H * 0.036f);
 +		mStickLabel[i]->setPosition(cx - ringD * 0.5f, lsy + ringD * 0.5f);
@@ -1972,11 +2054,11 @@ index 0000000..b0d8f5b
 +	{
 +		const float mx = i == 0 ? bx + bw * 0.37f : bx + bw * 0.53f;
 +		const float my = by + bh * 0.61f;
-+		mMetaBg[i]->setColor(mvals[i] ? COL_ON : COL_OFF);
++		mMetaBg[i]->setColor(mvals[i] ? COL_ON() : COL_OFF());
 +		mMetaBg[i]->setSize(mw, mh);
 +		mMetaBg[i]->setPosition(mx, my);
 +		mMetaBg[i]->render(trans);
-+		mMetaTxt[i]->setColor(mvals[i] ? COL_DARK_TEXT : COL_TEXT);
++		mMetaTxt[i]->setColor(mvals[i] ? COL_DARK_TEXT() : COL_TEXT());
 +		mMetaTxt[i]->setSize(mw, mh);
 +		mMetaTxt[i]->setPosition(mx, my);
 +		mMetaTxt[i]->render(trans);
@@ -4097,7 +4179,7 @@ index 59153c8..59ab06a 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..68ecbc1 100644
+index ceb4e6e..b4aa4e9 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -11,10 +11,25 @@
@@ -4174,7 +4256,7 @@ index ceb4e6e..68ecbc1 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +266,555 @@ void BasicGameListView::onShow()
+@@ -224,4 +266,631 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -4335,6 +4417,16 @@ index ceb4e6e..68ecbc1 100644
 +	mGridPageInfo->setVerticalAlignment(ALIGN_CENTER);
 +	mGridInfoTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), SwitchUI::text(), ALIGN_LEFT);
 +	mGridInfoSub = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), 0xB4B7BFFF, ALIGN_LEFT);
++
++	// 空态卡片：圆角卡 + 居中标题/提示（列表为空时替换掉上游的假游戏占位卡）
++	mGridEmptyCard = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), SwitchUI::cardBg(), SwitchUI::cardBg());
++	mGridEmptyCard->setCornerSize(Vector2f(20.0f, 20.0f));
++	mGridEmptyTitle = std::make_shared<TextComponent>(mWindow, "", Font::get(26, fontPath), SwitchUI::text(), ALIGN_CENTER);
++	mGridEmptyTitle->setVerticalAlignment(ALIGN_CENTER);
++	mGridEmptyHint = std::make_shared<TextComponent>(mWindow, "", Font::get(19, fontPath), SwitchUI::textSub(), ALIGN_CENTER);
++	mGridEmptyHint->setMultiLine(TextComponent::MULTILINE);
++	mGridEmptyHint->setHorizontalAlignment(ALIGN_CENTER);
++	mGridEmptyHint->setVerticalAlignment(ALIGN_CENTER);
 +}
 +
 +void BasicGameListView::renderSwitchGrid()
@@ -4355,12 +4447,16 @@ index ceb4e6e..68ecbc1 100644
 +	const int curPage = n > 0 ? (ci / V168_GRID_PER_PAGE) : 0;
 +	const int start = curPage * V168_GRID_PER_PAGE;
 +
++	// 空列表：上游只塞了一个 PLACEHOLDER 占位项，这里识别为空态，不画假游戏卡而改画 Switch 风格空态卡片
++	const bool emptyState = (n == 1 && mGridItems[0] != nullptr && mGridItems[0]->isPlaceHolder());
++
 +	const float S = v168GridTileS();
 +	const float pitchX = v168GridPitchX();
 +	const float pitchY = v168GridPitchY();
 +	const float gx = v168GridOriginX();
 +	const float gy = v168GridRow0Y();
 +
++	if (!emptyState)
 +	for (int k = 0; k < V168_GRID_PER_PAGE; k++)
 +	{
 +		const int it = start + k;
@@ -4436,6 +4532,54 @@ index ceb4e6e..68ecbc1 100644
 +		}
 +	}
 +
++	if (emptyState)
++	{
++		const std::string sysName = (mRoot && mRoot->getSystem()) ? mRoot->getSystem()->getName() : "";
++		std::string emptyTitle = "暂无游戏";
++		std::string emptyHint = "把游戏 ROM 放进 /storage/roms 对应机种文件夹";
++		if (sysName == "favorites")
++		{
++			emptyTitle = "还没有收藏游戏";
++			emptyHint = "在游戏上按「+ 选项」或长按封面，选择「添加到 收藏」";
++		}
++		else if (sysName == "tools")
++		{
++			emptyTitle = "暂无工具";
++			emptyHint = "PortMaster 与内置工具会显示在这里";
++		}
++		else if (sysName == "all")
++		{
++			emptyTitle = "暂无游戏";
++			emptyHint = "把游戏 ROM 放进 /storage/roms 对应机种文件夹";
++		}
++		else if (mRoot && mRoot->getSystem() && mRoot->getSystem()->isCollection())
++		{
++			emptyTitle = "这个合集里还没有游戏";
++			emptyHint = "在游戏上按「+ 选项」或长按封面，添加到这个合集";
++		}
++
++		const float ew = W * 0.46f;
++		const float eh = H * 0.27f;
++		const float ex = (W - ew) * 0.5f;
++		const float ey = H * 0.30f;
++		mGridEmptyCard->setOrigin(0.0f, 0.0f);
++		mGridEmptyCard->setSize(ew, eh);
++		mGridEmptyCard->setPosition(ex, ey);
++		mGridEmptyCard->render(trans);
++
++		mGridEmptyTitle->setColor(SwitchUI::text());
++		mGridEmptyTitle->setText(emptyTitle);
++		mGridEmptyTitle->setSize(ew * 0.9f, eh * 0.30f);
++		mGridEmptyTitle->setPosition(ex + ew * 0.05f, ey + eh * 0.16f);
++		mGridEmptyTitle->render(trans);
++
++		mGridEmptyHint->setColor(SwitchUI::textSub());
++		mGridEmptyHint->setText(emptyHint);
++		mGridEmptyHint->setSize(ew * 0.84f, eh * 0.36f);
++		mGridEmptyHint->setPosition(ex + ew * 0.08f, ey + eh * 0.50f);
++		mGridEmptyHint->render(trans);
++	}
++
 +	// 顶部：当前机种/合集名、游戏数、翻页按钮与页码
 +	std::string headerText;
 +	if (mRoot && mRoot->getSystem())
@@ -4455,7 +4599,7 @@ index ceb4e6e..68ecbc1 100644
 +	mGridHeader->render(trans);
 +
 +	mGridCount->setColor(SwitchUI::textSub());
-+	mGridCount->setText("共 " + std::to_string(n) + " 款");
++	mGridCount->setText("共 " + std::to_string(emptyState ? 0 : n) + " 款");
 +	mGridCount->setSize(W * 0.30f, H * 0.064f);
 +	mGridCount->setPosition(W * 0.48f, H * 0.042f);
 +	mGridCount->render(trans);
@@ -4485,35 +4629,38 @@ index ceb4e6e..68ecbc1 100644
 +	mGridPageInfo->setPosition(W * 0.85f, H * 0.042f);
 +	mGridPageInfo->render(trans);
 +
-+	// 选中项信息栏
-+	FileData* cur = (n > 0) ? mGridItems[ci] : nullptr;
-+	std::string title = (n > 0) ? mList.getSelectedName() : "暂无游戏";
-+	if (title.empty() && cur != nullptr)
-+		title = cur->getName();
-+	std::string sub;
-+	if (cur != nullptr && cur->getType() == FOLDER)
-+		sub = "文件夹 · 按确定进入";
-+	else if (cur != nullptr)
++	// 选中项信息栏（空态时信息已由中央空态卡片呈现，不再重复显示占位项名称）
++	if (!emptyState)
 +	{
-+		if (cur->getSystem() != nullptr)
-+			sub = cur->getSystem()->getFullName();
-+		if (cur->getFavorite())
-+			sub += sub.empty() ? "已收藏" : "  ·  已收藏";
-+		const std::string genre = cur->getGenre();
-+		if (!genre.empty())
-+			sub += "  ·  " + genre;
-+	}
-+	mGridInfoTitle->setColor(SwitchUI::text());
-+	mGridInfoTitle->setText(title);
-+	mGridInfoTitle->setSize(W * 0.89f, H * 0.055f);
-+	mGridInfoTitle->setPosition(W * 0.05f, H * 0.752f);
-+	mGridInfoTitle->render(trans);
++		FileData* cur = (n > 0) ? mGridItems[ci] : nullptr;
++		std::string title = (n > 0) ? mList.getSelectedName() : "暂无游戏";
++		if (title.empty() && cur != nullptr)
++			title = cur->getName();
++		std::string sub;
++		if (cur != nullptr && cur->getType() == FOLDER)
++			sub = "文件夹 · 按确定进入";
++		else if (cur != nullptr)
++		{
++			if (cur->getSystem() != nullptr)
++				sub = cur->getSystem()->getFullName();
++			if (cur->getFavorite())
++				sub += sub.empty() ? "已收藏" : "  ·  已收藏";
++			const std::string genre = cur->getGenre();
++			if (!genre.empty())
++				sub += "  ·  " + genre;
++		}
++		mGridInfoTitle->setColor(SwitchUI::text());
++		mGridInfoTitle->setText(title);
++		mGridInfoTitle->setSize(W * 0.89f, H * 0.055f);
++		mGridInfoTitle->setPosition(W * 0.05f, H * 0.752f);
++		mGridInfoTitle->render(trans);
 +
-+	mGridInfoSub->setColor(SwitchUI::textSub());
-+	mGridInfoSub->setText(sub);
-+	mGridInfoSub->setSize(W * 0.89f, H * 0.04f);
-+	mGridInfoSub->setPosition(W * 0.05f, H * 0.808f);
-+	mGridInfoSub->render(trans);
++		mGridInfoSub->setColor(SwitchUI::textSub());
++		mGridInfoSub->setText(sub);
++		mGridInfoSub->setSize(W * 0.89f, H * 0.04f);
++		mGridInfoSub->setPosition(W * 0.05f, H * 0.808f);
++		mGridInfoSub->render(trans);
++	}
 +
 +	mGridFooterLine->setColor(SwitchUI::line());
 +	mGridFooterLine->setOrigin(0.0f, 0.0f);
@@ -4555,11 +4702,15 @@ index ceb4e6e..68ecbc1 100644
 +		return ISimpleGameListView::getHelpPrompts();
 +
 +	// Switch All Software 官方右下提示：[+] 选项   [B] 返回   [A] 启动（B 在 A 左）
++	// 空列表占位项时只保留 [B] 返回，避免提示可按 A 启动 / + 选项
 +	std::vector<HelpPrompt> prompts;
 +	FileData* cur = getCursor();
-+	prompts.push_back(HelpPrompt("+", "选项", [this] { showSelectedGameOptions(); }));
++	const bool emptyPlaceholder = (cur != nullptr && cur->isPlaceHolder());
++	if (!emptyPlaceholder)
++		prompts.push_back(HelpPrompt("+", "选项", [this] { showSelectedGameOptions(); }));
 +	prompts.push_back(HelpPrompt(BUTTON_BACK, "返回", [this] { goBack(); }));
-+	prompts.push_back(HelpPrompt(BUTTON_OK, (cur && cur->getType() == FOLDER) ? "打开" : "启动", [this] { launchSelectedGame(); }));
++	if (!emptyPlaceholder)
++		prompts.push_back(HelpPrompt(BUTTON_OK, (cur && cur->getType() == FOLDER) ? "打开" : "启动", [this] { launchSelectedGame(); }));
 +	return prompts;
 +}
 +
@@ -4663,6 +4814,13 @@ index ceb4e6e..68ecbc1 100644
 +	const float H = (float)Renderer::getScreenHeight();
 +	(void)W; (void)H;
 +
++	// 空列表占位项：不响应格子点击/翻页（避免误把占位当游戏）
++	if (n == 1 && mGridItems[0] != nullptr && mGridItems[0]->isPlaceHolder())
++	{
++		mGridTouchDown = false;
++		return true;
++	}
++
 +	if (pressed)
 +	{
 +		// 翻页按钮：直接响应按下
@@ -4733,7 +4891,7 @@ index ceb4e6e..68ecbc1 100644
 +	return true;
 +}
 diff --git a/es-app/src/views/gamelist/BasicGameListView.h b/es-app/src/views/gamelist/BasicGameListView.h
-index 76e01d2..b407052 100644
+index 76e01d2..f046818 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.h
 +++ b/es-app/src/views/gamelist/BasicGameListView.h
 @@ -3,6 +3,9 @@
@@ -4760,7 +4918,7 @@ index 76e01d2..b407052 100644
  
  	virtual const char* getName() const override
  	{
-@@ -44,6 +54,39 @@ protected:
+@@ -44,6 +54,42 @@ protected:
  	virtual void addPlaceholder();
  
  	TextListComponent<FileData*> mList;
@@ -4791,6 +4949,9 @@ index 76e01d2..b407052 100644
 +	std::shared_ptr<TextComponent> mGridPageInfo;
 +	std::shared_ptr<TextComponent> mGridInfoTitle;
 +	std::shared_ptr<TextComponent> mGridInfoSub;
++	std::shared_ptr<NinePatchComponent> mGridEmptyCard;
++	std::shared_ptr<TextComponent> mGridEmptyTitle;
++	std::shared_ptr<TextComponent> mGridEmptyHint;
 +
 +	void buildSwitchGridUi();
 +	void renderSwitchGrid();
