@@ -1334,3 +1334,47 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-rocknix-rootfs.simg`：**2,250,897,392 B**，sha256 `138acf427eec044fbc6f4900ef8804aa2c987f2077f355ce9106e42929d51b8e`
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `696e6e26f8e1837a5d210ca7ef92ea8842bbf42a68b27ea38f2387b1655392af`
 - **当前手机状态**：热挂载运行与包内完全相同的二进制（已核 `/proc/<pid>/exe` sha256），主题目录含 6 款新头像 SVG，停在浅色干净首页（无测试 ROM 时的 6 彩色应用磁贴 + 左上橙色账号头像），音量 6% 低音量、背光 8、电池正常、OTG 未开启 host。永久固化仍需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
+
+### 11.20 2026-12-31 底栏 6 圆定稿、圆底抗锯齿与充电呼吸特效、设置功能路径对齐 Switch
+
+#### 11.20.1 底栏圆图标：数量对齐 Switch（6 个）、去掉 Wi-Fi 保收藏、矢量圆底去锯齿
+
+用户三连问反馈：① 有没有充电特效；② 控制条边缘像素点多不像 SVG；③ 控制栏数量与 Switch 相比怎么样；随后明确 **「去掉 Wi-Fi 入口吧，保留收藏入口，WiFi 从设置进去」**。
+
+- **数量对比**：我们原底栏是 **7 个圆图标**（多一个 Wi-Fi）；**官方 Switch 1 HOME 底栏是 6 个圆图标**（News/新闻、eShop/商店、Album/相册、Controllers/手柄、Settings/设置、Sleep/Power 休眠电源）。现已对齐为 **6 个圆图标**：从左到右 **收藏（红爱心线稿 `s2bar0.svg`）、手柄（蓝手柄线稿 `s2bar2.svg`）、搜索（橙放大镜线稿 `s2bar3.svg`）、工具（青扳手线稿 `s2bar4.svg`）、设置（灰齿轮 `s2bar5.svg`）、电源（灰电源符号 `s2bar6.svg`）**。**Wi-Fi 圆图标已从底栏去掉**（连同无游戏时首页彩色应用磁贴里的 Wi-Fi 磁贴也换成了「收藏夹」心形磁贴，首页不再直接摆 Wi-Fi 入口），Wi-Fi 统一从 **「设置 → 网络设置 → Wi-Fi 网络」** 进入（真机点测成功打开 SSID 列表 `301`/`301-2` 等并两级「返回」干净退回）。
+- **功能索引同步改 6 无遗漏**：`V168_HOME_BAR_COUNT=6`（放到文件顶部常量区供前面 `input`/`onMouseClick` 引用，修一次因声明在文件中段导致的编译错）；手柄左右循环 `% 6`、点击命中循环与热区、`barFiles`/`barTipNames` 长度、`activateSwitchBar` case 0..5 全部同步；无游戏时 6 个彩色应用磁贴的 `appAction = 101 + k` 映射同步指向新的 0..5 索引。真机抽测第 1 个红爱心（中心 x≈364）打开 `收藏夹` 网格、点右下 `B 返回` 提示回首页；最后电源圆（中心 x≈814）打开电源菜单、点空白处干净关闭。6 圆中心位置按 `W*0.46` 对称居中排布（间距约 90px）。
+- **圆边锯齿根因与修复**：之前图标已经是 SVG，但**圆底和青色光圈还在用 `circle.png` 位图**拉伸，所以圆边有像素阶梯感。新增 **`_inc/bar/s2-circle.svg`**（160×160 画布、圆心 80 半径 78.5 的纯白圆），底栏圆底、选中光圈、电源菜单圆图标底、左上头像焦点光圈全部换用该矢量圆并调用 **`setIsLinear(true)`**（线性纹理过滤）。真机 2.5 倍放大截图确认圆边顺滑无像素台阶。
+- **充电呼吸特效（新增动态效果）**：此前只有静态 `battery-icon-charging.svg` 闪电图标，没有动态充电特效。现在 `SystemView` 每 **1.5 秒**只读一次 `/sys/class/power_supply/battery/status`，**仅当精确等于 `Charging`** 时在渲染 `s2-status` 前对其中 `BatteryIconComponent`（通过 `dynamic_cast` 在 extras 子树查找一次缓存指针）施加 `opacity = 0.45 + 0.55*(0.5+0.5*sin(t))` 的正弦呼吸透明度（约 1.5 秒一个周期柔和呼吸明暗）；非充电状态强制恢复 `setOpacity(1.0)` 完全不透明，不改变布局尺寸、不读写充电寄存器。诚实说明：测试期间手机充电器一直未恢复输入（电池处于 `Discharging`），所以真机上实测到的是**非充电稳定不透明**路径与不影响布局的结论；充电呼吸分支按真实 `status == "Charging"` 门控，代码编译入包。
+
+#### 11.20.2 设置页「功能路径」对齐 Switch（设置里面的结构按 Switch 分类整理）
+
+用户强调 **「设置页里面的也对齐 switch 吧，按需调整」「特别是设置里面的功能路径要对齐」**。在 `GuiMenu` 内新增 `buildSwitchRootMenu()`（只在 `SwitchUI::active() && isFullUI` 时走 Switch 专用根目录，非 Switch 主题完全保持原 `GuiMenu` 行与 `addVersionInfo()` 不变）：
+
+- **顶部样式对齐官方 `Set`**：根标题直接叫 **「设置」**，跳过 `addVersionInfo()`（去掉英文 `ROCKNIX 20261201 (official)` 副标题）；`MenuComponent::setSubTitle` 在 Switch 模式下直接按空副标题处理，标题下 `BORDER_BOTTOM` 分隔线颜色设为 `SwitchUI::line()`（浅/深对应的干净细灰线）；`MenuComponent` 新增原生 `update(int deltaTime) override`，Switch 模式下每帧同步 `mBackground` 纯色底（构造时改贴 `pixel.png`）为 `SwitchUI::bg()` 与分隔线色，使主题重载后菜单背景不会滞留旧配色。Switch 根分支显式补了 `mMenu.addButton(_("BACK"), _("go back"), [this]{ delete this; })`（首次提前 return 漏加导致底部无返回键，截图发现后立即补上并实测有效）。
+- **一级分类（8 行纯列表无杂项）与各分类内部功能路径**（全部复用原 `GuiMenu` 现成的 `openXxx()` 或原页面类，零复制设置逻辑、零假入口；真机每个子页均截图核对并从底部「返回」纯触屏退回）：
+  1. **网络设置**（对齐 Switch 网络/互联网设置）→ 原网络设置页（内含 IP 状态、`Wi-Fi 网络` 行）。功能路径 **设置 > 网络设置 > Wi-Fi 网络** 已真机点进 Wi-Fi 列表再两级返回验证（Wi-Fi 底栏去掉后这里畅通）。
+  2. **手柄与传感器**（对齐 Switch Controllers and Sensors）→ 二级 Switch 列表含 `手柄与蓝牙设置`（原蓝牙/映射页）、`手柄检测`（V168 特有功能归入此路径，对应 Switch 测试手柄输入）、`咪咕手柄`（V168 手柄配对特有项归入此类，不再散在一级主菜单）。
+  3. **主题**（对齐 Switch 浅色/深色主题）→ 二级「主题」页直接两行 `浅色`、`深色`（当前行右侧标 `当前` 并默认光标选中当前行）。点任一行：写 `Settings subset.color-scheme` 并 `saveFile()` → **原生 `themePage->close()`（`delete this` 只关主题页自己，绝不手动循环删窗口栈）** → 再调原生 `CollectionSystemManager::updateSystemsList() + ViewController::get()->reloadAll(window)` → 下层根菜单背景由上面的 `MenuComponent::update` 自动同步为新 `SwitchUI::bg()`，得到完全一致的新配色首页。真机用「轮询 grim 直到 PNG >15000B 非黑画面」做门禁连续测了 **深→浅→深→浅 三次切换**，三次都干净落在新配色首页（浅底深字/深底浅字一致、6 圆底栏与头像完整），无黑屏无残色，`es_settings.cfg` 最终正确保存 `subset.color-scheme = "light"`。
+  4. **屏幕亮度**（对齐 Switch 屏幕亮度）→ 二级页复用原生的 `ApiSystem::getBrightness` + `SliderComponent`（5% 步进 `setBrightness` 并写 `display.brightness`），截图实测滑条显示 `62%` 与当前背光值一致，未拖动修改亮度，底部「返回」干净退出。
+  5. **声音设置** → 原声音设置页（一层直达）。
+  6. **数据管理**（对齐 Switch 数据管理思路收纳游戏数据设置）→ 二级列表含 `游戏设置`、`游戏合辑设置`、`元数据抓取器` 三项，各底部「返回」退出验证通过（进抓取器测试仍未点开始抓取）。
+  7. **睡眠与屏保** → 直接打开原 `openScreensaverOptions()` 屏保/等待时间设置页（含 5m 屏保等待滑条与屏保样式），底部「返回」退出。
+  8. **系统**（对齐 Switch 底部 `System/系统` 分类）→ 二级列表含 `系统信息（CPU/GPU）`（原硬件信息页）、`更新和下载`（Switch 主机更新路径）、`系统设置`（原语言/时区/12小时/省电等页）、`用户界面高级设置`（原 `openUISettings()` 主题集/屏保/触屏高级项收纳至此）、`USB OTG 模式`（V168 特有硬件项归入系统分类，测试只看列表进出不碰开关）、`退出菜单`（原退出入口归此处，测试中未点该执行项）。每个子菜单底部「返回」与根页底部「返回」全部纯触屏退出验证通过。
+- **踩坑记录（诚实记录）**：第一版「主题」用 `OptionList` 弹竖排下拉并留在旧根页重载主题，导致旧根页 `mBackground` 保留旧浅色而文字已变深（背景与文字不同步）；随后尝试先 `reloadAll` 再 `while (window->peekGui()... delete)` 手动删栈出现黑屏（此时 `essway` 软重启后前 14 秒截图为未出首帧纯黑，稍后画面确认恢复）。最终定为**原生 `themePage->close()` + 原生 `reloadAll` + `MenuComponent::update` 实时同步背景色**，并以「非黑 PNG 大小轮询」代替固定秒数截图后稳定通过。
+
+#### 11.20.3 充电排查结论（用户连续问「为什么设备不在充电」）
+
+- 实测时间点电池由早上的 `Full 100%` 一路放电到 **44%**（`status=Discharging`、`current_now≈ -250mA`、`battery/online=0`）；`ncp1854` 报 `status=Not charging`、`online=0`、`input_current_limit=100000`（100mA 默认档）、`usb_type=[Unknown]`。
+- **排除 OTG / host 模式与 UI 开关原因**：USB `role=device`、`force_role=auto`、`/run/v168-usb-otg=0`、配置 `0` 全部正常。
+- **根因链路（结合内核 `ncp1854` 驱动源码核对）**：USB 连接器节点 `usb-charger-0`（`gpio-usb-b-connector`）虽报 `online=1`，但 MT6328 电量计导出的 **PMIC `CHRDET`（电池 `online` 属性）读到 `0`**；`ncp1854` 驱动 `ncp1854_vbus_present()` 以 `CHRDET` 为准，判为无 VBUS（`chg->vbus=false`），打印 `charger unplugged` 并主动执行 `ncp1854_charge_enable(false)` 与 100mA 输入限流，电池只能放电。同时 UDC（`musb-hdrc`）显示 `state=not attached`、MUSB `softconnect` 读到 `-1`。内核 `journal` 被显示驱动大量 `V168-DDP-FLIPGUARD`（no frame-done / flip 超时）错误打印刷屏导致历史充电日志几秒就滚动覆盖，且该刷屏与持续刷新使机身发热（实测 CPU 温度曾达 81°C）增加静态耗电。
+- **处置建议（未动充电 IC 寄存器、未重启手机）**：物理上把充电线两端重新拔插紧、Type-C 插头**翻一面插**（排查 CC1/CC2 单面接触不良），优先换 **USB-A 口 5V/2A 充电头配 A-to-C 线**（规避部分 C-to-C 线 CC 握手失败不供 VBUS）；若拔插后电池 `online`（CHRDET）仍保持 0 则需换一根确认正常的充电线/充电头测试。
+
+#### 11.20.4 本轮定制 ES 与最新全绿镜像产物
+
+- 定制 ES：上游 `dbeda55f43e124463ee61246563dfdfa67a87423` + `es-custom` 分支最终提交 **`46df2cd81ba1c6792ef3913bc3dc495a04441f45`** 的 **`build-es-custom` run `52901518711`** 全绿，artifact `es-custom-bin` ID **`18303569867`**（CRC32 与 CI `sha256.txt` 双重核验通过）。中途 `52895900725`/`52896912987` 曾因常量声明顺序与多余头文件路径报错，均已由后续绿 run 替代。
+  - 二进制大小 **10,625,072 B**，sha256 **`629269569ed2da9b634939eda15744f44e913379b0fdb69e9ec5398e3ffd68e9`**（`rocknix/prebuilt/emulationstation` 与 `PATCHED_ES_SHA256` 已同步，rootfs 强哈希自检通过）。
+- `main` 提交 **`d62564c`**（`d62564cba966808f4acfff2426d2d73af06888d1`），`rocknix.yml` **run `52902729385`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52902729385）**全绿 completed/success**：
+  - Artifact `v168-rocknix`：**ID `18303519917`**（https://github.com/kesry-mobile/v168-ci/actions/runs/52902729385/artifacts/18303519917）
+  - `v168-rocknix-rootfs.simg`：**2,250,909,680 B**，sha256 `5269b49f9a60b70d9410e4c8dbd4d70aa3c8be0acbfd097e641941bf88e3a9c3`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `d3d9ce9227a5b65968022dcb80d6755be7a95a56d7ff4bbd2befc8eb8645a359`
+- **当前手机状态**：单层 `mount --bind` 热挂载运行与入包完全相同的 ES 二进制（`/proc/<pid>/exe` sha256 已核对一致），主题含 `s2-circle.svg` 与新头像/底栏 SVG，停在**浅色 Switch 首页（6 圆底栏无 Wi-Fi、保留红心收藏，单账号头像）**，背光 8、音量 **6% 低音量不静音**，电池当前因未恢复输入仍在放电（见 11.20.3 物理排查建议），OTG `auto/device/0`；手机 `/tmp` 测试脚本与截图已全部清理。永久固化只需刷 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`）。
