@@ -23,17 +23,16 @@ index 218e787..2b4b4f5 100644
      ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperStart.cpp		
  	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHashStart.cpp	
 diff --git a/es-app/src/guis/GuiMenu.cpp b/es-app/src/guis/GuiMenu.cpp
-index 8ecafc4..2b0de05 100644
+index 8ecafc4..77a9208 100644
 --- a/es-app/src/guis/GuiMenu.cpp
 +++ b/es-app/src/guis/GuiMenu.cpp
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,5 @@
  #include "guis/GuiMenu.h"
 +#include "utils/SwitchTheme.h"
-+#include "utils/Paths.h"
  
  #include "components/OptionListComponent.h"
  #include "components/SliderComponent.h"
-@@ -22,6 +24,9 @@
+@@ -22,6 +23,9 @@
  #include "guis/GuiSystemInformation.h"
  #include "guis/GuiControllersSettings.h"
  #include "guis/GuiAnalogSticksLedControls.h"
@@ -43,7 +42,7 @@ index 8ecafc4..2b0de05 100644
  #include "views/UIModeController.h"
  #include "views/ViewController.h"
  #include "CollectionSystemManager.h"
-@@ -135,6 +140,32 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -135,6 +139,32 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  	// MAIN MENU
  	bool isFullUI = !UIModeController::getInstance()->isUIModeKid() && !UIModeController::getInstance()->isUIModeKiosk();
  
@@ -76,7 +75,7 @@ index 8ecafc4..2b0de05 100644
  	// KODI >
  	// GAMES SETTINGS >
  	// CONTROLLER & BLUETOOTH >
-@@ -213,6 +244,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -213,6 +243,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  			addEntry(_("UPDATES & DOWNLOADS"), true, [this] { openUpdatesSettings(); }, "iconUpdates");
  
  		addEntry(_("SYSTEM SETTINGS").c_str(), true, [this] { openSystemSettings(); }, "iconSystem");
@@ -86,7 +85,7 @@ index 8ecafc4..2b0de05 100644
  	}
  	else
  	{
-@@ -246,6 +280,130 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
+@@ -246,6 +279,130 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
  	}
  }
  
