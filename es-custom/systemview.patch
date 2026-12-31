@@ -2010,7 +2010,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..10203d0 100644
+index a7eafe4..ac20634 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2512,7 +2512,7 @@ index a7eafe4..10203d0 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2040,1146 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2040,1135 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -2644,8 +2644,7 @@ index a7eafe4..10203d0 100644
 +		mHomeTiles.push_back(t);
 +	};
 +
-+	// 只枚举合集对象本身（SystemData 指针），不为非当前合集扫描排序游戏列表；
-+	// 仅对当前选中的合集账号加载其游戏元数据（封面贴图与路径 further 由渲染窗口懒加载）。
++	// 只枚举有游戏的合集/机种分组作为候选账号（内存 FileData 判非空，不解析封面贴图）；
 +	mHomeCollections.clear();
 +	std::unordered_set<SystemData*> addedSys;
 +	auto addCollectionCandidate = [&](SystemData* sys)
@@ -2657,16 +2656,17 @@ index a7eafe4..10203d0 100644
 +			return;
 +		if (nm.find("fav") != std::string::npos || nm.find("收藏") != std::string::npos)
 +			return;
++		if (sys->getRootFolder()->getFilesRecursive(GAME).empty())
++			return;
 +		addedSys.insert(sys);
 +		SwitchCollectionAccount a;
 +		a.name = sys->getFullName().empty() ? sys->getName() : sys->getFullName();
 +		a.sys = sys;
-+		unsigned int hsh = 2166136261u;
-+		for (size_t ci = 0; ci < a.name.size(); ci++) { hsh ^= (unsigned char)a.name[ci]; hsh *= 16777619u; }
-+		a.avatarIndex = (int)(hsh % 6);
++		// 按列表序号分配设计头像：前几个合集头像款式依次不同（0..5 循环）
++		a.avatarIndex = (int)(mHomeCollections.size() % 6);
 +		mHomeCollections.push_back(a);
 +	};
-+	// 游戏合集（自定义合集与启用合集）优先
++	// 自定义/启用游戏合集优先，其后补充有游戏的可见平台合集
 +	for (auto sys : SystemData::sSystemVector)
 +		if (sys && sys->isCollection() && sys->isVisible())
 +			addCollectionCandidate(sys);
@@ -2678,20 +2678,9 @@ index a7eafe4..10203d0 100644
 +	for (auto it : customCols)
 +		if (it.second.isEnabled)
 +			addCollectionCandidate(it.second.system);
-+	// 没有自定义合集时也允许以可见游戏平台机种合集作为账号切换项（只加入非空的）
-+	if (mHomeCollections.empty())
-+	{
-+		for (auto sys : SystemData::sSystemVector)
-+		{
-+			if (!sys || !sys->isVisible() || sys->isCollection() || sys->getRootFolder() == nullptr)
-+				continue;
-+			std::string nm = v168_lower(sys->getName());
-+			if (nm == "tools" || nm == "music" || nm == "musicplayer" || nm == "imageviewer" || nm == "screenshots" || nm == "videos" || nm == "pico-8" || nm == "pico8")
-+				continue;
-+			if (!sys->getRootFolder()->getFilesRecursive(GAME).empty())
-+				addCollectionCandidate(sys);
-+		}
-+	}
++	for (auto sys : SystemData::sSystemVector)
++		if (sys && sys->isVisible() && !sys->isCollection())
++			addCollectionCandidate(sys);
 +
 +	mActiveCollectionIdx = 0;
 +	if (mActiveCollectionSys != nullptr)
