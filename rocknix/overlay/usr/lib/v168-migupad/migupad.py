@@ -496,18 +496,29 @@ _LIBC.connect.restype = ctypes.c_int
 _LIBC.getsockopt.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int,
                             ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
 _LIBC.getsockopt.restype = ctypes.c_int
+_LIBC.getpeername.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint)]
+_LIBC.getpeername.restype = ctypes.c_int
 
 AF_BLUETOOTH = 31
 BTPROTO_RFCOMM = 3
 SOCK_STREAM = 1
 
 
-def rfcomm_connect(mac_str, channel, timeout_s=4.0):
-    """非阻塞 AF_BLUETOOTH/BTPROTO_RFCOMM connect + select 超时，返回非阻塞 fd（失败抛 OSError）。"""
+def rfcomm_addr(mac_str, channel):
+    """构造 struct sockaddr_rc（10 字节，含对齐填充）。
+
+    struct sockaddr_rc 为 2+6+1，但 C 结构体按 2 字节对齐，sizeof = 10；
+    内核 rfcomm_sock_connect 要求 alen >= sizeof(struct sockaddr_rc)，只传 9 字节会直接 -EINVAL。
+    """
     h = mac_str.replace(":", "")
     bdaddr_le = bytes.fromhex(h)[::-1]
-    addr = struct.pack("<H6sB", AF_BLUETOOTH, bdaddr_le, int(channel))
-    assert len(addr) == 9
+    return struct.pack("<H6sBB", AF_BLUETOOTH, bdaddr_le, int(channel), 0)
+
+
+def rfcomm_connect(mac_str, channel, timeout_s=4.0):
+    """非阻塞 AF_BLUETOOTH/BTPROTO_RFCOMM connect + select 超时，返回非阻塞 fd（失败抛 OSError）。"""
+    addr = rfcomm_addr(mac_str, channel)
+    assert len(addr) == 10
     fd = _LIBC.socket(AF_BLUETOOTH, SOCK_STREAM, BTPROTO_RFCOMM)
     if fd < 0:
         en = ctypes.get_errno()
@@ -523,13 +534,14 @@ def rfcomm_connect(mac_str, channel, timeout_s=4.0):
             _r, w, _x = select.select([], [fd], [], timeout_s)
             if not w:
                 raise OSError(errno.ETIMEDOUT, "RFCOMM connect 超时（手柄未应答/在休眠）")
-            err = ctypes.c_int(0)
-            ln = ctypes.c_uint(4)
-            if _LIBC.getsockopt(fd, 1, 0, ctypes.byref(err), ctypes.byref(ln)) != 0:  # SOL_SOCKET, SO_ERROR
-                en = ctypes.get_errno()
+            # 注意：RFCOMM socket 的 getsockopt 不支持 SOL_SOCKET/SO_ERROR（内核 rfcomm_sock_getsockopt
+            # 对非 SOL_BLUETOOTH 直接返回 -ENOPROTOOPT=92），不能拿它判连接结果；
+            # 用 getpeername 判断：连接建立返回 0，失败返回 -1/ENOTCONN。
+            peer = ctypes.create_string_buffer(16)
+            plen = ctypes.c_uint(16)
+            if _LIBC.getpeername(fd, peer, ctypes.byref(plen)) != 0:
+                en = ctypes.get_errno() or errno.ECONNREFUSED
                 raise OSError(en, os.strerror(en))
-            if err.value != 0:
-                raise OSError(err.value, os.strerror(err.value))
         return fd
     except Exception:
         try:

@@ -236,6 +236,14 @@ def test_config_and_mac():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def test_rfcomm_addr():
+    a = m.rfcomm_addr("9C:54:1C:A0:18:90", 5)
+    ok(len(a) == 10, "sockaddr_rc 长 10 字节（内核 alen >= sizeof，9 字节会 EINVAL）")
+    ok(a[0:2] == b"\x1f\x00", "family = AF_BLUETOOTH(31) 小端")
+    ok(a[2:8] == bytes.fromhex("9018a01c549c"), "bdaddr 小端逆序正确")
+    ok(a[8] == 5 and a[9] == 0, "channel 在偏移 8、第 10 字节填充 0")
+
+
 def test_open_link_policy():
     orig_connect = m.rfcomm_connect
     pipes = []
@@ -359,7 +367,7 @@ def test_read_loop_eof_and_silence():
 
 def main():
     for fn in (test_frame_and_stream, test_decode, test_uinput_layout,
-               test_vpad_lifecycle, test_config_and_mac, test_open_link_policy,
+               test_vpad_lifecycle, test_config_and_mac, test_rfcomm_addr, test_open_link_policy,
                test_read_loop_eof_and_silence):
         print("[migupad-test] %s" % fn.__name__)
         fn()
