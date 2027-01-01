@@ -23,6 +23,8 @@
     <view name="screen">
         <!-- Controles conectados: no topo, à esquerda do relógio -->
         <controllerActivity name="controllerActivity">
+            <!-- V168：Switch HOS 风格 UI 不需要右上角的手柄活动图标，整块隐藏 -->
+            <visible>false</visible>
             <pos>0.5 0.06</pos>
             <size>0.22 0.04</size>
             <horizontalAlignment>right</horizontalAlignment>
