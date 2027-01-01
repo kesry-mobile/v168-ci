@@ -132,15 +132,10 @@ def test_vpad_lifecycle():
     tmpdir = tempfile.mkdtemp(prefix="migupad-test-")
     try:
         FakePad.instances = []
-        now = [100.0]
         onf = os.path.join(tmpdir, "online")
-        vp = m.VirtualPadSet(factory=FakePad, online_file=onf, clock=lambda: now[0], grace_s=5.0)
-        # 未绑定：即使 online 也不创建
-        vp.set_online("p1", True)
-        ok(FakePad.instances == [], "未绑定槽位不创建任何 uinput 节点")
-        vp.set_online("p1", False)
-
-        # 2P 先连上：两个已绑定槽位的节点都按 1P->2P 顺序建出来（1P 先建）
+        vp = m.VirtualPadSet(factory=FakePad, online_file=onf)
+        MAC_A = "9C:54:1C:A0:28:11"
+        MAC_B = "9C:54:1C:A0:13:3B"
         created_order = []
         orig_factory = FakePad
 
@@ -150,36 +145,57 @@ def test_vpad_lifecycle():
             return p
 
         vp.factory = tracking_factory
-        vp.set_bound("p1", True)
-        vp.set_bound("p2", True)
-        vp.set_online("p2", True)
-        ok(len(created_order) == 2 and vp.pads["p1"] is created_order[0] and vp.pads["p2"] is created_order[1],
-           "2P 先上线时仍先建 1P 槽位节点再建 2P 槽位节点")
-        vp.set_online("p2", False)
-        ok(open(onf).read().strip() == "0", "离线时在线计数文件写 0")
-        vp.set_online("p2", True)
-        ok(open(onf).read().strip() == "1", "仅 2P 在线时在线计数文件写 1")
+        # 未连线：不创建任何节点（不是“任意一只在线就预建全部”）
+        vp.register(MAC_A, 1)
+        vp.register(MAC_B, 1)
+        ok(FakePad.instances == [], "未连上时不预建任何 uinput 节点")
 
-        # 1P 上线后按 A，只写进 1P 节点，不串到 2P 节点
-        vp.set_online("p1", True)
-        ok(open(onf).read().strip() == "2", "两只都上线时在线计数文件写 2")
+        # 先连上的先建：MAC_B 先连 → 它的节点先注册（号位在前）
+        vp.set_online(MAC_B, True, 1)
+        ok(len(created_order) == 1 and vp.pads.get(MAC_B) is created_order[0],
+           "先连上的设备先创建自己的 uinput 节点")
+        # MAC_A 后连 → 它的节点后注册（玩家号位在后面）
+        vp.set_online(MAC_A, True, 1)
+        ok(len(created_order) == 2 and vp.pads.get(MAC_A) is created_order[1],
+           "后连上的设备后创建自己的 uinput 节点（按实际连接先后排序）")
+        ok(open(onf).read().strip() == "2", "两只都在线时在线计数文件写 2")
+
+        # 按键只写进对应设备的节点
         st = proto.decode_frame(proto.make_frame(b2=0x01))
-        vp.report("p1", st)
-        ok(vp.pads["p1"].calls[-1]["keys"][0x130] is True
-           and vp.pads["p2"].calls[-1]["keys"][0x130] is False, "1P 按键只写 1P 节点，不串到 2P")
+        vp.report(MAC_A, st)
+        ok(vp.pads[MAC_A].calls[-1]["keys"][0x130] is True
+           and vp.pads[MAC_B].calls[-1]["keys"][0x130] is False, "按键只写对应设备的节点，不串台")
 
-        # 全离线 3 秒内不销毁（覆盖 3 秒静默重连窗口），超过 5 秒才销毁
-        vp.set_online("p1", False)
-        vp.set_online("p2", False)
-        p1_node, p2_node = vp.pads["p1"], vp.pads["p2"]
-        now[0] += 3.0
-        vp._reconcile_locked()
-        ok(vp.pads["p1"] is p1_node and vp.pads["p2"] is p2_node and not p1_node.closed,
-           "全离线未满 5 秒时虚拟手柄节点保留（避免热插拔抖动）")
-        now[0] += 3.0
-        vp._reconcile_locked()
-        ok(vp.pads["p1"] is None and vp.pads["p2"] is None and p1_node.closed and p2_node.closed,
-           "全离线超过 5 秒后销毁全部虚拟手柄节点")
+        # 断开立即销毁该设备节点（普通手柄行为），重连时重新创建
+        node_a = vp.pads[MAC_A]
+        vp.set_online(MAC_A, False, 1)
+        ok(vp.pads.get(MAC_A) is None and node_a.closed, "断开后立即销毁该设备的 uinput 节点")
+        ok(vp.pads.get(MAC_B) is not None and not vp.pads[MAC_B].closed, "其它在线设备不受影响")
+        ok(open(onf).read().strip() == "1", "离线后在线计数文件写 1")
+
+        # 重连：重新创建新的节点（排在当前所有已连接设备之后，不保留旧号位）
+        vp.set_online(MAC_A, True, 1)
+        ok(len(created_order) == 3 and vp.pads.get(MAC_A) is created_order[2],
+           "断开重连重新创建节点（不保留旧节点，按普通手柄重新排位）")
+        ok(open(onf).read().strip() == "2", "重连后在线计数文件恢复 2")
+
+        # 解除绑定：销毁该设备节点并清在线状态
+        node_b = vp.pads[MAC_B]
+        vp.unregister(MAC_B)
+        ok(vp.pads.get(MAC_B) is None and node_b.closed and MAC_B not in vp.online,
+           "移除绑定后销毁该设备节点")
+        ok(open(onf).read().strip() == "1", "移除绑定后在线计数文件写 1")
+
+        # 旧代际号的迟到回调被忽略
+        vp.register(MAC_A, 2)
+        vp.set_online(MAC_B, True, 1)
+        ok(MAC_B not in vp.pads, "旧代际号 worker 的迟到回调被忽略，不创建节点")
+
+        # 全部离线 → 节点全部销毁、计数归零
+        vp.set_online(MAC_A, False, 2)
+        ok(open(onf).read().strip() == "0", "离线时在线计数文件写 0")
+        ok(all(p.closed for p in created_order), "全部离线后所有节点均已销毁")
+        ok(vp.online_count() == 0, "online_count 与在线状态一致")
         vp.shutdown()
     finally:
         import shutil
@@ -195,13 +211,26 @@ def test_config_and_mac():
     try:
         p = os.path.join(tmpdir, "cfg.json")
         with open(p, "w", encoding="utf-8") as f:
-            json.dump({"p1": {"mac": "9c541ca02811"}, "p2": {"mac": ""}}, f)
+            json.dump({"bindings": [
+                {"mac": "9c541ca02811", "name": "CMGamepad"},
+                {"mac": "9C:54:1C:A0:13:3B", "name": "CMGamepad B"},
+                {"mac": "9c:54:1c:a0:28:11", "name": "duplicate"},
+                {"mac": "bad", "name": "x"},
+            ]}, f)
         cfg = m.read_config(p)
-        ok(cfg == {"p1": {"mac": "9C:54:1C:A0:28:11"}, "p2": {"mac": ""}}, "读取配置并规范化 MAC")
+        ok(cfg == [{"mac": "9C:54:1C:A0:28:11", "name": "CMGamepad"},
+                   {"mac": "9C:54:1C:A0:13:3B", "name": "CMGamepad B"}],
+           "读取绑定列表并规范化 MAC、按 MAC 去重保序")
+        # 兼容旧版 p1/p2 槽位配置 → 自动迁移为列表
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"p1": {"mac": "9c541ca02811"}, "p2": {"mac": "9C:54:1C:A0:13:3B"}}, f)
+        cfg = m.read_config(p)
+        ok(cfg == [{"mac": "9C:54:1C:A0:28:11", "name": ""},
+                   {"mac": "9C:54:1C:A0:13:3B", "name": ""}], "旧版 p1/p2 配置自动迁移为绑定列表")
         with open(p, "w", encoding="utf-8") as f:
             f.write("{broken json")
         cfg = m.read_config(p)
-        ok(cfg == {"p1": {"mac": ""}, "p2": {"mac": ""}}, "损坏 JSON 安全回落为全空不接管")
+        ok(cfg == [], "损坏 JSON 安全回落为空列表（不接管任何设备）")
     finally:
         import shutil
         shutil.rmtree(tmpdir, ignore_errors=True)
@@ -284,9 +313,10 @@ def test_read_loop_eof_and_silence():
         # initial 多帧必须全部消费、不丢帧，EOF 后 _read_loop 正常返回
         FakePad.instances = []
         vp = m.VirtualPadSet(factory=FakePad, online_file=os.path.join(tmpdir, "on"))
-        vp.set_bound("p1", True, new_gen=1)
-        vp.set_online("p1", True, 1)
-        w = m.SlotWorker("p1", "9C:54:1C:A0:28:11", vp, m.ChanStore(os.path.join(tmpdir, "ch.json")), 1)
+        MAC = "9C:54:1C:A0:28:11"
+        vp.register(MAC, 1)
+        vp.set_online(MAC, True, 1)
+        w = m.PadWorker(MAC, "CMGamepad", vp, m.ChanStore(os.path.join(tmpdir, "ch.json")), 1)
 
         r, wr = os.pipe()
         f1 = proto.make_frame(b2=0x01)          # 首帧 A 按下（open_link 已读到的字节）
@@ -299,14 +329,14 @@ def test_read_loop_eof_and_silence():
         t.join(timeout=5)
         os.close(r)
         ok(not t.is_alive(), "EOF 后 _read_loop 正常退出不卡死")
-        node = vp.pads["p1"]
+        node = vp.pads[MAC]
         ok(node.calls[0]["keys"][0x130] is True and node.calls[0]["lx"] == 0
            or any(c["keys"][0x130] is True for c in node.calls), "initial 中的首帧按键确实写入虚拟手柄")
         ok(node.calls[-1]["keys"][0x130] is False, "后续松开帧被正确应用（最终 A 键松开）")
 
         # 场景 2：链路静默（对端不发数据也不断开）：1.5 秒自动松键防卡键，3 秒判定掉线触发重连
-        vp.set_online("p1", True, 1)
-        w2 = m.SlotWorker("p1", "9C:54:1C:A0:28:11", vp, w.chan_store, 1)
+        vp.set_online(MAC, True, 1)
+        w2 = m.PadWorker(MAC, "CMGamepad", vp, w.chan_store, 1)
         r2, w2fd = os.pipe()
         os.write(w2fd, proto.make_frame(b2=0x01))  # 只发一帧按下 A，然后静默
         t2 = threading.Thread(target=w2._read_loop, args=(r2, b""), daemon=True)
@@ -314,7 +344,7 @@ def test_read_loop_eof_and_silence():
         deadline = time.time() + 1.9
         while time.time() < deadline and t2.is_alive():
             orig_time_sleep(0.05)
-        node2 = vp.pads["p1"]
+        node2 = vp.pads[MAC]
         released_seen = any(not c["keys"][0x130] for c in node2.calls[1:])
         ok(released_seen and t2.is_alive(), "静默约 1.5~1.9 秒时自动松开按键（防卡键），链路仍保持")
         t2.join(timeout=3.0)

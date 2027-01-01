@@ -3,14 +3,15 @@
 """V168 咪咕手柄中间层守护进程（仅 Linux 标准库）。
 
 设计边界（与用户约定）：
-  - 只接管 /storage/.config/v168-migupad.json 里 1P / 2P 明确绑定的 MAC。
-    槽位 MAC 为空 = 该槽位完全不碰（不扫描、不配对、不连接、不建虚拟手柄）。
+  - 只接管 /storage/.config/v168-migupad.json 里 bindings 明确绑定的蓝牙 MAC（无 1P/2P 槽位）。
+    没有绑定 = 完全不碰（不扫描、不配对、不连接、不建虚拟手柄）。
   - 不自动识别附近手柄、不自动顶替：连不上只针对该 MAC 低频重试。
   - 配对仅在本守护针对绑定 MAC 调用 pair 时临时注册 bluetoothctl agent，配对完退出进程释放，
     绝不常驻 default-agent 影响系统里其它蓝牙设备配对。
-  - 虚拟手柄（uinput）只在至少一只已绑定咪咕在线时按 1P -> 2P 顺序创建已绑定槽位的节点，
-    全部离线超过 5 秒后销毁 —— 不在无咪咕手柄时触发 RetroArch 隐藏屏幕触摸手柄。
-  - 在线槽位数写 /run/v168-migupad-online，供软休眠唤醒脚本与普通蓝牙手柄回连一起计数唤醒。
+  - 虚拟手柄（uinput）按普通手柄规则：某只绑定咪咕**连上的那一刻**才创建它自己的虚拟手柄，断开即销毁；
+    因此玩家号位（1P/2P）完全由实际连接先后决定（普通手柄先连就是 1P，咪咕后连就是 2P），
+    断开重连与普通手柄一样重新排到后面。不预建任何离线设备的节点（不影响 RetroArch 触摸覆盖层）。
+  - 在线设备数写 /run/v168-migupad-online，供软休眠唤醒脚本与普通蓝牙手柄回连一起计数唤醒。
 """
 import ctypes
 import errno
@@ -75,6 +76,11 @@ def normalize_mac(s):
 
 
 def read_config(path=None):
+    """读取绑定设备列表（按 MAC 去重，保持配置里的顺序）。
+
+    格式：{"bindings":[{"mac":"9C:54:1C:A0:28:11","name":"CMGamepad"}, ...]}
+    兼容旧版 1P/2P 槽位格式（{"p1":{"mac":...},"p2":{"mac":...}}），自动迁移为列表。
+    """
     path = path or CFG_PATH
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -83,11 +89,25 @@ def read_config(path=None):
         d = {}
     if not isinstance(d, dict):
         d = {}
-    out = {}
-    for slot in ("p1", "p2"):
-        sub = d.get(slot)
-        mac = normalize_mac(sub.get("mac")) if isinstance(sub, dict) else ""
-        out[slot] = {"mac": mac}
+    raw = d.get("bindings")
+    if not isinstance(raw, list):
+        raw = []
+        for slot in ("p1", "p2"):
+            sub = d.get(slot)
+            if isinstance(sub, dict):
+                raw.append(sub)
+    out = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        mac = normalize_mac(item.get("mac"))
+        if not mac or mac in seen:
+            continue
+        seen.add(mac)
+        name = item.get("name")
+        name = str(name).strip() if name else ""
+        out.append({"mac": mac, "name": name})
     return out
 
 
@@ -207,97 +227,102 @@ def _copy_state(st):
 
 
 class VirtualPadSet:
-    """按需、固定顺序（1P->2P）维护 uinput 节点；并维护软休眠唤醒用的在线计数文件。"""
+    """每只绑定设备（MAC）独立维护 uinput 节点：它**连上那一刻**创建，断开立即销毁。
 
-    def __init__(self, factory=None, online_file=None, clock=None, grace_s=5.0):
+    这样虚拟手柄的注册时间 = 咪咕实际连上时间，与普通手柄在内核里的注册先后排在
+    同一条时间线上：普通手柄先连 → 它是 1P；咪咕后连 → 它排在后面成为 2P。
+    断开后再连与普通手柄一样重新注册、重新排位。不预建离线设备节点（不影响 RetroArch
+    屏幕触摸覆盖层）。
+    """
+
+    def __init__(self, factory=None, online_file=None):
         self.factory = factory or UinputDevice
         self.online_file = online_file or ONLINE_FILE
-        self.clock = clock or time.monotonic
-        self.grace_s = grace_s
         self.lock = threading.RLock()
-        self.gen = {"p1": 0, "p2": 0}   # 代际号：旧 worker 晚退时不许改新 worker 的在线状态
-        self.bound = {"p1": False, "p2": False}
-        self.online = {"p1": False, "p2": False}
-        self.states = {"p1": proto.neutral_state(), "p2": proto.neutral_state()}
-        self.pads = {"p1": None, "p2": None}
-        self.last_on_ts = self.clock()
+        self.gen = {}      # mac -> 代际号（旧 worker 迟到回调忽略）
+        self.online = {}   # mac -> bool
+        self.states = {}   # mac -> 最近一次状态
+        self.pads = {}     # mac -> UinputDevice
         self._write_online_count()
 
-    def set_bound(self, slot, bound, new_gen=None):
+    def register(self, mac, gen):
         with self.lock:
-            if new_gen is not None:
-                self.gen[slot] = new_gen
-            self.bound[slot] = bool(bound)
-            self._reconcile_locked()
+            self.gen[mac] = gen
 
-    def set_online(self, slot, on, gen=None):
+    def unregister(self, mac):
         with self.lock:
-            if gen is not None and gen != self.gen[slot]:
-                return
-            was = self.online[slot]
-            self.online[slot] = bool(on)
-            if not on:
-                self.states[slot] = proto.neutral_state()
-                if self.pads[slot] is not None:
-                    self.pads[slot].apply_state(self.states[slot])
-            self._reconcile_locked()
-            if was != self.online[slot]:
-                self._write_online_count()
+            self._destroy_locked(mac)
+            self.online.pop(mac, None)
+            self.states.pop(mac, None)
+            self.gen.pop(mac, None)
+            self._write_online_count()
 
-    def report(self, slot, st):
+    def set_online(self, mac, on, gen=None):
         with self.lock:
-            if not self.online[slot]:
+            if gen is not None and gen != self.gen.get(mac):
                 return
-            self.states[slot] = st
-            if self.pads[slot] is not None:
-                self.pads[slot].apply_state(st)
+            if on:
+                if self.online.get(mac):
+                    return
+                self.online[mac] = True
+                self.states[mac] = proto.neutral_state()
+                self._create_locked(mac)
+            else:
+                if not self.online.get(mac):
+                    return
+                self._destroy_locked(mac)
+                self.states.pop(mac, None)
+                self.online[mac] = False
+            self._write_online_count()
+
+    def report(self, mac, st):
+        with self.lock:
+            if not self.online.get(mac):
+                return
+            self.states[mac] = st
+            pad = self.pads.get(mac)
+            if pad is not None:
+                pad.apply_state(st)
 
     def online_count(self):
         with self.lock:
-            return sum(1 for s in ("p1", "p2") if self.bound[s] and self.online[s])
+            return sum(1 for v in self.online.values() if v)
+
+    def _create_locked(self, mac):
+        try:
+            pad = self.factory()
+            pad.apply_state(proto.neutral_state())
+            self.pads[mac] = pad
+        except OSError as e:
+            self.pads.pop(mac, None)
+            log("创建 uinput 失败（%s）：%s" % (mac, e))
+
+    def _destroy_locked(self, mac):
+        pad = self.pads.pop(mac, None)
+        if pad is None:
+            return
+        try:
+            pad.apply_state(proto.neutral_state())
+        except Exception:
+            pass
+        try:
+            pad.close()
+        except Exception:
+            pass
 
     def _write_online_count(self):
-        n = sum(1 for s in ("p1", "p2") if self.bound[s] and self.online[s])
+        n = sum(1 for v in self.online.values() if v)
         try:
             atomic_write(self.online_file, "%d\n" % n)
         except OSError:
             pass
 
-    def _reconcile_locked(self):
-        now = self.clock()
-        any_on = self.online["p1"] or self.online["p2"]
-        if any_on:
-            self.last_on_ts = now
-            for s in ("p1", "p2"):
-                if self.bound[s] and self.pads[s] is None:
-                    try:
-                        self.pads[s] = self.factory()
-                        self.pads[s].apply_state(self.states[s])
-                    except OSError as e:
-                        self.pads[s] = None
-                        log("创建 %s uinput 失败：%s" % (s, e))
-                elif not self.bound[s] and self.pads[s] is not None:
-                    self._destroy_slot(s)
-            # 已绑定但离线的槽位保持中立空状态
-            for s in ("p1", "p2"):
-                if self.pads[s] is not None and not self.online[s]:
-                    self.pads[s].apply_state(proto.neutral_state())
-        else:
-            if any(self.pads.values()) and now - self.last_on_ts >= self.grace_s:
-                for s in ("p1", "p2"):
-                    self._destroy_slot(s)
-
-    def _destroy_slot(self, s):
-        try:
-            self.pads[s].close()
-        except Exception:
-            pass
-        self.pads[s] = None
-
     def shutdown(self):
         with self.lock:
-            for s in ("p1", "p2"):
-                self._destroy_slot(s)
+            for mac in list(self.pads.keys()):
+                self._destroy_locked(mac)
+            self.online.clear()
+            self.states.clear()
             try:
                 atomic_write(self.online_file, "0\n")
             except OSError:
@@ -545,18 +570,18 @@ def open_link(mac, chan_hint=None, budget=15.0, chan_timeout=4.0, probe_s=0.9, l
     raise OSError(last_en, "未找到 %s 的数据流（超时 %d，被拒/无数据通道累计 %d）" % (mac, timeouts, refused))
 
 
-# ---------------------------------------------------------------- 单槽位工作线程
-class SlotWorker(threading.Thread):
-    def __init__(self, slot, mac, vpad, chan_store, gen=0):
-        super().__init__(name="migu-" + slot, daemon=True)
-        self.slot = slot
-        self.gen = gen
-        self.label = "1P" if slot == "p1" else "2P"
+# ---------------------------------------------------------------- 单设备工作线程
+class PadWorker(threading.Thread):
+    def __init__(self, mac, name, vpad, chan_store, gen=0):
+        super().__init__(name="migu-" + mac.replace(":", ""), daemon=True)
         self.mac = mac
+        self.gen = gen
+        self.name = name or mac
+        self.label = name or mac
         self.vpad = vpad
-        self.chan_store = chan_store   # dict mac->ch，带锁由调用方保证只本模块改
+        self.chan_store = chan_store   # dict mac->ch
         self.stop_event = threading.Event()
-        self.st = {"mac": mac, "state": "off", "text": "未连接", "channel": 0,
+        self.st = {"mac": mac, "name": self.name, "state": "off", "text": "未连接", "channel": 0,
                    "batt": None, "charging": False, "fps": 0}
 
     def snapshot(self):
@@ -576,10 +601,10 @@ class SlotWorker(threading.Thread):
             self._run()
         except Exception as e:      # 兜底不让守护整体崩掉
             log("%s 线程异常退出：%r" % (self.label, e))
-            self.vpad.set_online(self.slot, False, self.gen)
+            self.vpad.set_online(self.mac, False, self.gen)
             self._set("error", "异常：" + str(e)[:24])
         finally:
-            self.vpad.set_online(self.slot, False, self.gen)
+            self.vpad.set_online(self.mac, False, self.gen)
 
     def _run(self):
         backoff = 1.0
@@ -644,7 +669,7 @@ class SlotWorker(threading.Thread):
             backoff = 1.0
             self.chan_store[self.mac] = ch
             self.chan_store.save()
-            self.vpad.set_online(self.slot, True, self.gen)
+            self.vpad.set_online(self.mac, True, self.gen)
             self._set("on", "已连接", channel=ch)
             log("%s 已连接 %s ch%d（第 %d 次尝试后）" % (self.label, self.mac, ch, reconn + 1))
             self._read_loop(fd, buf)
@@ -652,7 +677,7 @@ class SlotWorker(threading.Thread):
                 os.close(fd)
             except OSError:
                 pass
-            self.vpad.set_online(self.slot, False, self.gen)
+            self.vpad.set_online(self.mac, False, self.gen)
             if not self.stop_event.is_set():
                 self._set("connecting", "回连中…")
                 self.stop_event.wait(0.4)
@@ -670,7 +695,7 @@ class SlotWorker(threading.Thread):
                 frames, buf = proto.extract_frames(b"", initial)
                 initial = b""
                 for f in frames:
-                    self.vpad.report(self.slot, proto.decode_frame(f))
+                    self.vpad.report(self.mac, proto.decode_frame(f))
                     released = False
                     last_rx = time.time()
                     fps_cnt += 1
@@ -681,7 +706,7 @@ class SlotWorker(threading.Thread):
                 log("%s 超过 3 秒无数据，重连" % self.label)
                 return
             if silent > 1.5 and not released:
-                self.vpad.report(self.slot, proto.neutral_state())
+                self.vpad.report(self.mac, proto.neutral_state())
                 released = True
             _r, _w, _x = select.select([fd], [], [], 0.1)
             if not _r:
@@ -697,7 +722,7 @@ class SlotWorker(threading.Thread):
             frames, buf = proto.extract_frames(buf, d)
             for f in frames:
                 st = proto.decode_frame(f)
-                self.vpad.report(self.slot, st)
+                self.vpad.report(self.mac, st)
                 released = False
                 last_rx = time.time()
                 fps_cnt += 1
@@ -822,11 +847,9 @@ def do_scan(req_token, timeout_s=8.0):
 class Daemon:
     def __init__(self, vpad=None):
         self.vpad = vpad or VirtualPadSet()
-        self.workers = {}            # slot -> SlotWorker（当前运行）
+        self.workers = {}            # mac -> PadWorker（当前运行）
         self.retired = []            # 已请求停止、正在收尾的旧线程
-        self.cur_effective = {"p1": None, "p2": None}
-        self.conflict_p2 = False
-        self._gens = {"p1": 0, "p2": 0}
+        self._gens = {}              # mac -> 代际号
         self.chan_store = ChanStore(CHAN_MEM_PATH)
         self.cfg_mtime = object()    # 哨兵：首轮必定触发 apply_config
         self.stop = threading.Event()
@@ -835,38 +858,37 @@ class Daemon:
         self.last_status_text = ""
         self.last_status_t = 0.0
 
-    @staticmethod
-    def _targets():
-        cfg = read_config()
-        p1, p2 = cfg["p1"]["mac"], cfg["p2"]["mac"]
-        conflict_p2 = bool(p1 and p2 and p1 == p2)
-        eff = {"p1": p1, "p2": ("" if conflict_p2 else p2)}
-        return eff, conflict_p2
-
     def apply_config(self, force=False):
-        eff, conflict_p2 = self._targets()
-        for slot in ("p1", "p2"):
-            want = eff[slot]
-            cur = self.workers.get(slot)
-            changed = force or (self.cur_effective.get(slot) != want)
-            if cur is not None and (changed or cur.mac != want):
-                cur.stop()
-                self.retired.append(cur)
-                del self.workers[slot]
-            if changed:
-                for w in list(self.retired):
-                    if w.slot == slot and w.is_alive():
-                        w.join(timeout=6)
-
-                self._gens[slot] += 1
-                self.vpad.set_bound(slot, bool(want), self._gens[slot])
-                if want:
-                    nw = SlotWorker(slot, want, self.vpad, self.chan_store, self._gens[slot])
-                    self.workers[slot] = nw
-                    nw.start()
+        want = read_config()
+        want_macs = [b["mac"] for b in want]
+        # 先停掉被移除的（或 force 时全部）worker；每个 MAC 独立，互不影响
+        for mac in list(self.workers.keys()):
+            if force or mac not in want_macs:
+                w = self.workers.pop(mac)
+                w.stop()
+                self.retired.append(w)
+                self.vpad.unregister(mac)
+        for w in list(self.retired):
+            if w.is_alive():
+                w.join(timeout=6)
         self.retired = [w for w in self.retired if w.is_alive()]
-        self.cur_effective = dict(eff)
-        self.conflict_p2 = conflict_p2
+        # 为新绑定的 MAC 各起一个 worker（每只咪咕独立线程 + 独立虚拟手柄）
+        for b in want:
+            mac = b["mac"]
+            if mac in self.workers:
+                if b.get("name") and self.workers[mac].name != b["name"]:
+                    self.workers[mac].name = b["name"]
+                    self.workers[mac].label = b["name"]
+                    self.workers[mac].st["name"] = b["name"]
+                continue
+            gen = self._gens.get(mac, 0) + 1
+            self._gens[mac] = gen
+            self.vpad.register(mac, gen)
+            nw = PadWorker(mac, b.get("name") or "", self.vpad, self.chan_store, gen)
+            self.workers[mac] = nw
+            nw.start()
+        # 保持配置里的展示顺序
+        self.workers = {mac: self.workers[mac] for mac in want_macs if mac in self.workers}
 
     def _run_scan(self, token):
         try:
@@ -879,19 +901,7 @@ class Daemon:
                 pass
 
     def _status_dict(self):
-        out = {}
-        for slot in ("p1", "p2"):
-            w = self.workers.get(slot)
-            if w is not None:
-                out[slot] = w.snapshot()
-            elif slot == "p2" and self.conflict_p2:
-                out[slot] = {"mac": self.cur_effective["p1"], "state": "conflict",
-                             "text": "与 1P 绑定同一设备", "channel": 0,
-                             "batt": None, "charging": False, "fps": 0}
-            else:
-                out[slot] = {"mac": "", "state": "unbound", "text": "未绑定", "channel": 0,
-                             "batt": None, "charging": False, "fps": 0}
-        return out
+        return {"bindings": [w.snapshot() for w in self.workers.values()]}
 
     def write_status(self, force=False):
         txt = json.dumps(self._status_dict(), ensure_ascii=False, separators=(",", ":"))
