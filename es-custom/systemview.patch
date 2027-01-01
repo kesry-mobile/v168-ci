@@ -6512,7 +6512,7 @@ index 45c12d4..4164bf7 100644
  	mGrid.setSize(mSize);
  
 diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
-index 5f7555d..ef0631f 100644
+index 5f7555d..29689ea 100644
 --- a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
 +++ b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
 @@ -4,6 +4,8 @@
@@ -6593,6 +6593,87 @@ index 5f7555d..ef0631f 100644
  	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
  
  	mText->setSize(mSize.x() - (2 * OSK_PADDINGX), mText->getSize().y());
+@@ -334,6 +380,27 @@ void GuiTextEditPopupKeyboard::onSizeChanged()
+ 
+ bool GuiTextEditPopupKeyboard::input(InputConfig* config, Input input)
+ {
++	// V168: 方向按住连发——记录按下的方向输入，update 里重复触发移动
++	const bool isDir = config->isMappedLike("left", input) || config->isMappedLike("right", input) ||
++		config->isMappedLike("up", input) || config->isMappedLike("down", input);
++	if (isDir)
++	{
++		if (input.value == 0)
++			mHoldActive = false;
++		else if (mGrid.getSelectedComponent().get() == mKeyboardGrid.get())
++		{
++			mHoldActive = true;
++			mHoldInput = input;
++			mHoldConfig = config;
++			mHoldElapsed = 0;
++			mHoldNext = 350;
++		}
++		else
++			mHoldActive = false;
++	}
++	else if (input.value != 0)
++		mHoldActive = false;
++
+ 	if (GuiComponent::input(config, input))
+ 		return true;
+ 
+@@ -399,6 +466,25 @@ bool GuiTextEditPopupKeyboard::input(InputConfig* config, Input input)
+ 	return false;
+ }
+ 
++void GuiTextEditPopupKeyboard::update(int deltaTime)
++{
++	GuiComponent::update(deltaTime);
++	if (!mHoldActive || mHoldConfig == nullptr)
++		return;
++	// 只在焦点还在键盘网格上时重复；移到文本框/别的控件就停
++	if (mGrid.getSelectedComponent().get() != mKeyboardGrid.get())
++	{
++		mHoldActive = false;
++		return;
++	}
++	mHoldElapsed += deltaTime;
++	while (mHoldElapsed >= mHoldNext)
++	{
++		mGrid.input(mHoldConfig, mHoldInput);
++		mHoldNext += 120;
++	}
++}
++
+ void GuiTextEditPopupKeyboard::toggleKeyState(bool& state, std::shared_ptr<ButtonComponent>& button)
+ {
+ 	state = !state;
+diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.h b/es-core/src/guis/GuiTextEditPopupKeyboard.h
+index d90b75e..6e6d2f4 100644
+--- a/es-core/src/guis/GuiTextEditPopupKeyboard.h
++++ b/es-core/src/guis/GuiTextEditPopupKeyboard.h
+@@ -13,8 +13,8 @@ public:
+ 	GuiTextEditPopupKeyboard(Window* window, const std::string& title, const std::string& initValue,
+ 		const std::function<void(const std::string&)>& okCallback, bool multiLine, const std::string acceptBtnText = "OK");
+ 
+-	bool input(InputConfig* config, Input input);
+-	//void update(int deltatime) override;
++	bool input(InputConfig* config, Input input) override;
++	void update(int deltaTime) override;
+ 	void onSizeChanged();
+ 	std::vector<HelpPrompt> getHelpPrompts() override;
+ 
+@@ -53,5 +53,11 @@ private:
+ 	bool mMultiLine;
+ 	bool mShift = false;	
+ 	bool mAlt = false;
++	// V168: 打字键盘（OSK）方向按住连发
++	Input mHoldInput;
++	InputConfig* mHoldConfig = nullptr;
++	bool mHoldActive = false;
++	int mHoldElapsed = 0;
++	int mHoldNext = 0;
+ };
+ 
 diff --git a/es-core/src/utils/FileSystemUtil.cpp b/es-core/src/utils/FileSystemUtil.cpp
 index ba62f7e..46a40b9 100644
 --- a/es-core/src/utils/FileSystemUtil.cpp
