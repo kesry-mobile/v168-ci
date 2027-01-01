@@ -25,6 +25,7 @@
   - `_inc/icons/battery-icon-{0,25,50,75,100,charging}.svg`：横向圆角电量图标（`viewBox 0 0 48 26`，`charging` 内置闪电符号），替换上游竖电池素材。
 - 菜单与字体：`_inc/components/common.xml` 的 `menu` / `helpsystem` 以及顶栏文字统一用
   `/usr/share/fonts/truetype/noto-cjk/NotoSansCJKsc-Regular.otf`（中英同字体，避免 Nunito 与中文回退字形基线不一）；主色为 Switch 蓝青 `#00C3E3`。
+  右上角的**手柄活动图标**（ES `Window` 层的 `controllerActivity`，来自 `common.xml` `<view name="screen">`）在 V168 的 Switch 风格 UI 里不需要，已用 `<visible>false</visible>` 隐藏；网格右上角翻页箭头用与设置行一致的 Switch chevron 图标（`resources/arrow.svg`，由 C++ 绘制，不在主题里）。
   首页默认关闭主题自带光晕动画与界面转场动画（`options.xml` 中 `animated-bg` / `animations` 默认 `no`，对应两个选项 XML 已清空动画元素），贴合官方 Switch HOS 纯平静态观感。
 
 ## 目录里是什么

@@ -1556,3 +1556,36 @@ fastboot flash linux v168-rocknix-rootfs.simg
 - `usbmon.ko`：内核 `a3bd8fd5d` 起 `CONFIG_USB_MON=m`（不默认加载）；run `52986622038` 的 `v168-rocknix-kernel` artifact 里已有 `7.0.10+/kernel/drivers/usb/mon/usbmon.ko`，但当时手机跑的内核（`f0449f22d`）没编 `USB_MON`，`insmod` 报 `Unknown symbol usb_mon_register / usb_mon_deregister`；要抓 USB 包需刷新内核。
 - 手动恢复 OTG 5V（修复内核之前/应急）：`echo device > /sys/module/usb_conn_gpio/parameters/force_role; sleep 2; echo auto > /sys/module/usb_conn_gpio/parameters/force_role`（触发 `otg_disable`/`otg_enable`，清 `otg fault` 并重新使能升压，实测有效）。
 - 读 MUSB 端点寄存器：`/dev/mem` 映射 `0x11200000`（`O_RDWR`，因为要写 INDEX `0x0e` 选端点），`0x16` RXCSR、`0x14` RXMAXP、`0x1c` RXTYPE、`0x1d` RXINT、`0x18` RXCOUNT、`0x1a` TXTYPE、`0x1b` TXINT、`0x12` TXCSR；toggle 寄存器 `0x80` RXTOG、`0x82` RXTOGEN、`0x84` TXTOG、`0x86` TXTOGEN；busctl `0x480+8*ep`（TXFUN/RXFUN）。读回后把 INDEX 恢复原值。
+
+### 11.24 2027-01-02 隐藏 controllerActivity 手柄活动图标 + 网格翻页箭头改 Switch 风格 chevron 图标
+
+用户要求：「阅读README，维护好文档。你先了解仓库最近的更新，然后在当前界面截图，右上角最左边那个手柄图标，可以去掉了，我们换成switch风格的UI了，这个不需要了，还有，那个 > 这种换成switch风格，这个太丑了」。
+
+#### 11.24.0 动手前的仓库现状核对
+
+- `main` 已到 `efc9750`：期间其他窗口完成 **11.23 / 第 155 条**（OTG 手柄排查：NCP1854 otg fault 丢 5V + xpad 补发 XUSB 启动包，内核 `101e4319c`/`6e22c585c`）与 **第 156 条**（咪咕手柄改为绑定设备列表、设备详情/立即重连、RFCOMM 连接三处修复；`es-custom` 到 `d680430`），并新增 **README 7.3 推送规则：只允许直连 `https://github.com/<repo>.git`，禁止任何第三方代理/镜像推送**（直连失败先重试、再 `http.version=HTTP/1.1`、再查网络/DNS/TLS）。
+- 本轮 `es-custom` 补丁基线 = 远端 `d680430` 累计补丁（含 11.22 全部与咪咕改动），在此之上仅改翻页箭头；推送按 7.3 执行：直连两次报 `GnuTLS recv error (-110)` / `send-pack: unexpected disconnect` 后，改用 `git -c http.version=HTTP/1.1` 直连推送成功（全程未走代理）。
+
+#### 11.24.1 去掉右上角的「手柄活动」图标（主题 `controllerActivity`）
+
+- 截图确认手机当前在 **Tools 网格**页，右上角从左到右是 **小手柄图标 + 共 17 款 + ‹ 2 / 2 ›**。手柄图标来源不是网格代码，而是主题 `_inc/components/common.xml` `<view name="screen">` 的 **`controllerActivity`**（`_inc/icons/s2/controller.svg`，`pos 0.5 0.06`、`size 0.22 0.04`、右对齐，右边界 `0.72W`≈921px，与截图图标位置吻合）——ES `Window` 层的 `ControllerActivityComponent` 默认 `ShowControllerActivity=true` 时全屏绘制已连接手柄的活动图标（`Window::render` 在 GUI 之后画；`ControllerActivityComponent::render` 开头 `if (!isVisible()) return;`）。
+- Switch HOS 顶栏没有这个图标，且我们现在是 Switch 风格 UI，直接**在主题里加一行 `<visible>false</visible>`** 隐藏整个 `controllerActivity`（`GuiComponent::applyTheme` 对 `ThemeFlags::VISIBLE` 读 `visible` 并 `setVisible(false)`），**纯主题改动、不用重编译 ES**，也不影响其它主题。
+- 真机验证时发现：手机已刷入新 rootfs（`/` 是只读 squashfs，`/storage/.config/emulationstation/themes/New-Switch2` 已是指向 `/usr/share/themes/New-Switch2` 的软链，开机 quirk 会删除实体目录再重链）。为热测主题改动，临时把该软链换成 `/storage` 下的实体副本并写入新 `common.xml`（刷入新包开机后 quirk 会自动删实体目录并重链到新 `/usr/share` 主题）。
+
+#### 11.24.2 翻页箭头从 ASCII `<` `>` 换成 Switch 风格 chevron 图标
+
+- 11.22.4 把翻页按钮从深色胶囊改成了 ASCII 字符 `<` `>` 文字（24px Noto），用户反馈「那个 > 这种换成 switch 风格，这个太丑了」。改为与设置行右侧箭头**同一套 Switch 风格 chevron 图标**：`ThemeData::getMenuTheme()->Icons.arrow`（即 `resources/arrow.svg`，白色细 chevron；右箭头正常，左箭头 `setFlipX(true)` 水平翻转）。
+- 实现（`BasicGameListView.cpp/.h`）：
+  - `BasicGameListView.h`：`mGridPageBtnBg`/`mGridPageBtnTxt` 两个成员替换为 `std::vector<std::shared_ptr<ImageComponent>> mGridPageArrows;`；
+  - `BasicGameListView.cpp` 增加 `#include "ThemeData.h"`；`buildSwitchGridUi` 里创建 2 个 ImageComponent（`onShow()`、`setImage(Icons.arrow)`、`setColorShift(SwitchUI::text())`、`setAllowFading(false)`，左箭头 `setFlipX(true)`）；
+  - `renderSwitchGrid`：按 SVG 比例算尺寸（高 `H*0.033f`≈23.8px，宽 = 高 × 12.165/21.921 ≈13.2px），在既有翻页热区 `v168GridPageButtonRect` 内居中；可用 = `SwitchUI::text()`、不可用 = 浅 `#B8BAC2`/深 `#676973`；翻页热区/分页逻辑不变（仍是单页/空列表隐藏翻页、多页才响应点击）。
+- 真机验证：热挂载新二进制 `3599518e…` 后打开工具网格两页截图——右上角变为 `共 17 款  ‹ 1/2 ›`：**小手柄图标已消失**，左右箭头为 chevron 图标（1/2 页右箭头亮、左箭头暗；2/2 页左箭头亮、右箭头暗）；当前手机处于浅色主题（`subset.color-scheme=light`，由用户/其他窗口设置，本轮未改动），浅色下图标跟随文字色正常。工具网格自带 17 项、2 页的翻页仍可用（点右箭头从 1/2 翻到 2/2）。
+
+#### 11.24.3 产出入包与 CI
+
+- 定制 ES：`es-custom` 提交 **`9e7d23261f0f888a7614504790496adf9dc11e92`**（`build-es-custom` run `53163619140` 全绿，artifact `es-custom-bin` ID `18410867874`，CRC32 + `sha256.txt` 核对通过）；二进制 10,625,072 B，sha256 **`3599518e37b255329565502078eecb45328edcb635a575abd47dcf34f381b114`**（与 `rocknix/prebuilt/emulationstation`、`build-rootfs.sh` `PATCHED_ES_SHA256` 一致）。
+- `main` 提交 **`d86c49d`**（`d86c49d16daa385d0801a34969597fbc116fc600`，含主题 `common.xml` 的 controllerActivity 隐藏 + 新二进制 + ES 哈希），`rocknix.yml` **run `53164425096`**（https://github.com/kesry-mobile/v168-ci/actions/runs/53164425096）**全绿 completed/success**：
+  - Artifact `v168-rocknix`：**ID `18411977998`**
+  - `v168-rocknix-rootfs.simg`：**2,250,926,064 B**，sha256 `3c0b61bb1994646eba365ed0952e560b9e732f1c0a242cfc1163a758c94219bb`
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `93ac9ff16450b12319a0fd16aae91313d78cb5f8f2093e046ad1a92bbd842753`
+- 手机当前：热挂载运行同哈希二进制（`/proc/<pid>/exe` 已核对），主题为 /storage 临时实体副本（含 controllerActivity 隐藏）；永久固化只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`；开机 quirk 会把主题软链指向包内新主题，含本次 controllerActivity 隐藏改动）。
