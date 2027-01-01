@@ -817,15 +817,28 @@ def do_scan(req_token, timeout_s=8.0):
         pass
 
     paired = set()
+    paired_name = {}
     try:
         r = subprocess.run(["bluetoothctl", "devices", "Paired"], capture_output=True,
                            text=True, timeout=6, check=False)
         for line in (r.stdout or "").splitlines():
             m = _MAC_LINE_RE.search(line)
             if m:
-                paired.add(normalize_mac(m.group(1)))
+                mac = normalize_mac(m.group(1))
+                paired.add(mac)
+                nm = m.group(2).strip()
+                if nm and nm not in ("(null)", "unknown", "Unknown"):
+                    paired_name[mac] = nm
     except Exception:
         pass
+    # 已配对且名字像咪咕的设备也列出来（即使此刻没在广播/没开机，也能在咪咕页选中绑定）
+    try:
+        bound = set(b["mac"] for b in read_config())
+    except Exception:
+        bound = set()
+    for mac, nm in paired_name.items():
+        if mac not in found and (proto.is_migu_name(nm) or mac in bound):
+            found[mac] = nm
 
     # 只列名字像咪咕手柄的设备，避免用户在列表里误选蓝牙耳机/音箱/普通手柄
     devs = []
