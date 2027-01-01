@@ -389,15 +389,30 @@ def _line_reader(proc, q):
 
 
 def pair_device(mac, stop_event, timeout_s=45.0):
-    """只对 mac 做 PIN 0000 配对；临时 bluetoothctl agent 用完即退出释放，不影响其它设备。"""
+    """只对 mac 做 PIN 0000 配对；临时 bluetoothctl agent 用完即退出释放，不影响其它设备。
+
+    注意：bluetoothctl 的 PIN 提示（[agent] Enter PIN code:）不带换行，按行读取会一直等换行直到超时；
+    这里用原始字节流 + 实时匹配提示文本来应答。
+    """
     bt_power_on()
     proc = _spawn_bluetoothctl()
-    q = queue.Queue()
-    th = threading.Thread(target=_line_reader, args=(proc, q), daemon=True)
-    th.start()
-    send = _writer(proc)
+    fd = proc.stdout.fileno()
+    try:
+        os.set_blocking(fd, False)
+    except Exception:
+        pass
+
+    def send(s):
+        try:
+            proc.stdin.write(s)
+            proc.stdin.flush()
+            return True
+        except Exception:
+            return False
+
     ok = False
     t0 = time.time()
+    buf = b""
     try:
         send("power on\n")
         send("agent KeyboardDisplay\n")
@@ -412,26 +427,46 @@ def pair_device(mac, stop_event, timeout_s=45.0):
                 send("pair %s\n" % mac)
                 paired_sent = True
             try:
-                line = q.get(timeout=0.4)
-            except queue.Empty:
-                continue
-            if line is None:
+                r, _, _ = select.select([fd], [], [], 0.2)
+            except Exception:
                 break
-            if mac.lower() in line.lower() and not paired_sent:
+            if not r:
+                continue
+            try:
+                d = os.read(fd, 4096)
+            except (BlockingIOError, InterruptedError):
+                continue
+            except OSError:
+                break
+            if not d:
+                break
+            buf += d
+            if len(buf) > 65536:
+                buf = buf[-8192:]
+            text = buf.decode("utf-8", "ignore")
+            if not paired_sent and mac.lower() in text.lower():
                 send("scan off\n")
                 send("pair %s\n" % mac)
                 paired_sent = True
-            if "Enter PIN code" in line or "Enter passkey" in line:
+                buf = b""
+                continue
+            if "Enter PIN code" in text or "Enter passkey" in text:
                 send("0000\n")
-            elif ("Confirm passkey" in line or "Accept pairing" in line
-                  or "Authorize service" in line):
+                buf = b""
+                continue
+            if ("Confirm passkey" in text or "Accept pairing" in text
+                    or "Authorize service" in text):
                 send("yes\n")
-            if "Pairing successful" in line:
+                buf = b""
+                continue
+            if "Pairing successful" in text or "AlreadyExists" in text:
                 ok = True
                 break
-            if ("Failed to pair" in line or "Pairing rejected" in line
-                    or "AuthenticationFailed" in line or "AuthenticationCanceled" in line):
-                ok = False
+            if ("Failed to pair" in text or "Pairing rejected" in text
+                    or "AuthenticationFailed" in text or "AuthenticationCanceled" in text
+                    or "ConnectionAttemptFailed" in text or "InProgress" in text
+                    or "not available" in text):
+                log("配对未成功（%s）" % text.strip().replace("\n", " ")[-120:])
                 break
         if not ok and is_paired(mac):
             ok = True
