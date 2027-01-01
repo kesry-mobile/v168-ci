@@ -4524,10 +4524,17 @@ index 59153c8..59ab06a 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..2b54f75 100644
+index ceb4e6e..37022c1 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
-@@ -11,10 +11,25 @@
+@@ -1,5 +1,6 @@
+ #include "views/gamelist/BasicGameListView.h"
+ 
++#include "ThemeData.h"
+ #include "utils/FileSystemUtil.h"
+ #include "views/UIModeController.h"
+ #include "views/ViewController.h"
+@@ -11,10 +12,25 @@
  #include "LocaleES.h"
  #include "GameNameFormatter.h"
  #include "TextToSpeech.h"
@@ -4553,7 +4560,7 @@ index ceb4e6e..2b54f75 100644
  	mList.longMouseClick += this;
  
  	mList.setSize(mSize.x(), mSize.y() * 0.8f);
-@@ -43,6 +58,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
+@@ -43,6 +59,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
  	using namespace ThemeFlags;
  	mList.applyTheme(theme, getName(), "gamelist", ALL);
  
@@ -4565,7 +4572,7 @@ index ceb4e6e..2b54f75 100644
  	sortChildren();
  }
  
-@@ -84,6 +104,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
+@@ -84,6 +105,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
  		addPlaceholder();
  	}
  
@@ -4589,7 +4596,7 @@ index ceb4e6e..2b54f75 100644
  	updateFolderPath();
  
  	if (mShowing)
-@@ -152,6 +189,11 @@ void BasicGameListView::addPlaceholder()
+@@ -152,6 +190,11 @@ void BasicGameListView::addPlaceholder()
  	// empty list - add a placeholder
  	FileData* placeholder = createNoEntriesPlaceholder();
  	mList.add(placeholder->getName(), placeholder, true);
@@ -4601,7 +4608,7 @@ index ceb4e6e..2b54f75 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +266,632 @@ void BasicGameListView::onShow()
+@@ -224,4 +267,637 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -4744,16 +4751,18 @@ index ceb4e6e..2b54f75 100644
 +	mGridFooterLine->setColor(SwitchUI::line());
 +	mGridFooterLine->setAllowFading(false);
 +
-+	mGridPageBtnBg.clear(); mGridPageBtnTxt.clear();
++	// 翻页箭头：用与设置行右侧一致的 Switch 风格 chevron 图标（:/arrow.svg），左箭头水平翻转
++	mGridPageArrows.clear();
 +	for (int i = 0; i < 2; i++)
 +	{
-+		auto bg = std::make_shared<NinePatchComponent>(mWindow, SwitchUI::asset("ui/hos-card.png"), 0x43444BFF, 0x43444BFF);
-+		bg->setCornerSize(Vector2f(12.0f, 12.0f));
-+		mGridPageBtnBg.push_back(bg);
-+
-+		auto txt = std::make_shared<TextComponent>(mWindow, i == 0 ? "<" : ">", Font::get(24, fontPath), 0xF4F5F8FF, ALIGN_CENTER);
-+		txt->setVerticalAlignment(ALIGN_CENTER);
-+		mGridPageBtnTxt.push_back(txt);
++		auto ar = std::make_shared<ImageComponent>(mWindow, true, false);
++		ar->onShow();
++		ar->setImage(ThemeData::getMenuTheme()->Icons.arrow);
++		ar->setColorShift(SwitchUI::text());
++		ar->setAllowFading(false);
++		if (i == 0)
++			ar->setFlipX(true);
++		mGridPageArrows.push_back(ar);
 +	}
 +
 +	mGridHeader = std::make_shared<TextComponent>(mWindow, "", Font::get(28, fontPath), SwitchUI::text(), ALIGN_LEFT);
@@ -4957,15 +4966,18 @@ index ceb4e6e..2b54f75 100644
 +	{
 +		const bool canPrev = (curPage > 0);
 +		const bool canNext = (curPage + 1 < totalPages);
-+		// 翻页箭头：干净的 chevron 文字（去掉原来的深色胶囊底），可用为正文色、不可用变淡
++		// 翻页箭头：Switch 风格 chevron 图标，可用为正文色、不可用变淡；在按钮热区内居中
++		const float ah = H * 0.033f;
++		const float aw = ah * (12.165f / 21.921f);
 +		for (int i = 0; i < 2; i++)
 +		{
 +			float bx, by, bw, bh;
 +			v168GridPageButtonRect(i, bx, by, bw, bh);
-+			mGridPageBtnTxt[i]->setColor((i == 0 ? canPrev : canNext) ? SwitchUI::text() : (SwitchUI::light() ? 0xB8BAC2FF : 0x676973FF));
-+			mGridPageBtnTxt[i]->setSize(bw, bh);
-+			mGridPageBtnTxt[i]->setPosition(bx, by);
-+			mGridPageBtnTxt[i]->render(trans);
++			auto ar = mGridPageArrows[i];
++			ar->setColorShift((i == 0 ? canPrev : canNext) ? SwitchUI::text() : (SwitchUI::light() ? 0xB8BAC2FF : 0x676973FF));
++			ar->setSize(aw, ah);
++			ar->setPosition(bx + (bw - aw) * 0.5f, by + (bh - ah) * 0.5f);
++			ar->render(trans);
 +		}
 +
 +		mGridPageInfo->setText(std::to_string(curPage + 1) + " / " + std::to_string(totalPages));
@@ -5237,7 +5249,7 @@ index ceb4e6e..2b54f75 100644
 +	return true;
 +}
 diff --git a/es-app/src/views/gamelist/BasicGameListView.h b/es-app/src/views/gamelist/BasicGameListView.h
-index 76e01d2..f046818 100644
+index 76e01d2..1cc95e8 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.h
 +++ b/es-app/src/views/gamelist/BasicGameListView.h
 @@ -3,6 +3,9 @@
@@ -5264,7 +5276,7 @@ index 76e01d2..f046818 100644
  
  	virtual const char* getName() const override
  	{
-@@ -44,6 +54,42 @@ protected:
+@@ -44,6 +54,41 @@ protected:
  	virtual void addPlaceholder();
  
  	TextListComponent<FileData*> mList;
@@ -5288,8 +5300,7 @@ index 76e01d2..f046818 100644
 +	std::vector<FileData*> mGridSlotFiles;
 +	std::shared_ptr<ImageComponent> mGridSelFrame;
 +	std::shared_ptr<ImageComponent> mGridFooterLine;
-+	std::vector<std::shared_ptr<NinePatchComponent>> mGridPageBtnBg;
-+	std::vector<std::shared_ptr<TextComponent>> mGridPageBtnTxt;
++	std::vector<std::shared_ptr<ImageComponent>> mGridPageArrows;
 +	std::shared_ptr<TextComponent> mGridHeader;
 +	std::shared_ptr<TextComponent> mGridCount;
 +	std::shared_ptr<TextComponent> mGridPageInfo;
