@@ -390,10 +390,10 @@ index 4ed6ee1..2b63b77 100644
          void openScraperSettings();
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
-index 0000000..3e2b99b
+index 0000000..6d6c7bc
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.cpp
-@@ -0,0 +1,812 @@
+@@ -0,0 +1,830 @@
 +#include "guis/GuiV168Migu.h"
 +
 +#include "guis/GuiV168PadTest.h"
@@ -723,6 +723,7 @@ index 0000000..3e2b99b
 +
 +GuiV168Migu::GuiV168Migu(Window* window)
 +	: GuiComponent(window), mPage(0), mCursor(0), mOffset(0),
++	  mHoldDir(0), mHoldElapsed(0), mHoldNext(0),
 +	  mPendingRemoveMs(0), mLastPollMs(0), mScanStartMs(0), mToastMs(0),
 +	  mScanning(false)
 +{
@@ -1051,6 +1052,17 @@ index 0000000..3e2b99b
 +	if (!mToast.empty() && now > mToastMs)
 +		mToast.clear();
 +
++	// 方向键按住连发（初延迟 350ms，之后每 120ms 一步）
++	if (mHoldDir != 0)
++	{
++		mHoldElapsed += deltaTime;
++		while (mHoldElapsed >= mHoldNext)
++		{
++			moveCursor(mHoldDir == 1 ? -1 : 1);
++			mHoldNext += 120;
++		}
++	}
++
 +	if (now - mLastPollMs >= 500)
 +	{
 +		mLastPollMs = now;
@@ -1143,18 +1155,24 @@ index 0000000..3e2b99b
 +bool GuiV168Migu::input(InputConfig* config, Input input)
 +{
 +	if (input.value == 0)
++	{
++		mHoldDir = 0;
 +		return true;
++	}
 +
 +	if (config->isMappedLike("up", input))
 +	{
 +		moveCursor(-1);
++		mHoldDir = 1; mHoldElapsed = 0; mHoldNext = 350;
 +		return true;
 +	}
 +	if (config->isMappedLike("down", input))
 +	{
 +		moveCursor(1);
++		mHoldDir = 2; mHoldElapsed = 0; mHoldNext = 350;
 +		return true;
 +	}
++	mHoldDir = 0;
 +	if (config->isMappedTo(BUTTON_BACK, input))
 +	{
 +		if (mPage != 0)
@@ -1208,10 +1226,10 @@ index 0000000..3e2b99b
 +}
 diff --git a/es-app/src/guis/GuiV168Migu.h b/es-app/src/guis/GuiV168Migu.h
 new file mode 100644
-index 0000000..5a33543
+index 0000000..d1166b8
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.h
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,116 @@
 +#pragma once
 +#ifndef ES_APP_GUIS_GUI_V168_MIGU_H
 +#define ES_APP_GUIS_GUI_V168_MIGU_H
@@ -1297,6 +1315,9 @@ index 0000000..5a33543
 +	int mCursor;
 +	int mOffset;
 +	std::string mDetailMac;       /* 设备详情页当前查看的 MAC */
++	int mHoldDir;                 /* 0 无, 1 上, 2 下：方向键按住连发 */
++	int mHoldElapsed;
++	int mHoldNext;
 +	std::string mPendingRemove;   /* 非空 = 已点过一次、等待二次确认移除的 MAC */
 +	int64_t mPendingRemoveMs;
 +	int64_t mLastPollMs;
@@ -2542,7 +2563,7 @@ index edd28e1..8e24a3c 100644
  
  				if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED && Settings::getInstance()->getBool("Windowed"))
 diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
-index a7eafe4..e285499 100644
+index a7eafe4..035b6ea 100644
 --- a/es-app/src/views/SystemView.cpp
 +++ b/es-app/src/views/SystemView.cpp
 @@ -1,5 +1,7 @@
@@ -2562,7 +2583,7 @@ index a7eafe4..e285499 100644
  #include "Window.h"
  #include "LocaleES.h"
  #include "ApiSystem.h"
-@@ -28,11 +32,66 @@
+@@ -28,11 +32,69 @@
  #include "BindingManager.h"
  #include "guis/GuiRetroAchievements.h"
  #include "components/CarouselComponent.h"
@@ -2615,6 +2636,9 @@ index a7eafe4..e285499 100644
 +	mActiveCollectionSys = nullptr;
 +	mActiveCollectionIdx = 0;
 +	mAvatarFocus = false;
++	mHoldDir = 0;
++	mHoldElapsed = 0;
++	mHoldNext = 0;
 +	mSwitchBatIcon = nullptr;
 +	mBatteryCharging = false;
 +	mChargeCheckMs = 0;
@@ -2629,7 +2653,7 @@ index a7eafe4..e285499 100644
  	mExtraTransitionSpeed = 500.0f;
  	mExtraTransitionHorizontal = false;
  
-@@ -249,6 +308,24 @@ void SystemView::populate()
+@@ -249,6 +311,24 @@ void SystemView::populate()
  	auto grid = mCarousel.asGrid();
  	if (grid)
  		grid->preloadTiles();
@@ -2654,7 +2678,7 @@ index a7eafe4..e285499 100644
  }
  
  void SystemView::goToSystem(SystemData* system, bool animate)
-@@ -375,6 +452,113 @@ SystemData* SystemView::getSelected()
+@@ -375,6 +455,127 @@ SystemData* SystemView::getSelected()
  
  bool SystemView::input(InputConfig* config, Input input)
  {
@@ -2694,7 +2718,11 @@ index a7eafe4..e285499 100644
 +			config->isMappedTo(BUTTON_OK, input) || config->isMappedTo(BUTTON_BACK, input);
 +		if (isNav)
 +		{
-+			if (input.value != 0)
++			if (input.value == 0)
++			{
++				mHoldDir = 0;
++				return true;
++			}
 +			{
 +				if (mAvatarFocus)
 +				{
@@ -2758,6 +2786,16 @@ index a7eafe4..e285499 100644
 +						activateSwitchHomeTile(mHomeCursor);
 +					// 首页按返回不做任何事（避免弹出原版「跳转至制造商」侧栏）
 +				}
++				// 按住连发：首页软件排 / 底栏的左右方向（摇杆、十字键、键盘都走这里）
++				const bool horiz = config->isMappedLike("left", input) || config->isMappedLike("right", input);
++				if (horiz && (mBarFocus || (!mAvatarFocus && !mBarFocus)))
++				{
++					mHoldDir = config->isMappedLike("left", input) ? 1 : 2;
++					mHoldElapsed = 0;
++					mHoldNext = 350;
++				}
++				else
++					mHoldDir = 0;
 +				refreshSwitchHelp();
 +			}
 +			return true;
@@ -2768,7 +2806,7 @@ index a7eafe4..e285499 100644
  	if (mYButton.isShortPressed(config, input))
  	{
  		showQuickSearch();
-@@ -603,6 +787,69 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
+@@ -603,6 +804,92 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
  
  void SystemView::update(int deltaTime)
  {
@@ -2833,12 +2871,35 @@ index a7eafe4..e285499 100644
 +		for (auto& x : mBarBgs) x->update(deltaTime);
 +		for (auto& x : mBarIcons) x->update(deltaTime);
 +		v168UpdatePowerMenu(deltaTime);
++
++		// V168: 首页/底栏左右按住连发（初延迟 350ms，之后每 120ms 一步）
++		if (mHoldDir != 0 && !mPowerMenuOpen && !mSoftSleep && !mDisable && mWindow->peekGui() == ViewController::get())
++		{
++			mHoldElapsed += deltaTime;
++			while (mHoldElapsed >= mHoldNext)
++			{
++				bool moved = false;
++				if (mBarFocus)
++				{
++					mBarIndex = (mBarIndex + (mHoldDir == 1 ? V168_HOME_BAR_COUNT - 1 : 1)) % V168_HOME_BAR_COUNT;
++					moved = true;
++				}
++				else if (!mAvatarFocus)
++				{
++					const int nTiles = (int)mHomeTiles.size();
++					if (mHoldDir == 1) { if (mHomeCursor > 0) { mHomeCursor--; moved = true; } }
++					else { if (mHomeCursor + 1 < nTiles) { mHomeCursor++; moved = true; } }
++				}
++				if (moved) v168_playSound("move");
++				mHoldNext += 120;
++			}
++		}
 +	}
 +
  	mCarousel.update(deltaTime);
  	mSystemInfo.update(deltaTime);
  
-@@ -872,6 +1119,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -872,6 +1159,21 @@ void SystemView::render(const Transform4x4f& parentTrans)
  	for (auto sb : mStaticBackgrounds)
  		sb->render(trans);
  
@@ -2860,7 +2921,7 @@ index a7eafe4..e285499 100644
  	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
  		renderInfoBar(trans);	
  	else
-@@ -889,6 +1151,36 @@ void SystemView::render(const Transform4x4f& parentTrans)
+@@ -889,6 +1191,36 @@ void SystemView::render(const Transform4x4f& parentTrans)
  
  std::vector<HelpPrompt> SystemView::getHelpPrompts()
  {
@@ -2897,7 +2958,7 @@ index a7eafe4..e285499 100644
  	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
  
  	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
-@@ -1428,6 +1720,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
+@@ -1428,6 +1760,12 @@ void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
  
  void SystemView::onShow()
  {
@@ -2910,7 +2971,7 @@ index a7eafe4..e285499 100644
  	GuiComponent::onShow();
  
  	mCarousel.onShow();
-@@ -1443,6 +1741,7 @@ void SystemView::onShow()
+@@ -1443,6 +1781,7 @@ void SystemView::onShow()
  
  void SystemView::onHide()
  {
@@ -2918,7 +2979,7 @@ index a7eafe4..e285499 100644
  	GuiComponent::onHide();
  
  	mCarousel.onHide();
-@@ -1455,6 +1754,11 @@ void SystemView::onHide()
+@@ -1455,6 +1794,11 @@ void SystemView::onHide()
  
  void SystemView::onScreenSaverActivate()
  {
@@ -2930,7 +2991,7 @@ index a7eafe4..e285499 100644
  	mScreensaverActive = true;
  	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
  
-@@ -1527,6 +1831,12 @@ SystemData* SystemView::getActiveSystem()
+@@ -1527,6 +1871,12 @@ SystemData* SystemView::getActiveSystem()
  
  bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
  {
@@ -2943,7 +3004,7 @@ index a7eafe4..e285499 100644
  	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
  
  	int mCursor = mCarousel.getCursorIndex();
-@@ -1545,6 +1855,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
+@@ -1545,6 +1895,122 @@ bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vect
  
  bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  {
@@ -3066,7 +3127,7 @@ index a7eafe4..e285499 100644
  	if (mCarousel.onMouseClick(button, pressed, x, y))
  		return true;
  
-@@ -1558,6 +1984,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+@@ -1558,6 +2024,8 @@ bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
  
  void SystemView::onMouseMove(int x, int y)
  {
@@ -3075,7 +3136,7 @@ index a7eafe4..e285499 100644
  	mCarousel.onMouseMove(x, y);
  }
  
-@@ -1636,3 +2064,1219 @@ std::vector<SystemData*> SystemView::getObjects()
+@@ -1636,3 +2104,1219 @@ std::vector<SystemData*> SystemView::getObjects()
  {
  	return mCarousel.getObjects();
  }
@@ -4296,7 +4357,7 @@ index a7eafe4..e285499 100644
 +}
 +
 diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
-index 407aaf4..b53b116 100644
+index 407aaf4..9d0e7a1 100644
 --- a/es-app/src/views/SystemView.h
 +++ b/es-app/src/views/SystemView.h
 @@ -4,6 +4,8 @@
@@ -4333,7 +4394,7 @@ index 407aaf4..b53b116 100644
  
  	// Mouse support
  	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
-@@ -137,6 +143,114 @@ private:
+@@ -137,6 +143,118 @@ private:
  	std::string		mExtraTransitionType;
  	float			mExtraTransitionSpeed;
  	bool			mExtraTransitionHorizontal;
@@ -4390,6 +4451,10 @@ index 407aaf4..b53b116 100644
 +	SystemData* mActiveCollectionSys;
 +	int mActiveCollectionIdx;
 +	bool mAvatarFocus;
++	// V168: 首页/底栏左右按住连发（摇杆/十字键/键盘）
++	int mHoldDir;       // 0 无, 1 左, 2 右
++	int mHoldElapsed;
++	int mHoldNext;
 +
 +	std::shared_ptr<ImageComponent> mTopAccountAvatar;
 +	std::shared_ptr<ImageComponent> mTopAvatarRing;
@@ -4524,7 +4589,7 @@ index 59153c8..59ab06a 100644
  
  	return prompts;
 diff --git a/es-app/src/views/gamelist/BasicGameListView.cpp b/es-app/src/views/gamelist/BasicGameListView.cpp
-index ceb4e6e..37022c1 100644
+index ceb4e6e..6a3d074 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.cpp
 +++ b/es-app/src/views/gamelist/BasicGameListView.cpp
 @@ -1,5 +1,6 @@
@@ -4534,7 +4599,7 @@ index ceb4e6e..37022c1 100644
  #include "utils/FileSystemUtil.h"
  #include "views/UIModeController.h"
  #include "views/ViewController.h"
-@@ -11,10 +12,25 @@
+@@ -11,10 +12,28 @@
  #include "LocaleES.h"
  #include "GameNameFormatter.h"
  #include "TextToSpeech.h"
@@ -4557,10 +4622,13 @@ index ceb4e6e..37022c1 100644
 +	mGridTouchStartY = 0.0f;
 +	mGridTouchMs = 0;
 +	mGridLongPressDone = false;
++	mGridHoldDir = 0;
++	mGridHoldElapsed = 0;
++	mGridHoldNext = 0;
  	mList.longMouseClick += this;
  
  	mList.setSize(mSize.x(), mSize.y() * 0.8f);
-@@ -43,6 +59,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
+@@ -43,6 +62,11 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
  	using namespace ThemeFlags;
  	mList.applyTheme(theme, getName(), "gamelist", ALL);
  
@@ -4572,7 +4640,7 @@ index ceb4e6e..37022c1 100644
  	sortChildren();
  }
  
-@@ -84,6 +105,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
+@@ -84,6 +108,23 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
  		addPlaceholder();
  	}
  
@@ -4596,7 +4664,7 @@ index ceb4e6e..37022c1 100644
  	updateFolderPath();
  
  	if (mShowing)
-@@ -152,6 +190,11 @@ void BasicGameListView::addPlaceholder()
+@@ -152,6 +193,11 @@ void BasicGameListView::addPlaceholder()
  	// empty list - add a placeholder
  	FileData* placeholder = createNoEntriesPlaceholder();
  	mList.add(placeholder->getName(), placeholder, true);
@@ -4608,7 +4676,7 @@ index ceb4e6e..37022c1 100644
  }
  
  std::string BasicGameListView::getQuickSystemSelectRightButton()
-@@ -224,4 +267,637 @@ void BasicGameListView::onShow()
+@@ -224,4 +270,673 @@ void BasicGameListView::onShow()
  		if (selectedGame != nullptr)
  			selectedGame->setSelectedGame();
  	}
@@ -5080,7 +5148,12 @@ index ceb4e6e..37022c1 100644
 +	if (config->isMappedLike("left", input) || config->isMappedLike("right", input) ||
 +		config->isMappedLike("up", input) || config->isMappedLike("down", input))
 +	{
-+		if (input.value != 0 && n > 0)
++		if (input.value == 0)
++		{
++			mGridHoldDir = 0;
++			return true;
++		}
++		if (n > 0)
 +		{
 +			const int ci = mList.getCursorIndex();
 +			int next = ci;
@@ -5093,11 +5166,18 @@ index ceb4e6e..37022c1 100644
 +			else if (config->isMappedLike("down", input))
 +				next = std::min(n - 1, ci + V168_GRID_COLS);
 +			moveSwitchGridCursor(next);
++			// 按住连发：初延迟 350ms，之后每 120ms 一步
++			mGridHoldDir = config->isMappedLike("left", input) ? 1 : (config->isMappedLike("right", input) ? 2 : (config->isMappedLike("up", input) ? 3 : 4));
++			mGridHoldElapsed = 0;
++			mGridHoldNext = 350;
 +		}
++		else
++			mGridHoldDir = 0;
 +		return true;
 +	}
 +	if (config->isMappedTo("leftshoulder", input) || config->isMappedTo("rightshoulder", input))
 +	{
++		mGridHoldDir = 0;
 +		if (input.value != 0 && n > 0)
 +		{
 +			const int curPage = mList.getCursorIndex() / V168_GRID_PER_PAGE;
@@ -5108,12 +5188,36 @@ index ceb4e6e..37022c1 100644
 +		}
 +		return true;
 +	}
++	if (input.value != 0)
++		mGridHoldDir = 0;
 +	return ISimpleGameListView::input(config, input);
 +}
 +
 +void BasicGameListView::update(int deltaTime)
 +{
 +	ISimpleGameListView::update(deltaTime);
++	// V168: 网格方向键按住连发
++	if (mSwitchGrid && mGridHoldDir != 0 && mWindow->peekGui() == ViewController::get())
++	{
++		const int n = (int)mGridItems.size();
++		if (n <= 0)
++			mGridHoldDir = 0;
++		else
++		{
++			mGridHoldElapsed += deltaTime;
++			while (mGridHoldElapsed >= mGridHoldNext)
++			{
++				const int ci = mList.getCursorIndex();
++				int next = ci;
++				if (mGridHoldDir == 1) next = (ci % V168_GRID_COLS == 0) ? ci : ci - 1;
++				else if (mGridHoldDir == 2) next = (ci % V168_GRID_COLS == V168_GRID_COLS - 1) ? ci : std::min(n - 1, ci + 1);
++				else if (mGridHoldDir == 3) next = std::max(0, ci - V168_GRID_COLS);
++				else if (mGridHoldDir == 4) next = std::min(n - 1, ci + V168_GRID_COLS);
++				if (next != ci) moveSwitchGridCursor(next);
++				mGridHoldNext += 120;
++			}
++		}
++	}
 +	if (mSwitchGrid && mGridTouchDown && !mGridLongPressDone)
 +	{
 +		mGridTouchMs += deltaTime;
@@ -5249,7 +5353,7 @@ index ceb4e6e..37022c1 100644
 +	return true;
 +}
 diff --git a/es-app/src/views/gamelist/BasicGameListView.h b/es-app/src/views/gamelist/BasicGameListView.h
-index 76e01d2..1cc95e8 100644
+index 76e01d2..8c2b672 100644
 --- a/es-app/src/views/gamelist/BasicGameListView.h
 +++ b/es-app/src/views/gamelist/BasicGameListView.h
 @@ -3,6 +3,9 @@
@@ -5276,7 +5380,7 @@ index 76e01d2..1cc95e8 100644
  
  	virtual const char* getName() const override
  	{
-@@ -44,6 +54,41 @@ protected:
+@@ -44,6 +54,45 @@ protected:
  	virtual void addPlaceholder();
  
  	TextListComponent<FileData*> mList;
@@ -5291,6 +5395,10 @@ index 76e01d2..1cc95e8 100644
 +	float mGridTouchStartY;
 +	int mGridTouchMs;
 +	bool mGridLongPressDone;
++	// V168: 网格方向键按住连发（摇杆/十字键/键盘）
++	int mGridHoldDir;      // 0 无, 1 左, 2 右, 3 上, 4 下
++	int mGridHoldElapsed;
++	int mGridHoldNext;
 +
 +	std::vector<std::shared_ptr<ImageComponent>> mGridCards;
 +	std::vector<std::shared_ptr<ImageComponent>> mGridArts;
@@ -5339,6 +5447,20 @@ index eac76c6..9995bef 100644
  
  	return button;
  }
+diff --git a/es-core/src/InputManager.h b/es-core/src/InputManager.h
+index 87d2cc1..40de409 100644
+--- a/es-core/src/InputManager.h
++++ b/es-core/src/InputManager.h
+@@ -77,7 +77,8 @@ private:
+ 	GunManager* mGunManager;
+ 
+ 	static InputManager* mInstance;
+-	static const int DEADZONE = 23000;
++	// V168: 原 23000（约满量程 70%）太大，摇杆要推到底才触发；降到 12000（约 37%）让轻推也能响应
++	static const int DEADZONE = 12000;
+ 	static std::string getTemporaryConfigPath();
+ 
+ 	void loadDefaultKBConfig();
 diff --git a/es-core/src/Window.cpp b/es-core/src/Window.cpp
 index 6b10fc8..f4ad92d 100644
 --- a/es-core/src/Window.cpp
