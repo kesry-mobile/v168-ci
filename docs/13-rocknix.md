@@ -1589,3 +1589,36 @@ fastboot flash linux v168-rocknix-rootfs.simg
   - `v168-rocknix-rootfs.simg`：**2,250,926,064 B**，sha256 `3c0b61bb1994646eba365ed0952e560b9e732f1c0a242cfc1163a758c94219bb`
   - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `93ac9ff16450b12319a0fd16aae91313d78cb5f8f2093e046ad1a92bbd842753`
 - 手机当前：热挂载运行同哈希二进制（`/proc/<pid>/exe` 已核对），主题为 /storage 临时实体副本（含 controllerActivity 隐藏）；永久固化只需 `fastboot flash linux v168-rocknix-rootfs.simg`（不清 `/storage`；开机 quirk 会把主题软链指向包内新主题，含本次 controllerActivity 隐藏改动）。
+
+### 11.25 2027-01-02 摇杆死区降低 + 方向键按住连发（首页/网格/咪咕页/打字键盘）
+
+用户反馈「咪咕手柄左摇杆系统响应很慢」「长按上下左右只触发一次、不会一直跳过去」「打字界面还是没效果」。
+实测确认两个原因：① ES 的轴死区过大（`InputManager.h` 的 `DEADZONE = 23000`，约满量程 70%），轻推/中推摇杆不触发；
+② 自定义 Switch 首页/底栏、5x2 封面网格、咪咕页以及打字键盘（OSK）的导航只在越过阈值那一刻处理一次，没有按住连发。
+
+#### 11.25.1 改动（`es-custom` 分支）
+
+- **死区**：`es-core/src/InputManager.h` `DEADZONE` 23000 → **12000**（约 37%），只在 ES 界面生效，不影响 RetroArch 游戏内摇杆。
+- **首页/底栏**（`SystemView`）：按住左/右方向（摇杆、十字键、键盘走同一入口）初延迟 350ms，之后每 120ms 走一步；
+  松开或按其它键停止。仅在首页软件排/底栏焦点时连发。
+- **5x2 封面网格**（`BasicGameListView`）：按住上/下/左/右连发，到网格边缘停住。
+- **咪咕手柄页**（`GuiV168Migu`）：按住上/下连发。
+- **打字键盘 OSK**（`GuiTextEditPopupKeyboard`）：新增 `update()` override 与方向输入记录；只在焦点位于键盘网格时
+  在键盘网格内连发（350ms 初延迟 + 120ms 步进），到边缘停住，**不绕圈、不跳回文本框**；焦点离开键盘或按其它键即停。
+
+#### 11.25.2 真机验证（热挂载）
+
+- 设备 rootfs 已由其它窗口刷到第 157 条版本（ES `3599518e…`、新 migupad），内核仍是 155 版。
+- 通过 SSH 把新 ES 放到 `/storage/.cache/v168-hot/emulationstation`，`mount --bind` 到 `/usr/bin/emulationstation`
+  后重启 `essway`（`/proc/<pid>/exe` sha256 核对为 `5e06ce3c…`）。
+- 用 uinput 测试手柄实测（期间临时停掉 `v168-migupad` 排除真实手柄干扰，测完恢复）：
+  打开快捷搜索键盘后按住右方向，截图显示焦点从 `k` → `l` → 连续跳到行末 ✓（OK）并停住，后续截图不再变化（不绕圈、不跳文本框）。
+- 咪咕手柄恢复后在线（ch1、约 17fps、电量 57%）。**这是临时热更新，重启会回到旧版**；永久生效需刷 `v168-rocknix-rootfs.simg`。
+
+#### 11.25.3 产出入包与 CI
+
+- 定制 ES：`es-custom` 提交 **`81f7f56`**（含 `2b967e0` 死区+首页/网格/咪咕页连发、`efaaa14`+ `81f7f56` OSK 连发），
+  `build-es-custom` run **`53169247079`** 全绿；二进制 10,625,072 B，sha256
+  **`5e06ce3cc8bfb0f20c856309859c0bc25bafa2701de78a16a28f6be078730a80`**，已进 `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`。
+- `main` 提交 **`545eb69`**，触发 `rocknix.yml` run **`53171501423`**（写文档时仍在运行，结果未核对；内核未改）。
+
