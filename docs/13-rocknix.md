@@ -826,12 +826,12 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 
 #### 11.12.8 自检与待真机验证项
 
-- CI 自检：`rocknix/test-migupad.py` 共 **59 项**纯 Python 断言（组帧/抗错位、键位与 Linux Y 方向、扳机与死区、uinput
+- CI 自检：`rocknix/test-migupad.py` 共 **63 项**纯 Python 断言（组帧/抗错位、键位与 Linux Y 方向、扳机与死区、uinput
   1116 字节布局与 `input_event` 24 字节、绑定列表读取/旧版 p1/p2 迁移/按 MAC 去重、虚拟手柄按连接先后创建/断开即销毁/
-  重连重排/不预建离线节点、`open_link` 通道选择/记忆直连/连续 2 次超时收手，以及 `_read_loop` 首帧/EOF 与 1.5 秒静默松键、
-  3 秒无数据超时重连），由 `build-rootfs.sh` 在叠完 overlay 后立即执行（设 `PYTHONDONTWRITEBYTECODE=1` 并清理
-  `__pycache__`），并在 squashfs 自检 `has_migupad` 里核对守护、协议、启动脚本、unit 文件与启用软链齐全。
-  CI run `53156109245` 中 59 项已全部通过（开发机无 Python 解释器，本轮由 CI 执行）；唤醒脚本计数片段在开发机上做过
+  重连重排/不预建离线节点、`sockaddr_rc` 10 字节/字节序/通道偏移、`open_link` 通道选择/记忆直连/连续 2 次超时收手，
+  以及 `_read_loop` 首帧/EOF 与 1.5 秒静默松键、3 秒无数据超时重连），由 `build-rootfs.sh` 在叠完 overlay 后立即执行
+  （设 `PYTHONDONTWRITEBYTECODE=1` 并清理 `__pycache__`），并在 squashfs 自检 `has_migupad` 里核对守护、协议、
+  启动脚本、unit 文件与启用软链齐全。开发机无 Python 解释器，均由 CI 执行；唤醒脚本计数片段在开发机上做过
   `sh -n` 与模拟 0→1 回连触发测试。
 - 尚未上真机验证（需要在设备上确认）：
   1. 绑定后 PIN `0000` 自动配对在真机 BlueZ 上的提示文本与耗时（若手柄未进配对模式会反复重试，状态显示「配对失败，重试中」）。
@@ -869,6 +869,27 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
   4. 打开 RetroArch 游戏测按键、十字、双摇杆与 LT/RT；息屏后按手柄电源键/按键测试回连亮屏。
   5. 异常时取日志：`journalctl -u v168-migupad.service -b`，或回 Android 后读 cache 分区 `/cache/v168/boot.log` 中的
      `--- v168-migupad (咪咕中间层) ---` 段。
+
+#### 11.12.10 2027-01-01 真机热更新联调：首次连接成功 + 3 个真机 bug 修复
+
+设备当时内核已是第 155 条修复版（`6e22c585c`），但 rootfs 还是旧版（ES `a804df21…`、旧 `migupad.py`）。用 SSH 把新文件放到
+`/storage/.cache/v168-hot/` 并 `mount --bind` 到 `/usr/bin/emulationstation`、`/usr/lib/v168-migupad/migupad.py`、
+`/usr/sbin/v168-bt-up.sh`，重启 `v168-migupad` 与 `essway` 做热验证（临时生效，重启回旧版）。真机联调发现并修复：
+
+1. **PIN 提示无换行导致配对卡死**：`bluetoothctl` 的 `[agent] Enter PIN code:` 不带换行，原来按行读取 `proc.stdout` 一直等换行，
+   配对卡到 45 秒超时；改为非阻塞原始字节流 + 实时匹配 PIN/确认提示文本（`pair_device`）。同时把 `ConnectionAttemptFailed` /
+   `InProgress` / `not available` 也识别为失败，失败后 8 秒重试而不是空等。
+2. **`sockaddr_rc` 长度少 1 字节**：`struct sockaddr_rc` 2+6+1 按 2 字节对齐 `sizeof=10`，内核 `rfcomm_sock_connect` 要求
+   `alen >= sizeof`，传 9 字节直接 `-EINVAL`；改为 10 字节并抽出 `rfcomm_addr()`，单测断言长度/字节序/通道偏移。
+3. **RFCOMM 不支持 `getsockopt(SO_ERROR)`**：内核 `rfcomm_sock_getsockopt` 对非 `SOL_BLUETOOTH` 直接返回 `-ENOPROTOOPT(92)`，
+   连接成功也被当失败；改用 `getpeername()` 判断是否建立。
+
+真机结果：配对成功（`Paired: yes / Bonded: yes`）→ RFCOMM **ch5** 连上 → 状态
+`{"bindings":[{"mac":"9C:54:1C:A0:18:90","name":"CMGamepad","state":"on","text":"已连接","channel":5,"batt":61,"charging":false,"fps":39.1}]}`；
+uinput 生成 `Xbox 360 Controller`（`/devices/virtual/input/input6` → `/dev/input/js0`、`event3`），`/run/v168-migupad-online` = 1；
+新 ES 页面经截图确认：无 1P/2P、显示「＋ 添加 / 连接咪咕手柄（搜索附近设备）」「手柄检测」与搜索页空态提示。
+本轮修复提交 `041804b`（配对读取）与 `c1534e7`（RFCOMM 地址/判连）；**热更新仅为验证手段，重启会回旧版；永久生效仍需刷
+`v168-rocknix-rootfs.simg`（boot 不用刷，内核已是最新 155 版）。**
 
 ### 11.13 Switch 风格「手柄检测」页（2026-12-29）
 
