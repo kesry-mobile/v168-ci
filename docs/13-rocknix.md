@@ -711,10 +711,10 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 
 #### 11.12.1 边界原则（用户明确要求）
 
-1. **1P 与 2P 完全对称，都必须先去设置里手动选中绑定**：1P/2P 各自绑定一个具体 MAC（或保持未设置）。
-   槽位 MAC 为空时，该槽位不扫描、不配对、不连接、不建虚拟手柄。
-2. **只影响选中的那只手柄**：不自动识别附近手柄、不自动顶替绑定 MAC、不把同一只手柄绑给两个槽位（冲突时 1P 优先，
-   2P 状态显示冲突提示且不连接）。没被选中的咪咕手柄也不去碰。
+1. **绑定的是蓝牙设备（MAC），没有 1P/2P 槽位**（2027-01-01 改）：配置是一份绑定设备列表 `bindings`，可绑定多只，
+   不设上限；列表为空 = 完全不碰（不扫描、不配对、不连接、不建虚拟手柄）。
+2. **只影响列表里的那只手柄**：不自动识别附近手柄、不自动顶替绑定 MAC；没被绑定的咪咕手柄也不去碰。
+   玩家号位（1P/2P）不在设置里指定，而由**实际连接先后**决定（见 11.12.4）。
 3. **不影响其它蓝牙设备**：其它蓝牙手柄照常走 BlueZ / HID。`v168-bt-up.sh` 原有的开机 `bluetoothctl connect` 自动回连
    **只跳过 `migupad.json` 里已绑定的具体 MAC**，绑定列表为空或其余已配对设备的行为与原来完全一致。
    咪咕守护平时绝不常驻 default-agent：只有给某个已绑定但未配对的 MAC 做 `pair` 时，才临时拉起一个 `bluetoothctl`
@@ -753,18 +753,20 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
   不影响另一路正常接收。
 - 防卡键与掉线：超过 **1.5 秒**无合法帧向虚拟手柄写中立状态松开全部按键/摇杆/扳机；超过 **3 秒**无数据关闭 socket
   重连；每轮重连间隔 1.5 倍退避（普通上限 4 秒）。回连成功后立即以首帧状态刷新手柄，首帧字节不丢。
-- 线程安全与配置热更：槽位 worker 有 `gen` 代际号，旧线程晚退出时不能把新 worker 刚建立的在线状态改回离线；守护主循环
-  监测配置文件 mtime 变化（或响应 systemd 重启）只重启变更槽位的 worker。
+- 线程安全与配置热更：每只绑定设备一个独立 worker（`PadWorker`），带 `gen` 代际号，旧线程晚退出时不能把新 worker 刚建立的
+  在线状态改回离线；守护主循环监测配置文件 mtime 变化（或响应 systemd 重启）只增删/重启变更的 MAC worker，互不影响。
 
-#### 11.12.4 虚拟手柄生命周期（保护触摸覆盖层与玩家号位）
+#### 11.12.4 虚拟手柄生命周期（按普通手柄规则，玩家号位由连接先后决定）
 
 本机 RetroArch 默认 `input_overlay_hide_when_gamepad_connected = true`（检测到手柄接入就隐藏屏幕触摸虚拟手柄），
-且 Linux 下 `/dev/input/jsX` 号位按注册先后分配。为同时满足「2P 不会变成玩家 1」与「无咪咕时屏幕触摸手柄正常显示」：
+且 Linux 下 `/dev/input/jsX` / SDL 手柄号位按设备注册先后分配。咪咕手柄的 uinput 虚拟手柄遵循与普通手柄相同的规则：
 
-- **不按物理手柄回连先后建节点**：只要**至少一只已绑定咪咕槽位在线**，就按 **1P → 2P 固定顺序**一次性创建**所有已绑定
-  槽位**的 uinput 节点（暂时离线的槽位节点保持中立空状态，回连后直接往自己的固定节点写数据）。
-- **全离线 5 秒宽限后销毁**：所有已绑定咪咕槽位都不在线持续满 5 秒（覆盖 3 秒静默判死 + 快速重连窗口）才销毁全部节点。
-  完全没有绑定咪咕时，永远不会创建任何虚拟手柄。
+- **连上那一刻才创建**：某只绑定咪咕 RFCOMM 链路建立并收到合法帧后，才为它创建自己的 uinput 节点；普通手柄
+  （xpad / HID）是内核在设备连上时注册 input 设备，两者按同一时间线排序 —— 普通手柄先连就是 1P，咪咕后连就是 2P；
+  反过来咪咕先连就是 1P。
+- **断开立即销毁**：链路断开（对端关闭 / 3 秒无数据）就销毁该设备的虚拟手柄；断开重连与普通手柄一样重新注册、
+  重新排到后面，不保留旧号位。绝不为离线设备预建节点。
+- **不绑定不创建**：没有任何绑定咪咕在线时不存在任何虚拟手柄，不会让 RetroArch 误判"已接手柄"而藏掉屏幕触摸手柄。
 - uinput 身份：`BUS_USB`、`VID 0x045E` / `PID 0x028E`、名称 `Xbox 360 Controller`，SDL / EmulationStation / RetroArch
   按标准 Xbox 360 布局直接识别。其 `/proc/bus/input/devices` 的 `Sysfs` 路径为 `/devices/virtual/input/inputN`
   （不含 `uhid`），不会被原蓝牙 HID（uhid）唤醒计数误算。
@@ -774,15 +776,15 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 | 文件 / 路径 | 说明 |
 | --- | --- |
 | `usr/lib/v168-migupad/migu_proto.py` | 纯函数协议层：常量、帧构造/校验、`extract_frames`、`decode_frame`、`battery_info`、默认映射表 |
-| `usr/lib/v168-migupad/migupad.py` | 守护主程序（纯 Python3 标准库）：uinput 封装与 `VirtualPadSet`、`rfcomm_connect` / `open_link`、临时配对 agent、`SlotWorker`、扫描与 `Daemon` 主循环 |
+| `usr/lib/v168-migupad/migupad.py` | 守护主程序（纯 Python3 标准库）：uinput 封装与 `VirtualPadSet`（按 MAC 连上建/断开销）、`rfcomm_connect` / `open_link`、临时配对 agent、`PadWorker`（每绑定设备一个）、扫描与 `Daemon` 主循环 |
 | `/usr/sbin/v168-migupad.sh` | 启动包装：等 `hci0`（最多 60 秒）、`modprobe bluetooth rfcomm`、等 BlueZ `bluetoothctl show` 可用并 `power on`，再 `exec /usr/bin/python3 -u .../migupad.py`（日志进 journald） |
 | `v168-migupad.service` | `Type=simple`，`After=v168-bt.service bluetooth.service`、`Wants=v168-bt.service`、`Restart=always`、`TimeoutStopSec=15`，已加入 `multi-user.target.wants` |
-| `/storage/.config/v168-migupad.json` | 唯一配置：`{"p1":{"mac":"AA:BB:..."},"p2":{"mac":""}}`。`mac` 为空 = 不接管该槽位；支持运行中热重载 |
+| `/storage/.config/v168-migupad.json` | 唯一配置：`{"bindings":[{"mac":"AA:BB:...","name":"CMGamepad"}, ...]}`（绑定设备列表，按 MAC 去重；兼容旧版 `p1`/`p2` 槽位格式自动迁移为列表）；支持运行中热重载 |
 | `/storage/.config/v168-migupad-channels.json` | 每只成功连接过的 MAC → RFCOMM 通道号的记忆表 |
-| `/run/v168-migupad-status.json` | 守护写、ES 读：紧凑 JSON，`p1`/`p2` 各含 `mac`、`state`（`unbound`/`pairing`/`connecting`/`wait_pad`/`wait_bt`/`on` 等）、`text`、`channel`、`batt`、`charging`、`fps` |
-| `/run/v168-migupad-online` | 守护写：当前在线的已绑定咪咕槽位数（`0`/`1`/`2`），供软休眠唤醒脚本计数（见 11.12.7） |
+| `/run/v168-migupad-status.json` | 守护写、ES 读：紧凑 JSON，`{"bindings":[{"mac","name","state","text","channel","batt","charging","fps"}, ...]}`（`state` 含 `pairing`/`pair_fail`/`connecting`/`wait_pad`/`wait_bt`/`on`/`error` 等） |
+| `/run/v168-migupad-online` | 守护写：当前在线的已绑定咪咕设备数（`0`..N），供软休眠唤醒脚本计数（见 11.12.7） |
 | `/run/v168-migupad-scan-req` | ES 写（内容是一个 token 字符串）请求搜索；守护读后删除该文件 |
-| `/run/v168-migupad-scan.json` | 守护写：`{"req":"<token>","ts":...,"devices":[{"mac","name","migu","paired"},...]}`（**只列名字像咪咕的设备**——名字含 cmgame / gamepad / migu / cm game / 咪咕，避免误选蓝牙耳机/音箱/普通手柄；最多 20 条，`req` 回显用于 ES 判断是不是本次结果） |
+| `/run/v168-migupad-scan.json` | 守护写：`{"req":"<token>","ts":...,"devices":[{"mac","name","migu","paired"},...]}`（**只列名字像咪咕的设备**——名字含 cmgame / gamepad / migu / cm game / 咪咕；**已配对的咪咕设备即使当前没在广播/没开机也会列出**，方便直接在咪咕页选中连接；最多 20 条，`req` 回显用于 ES 判断是不是本次结果） |
 
 平时后台守护**绝不主动 inquiry 扫描**；只有用户在设置页点「搜索」或「重新搜索」写了 `scan-req` 文件时才做一次约
 8 秒的临时扫描。排错通道：SSH 后 `journalctl -u v168-migupad.service`，或看 cache 分区 `/cache/v168/boot.log`
@@ -790,14 +792,15 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 
 #### 11.12.6 ES 设置页（`es-custom` 分支 `GuiV168Migu`）
 
-- 入口：`GuiMenu` 系统设置里「USB OTG 模式」下方新增「咪咕手柄」（图标 `iconSystem`），打开自绘全屏深色页
-  `GuiV168Migu`（`0x1B1E24` 底、选中行柔青 `0x00E5CC` 配深字，字体沿用 `DroidSansFallbackFull.ttf`，支持手柄
-  上下/A/B 与触摸点击，列表超长自动滚动）。
-- 主页只有 2~4 行：`1P 手柄（点这里选择）`、`2P 手柄（点这里选择）`，右侧显示已绑 MAC 或 `未设置`；已绑定的槽位多出
-  一行「清除 1P/2P 绑定」（需 3 秒内点两次确认，超时自动复位，防误触）。副标题实时（每 0.5 秒）显示 1P/2P 连接状态与电量。
-- 选择设备页：进入即自动触发一次后台搜索，第一行常驻「重新搜索附近手柄」，下面列出搜到的设备（名字像咪咕的加
-  `[咪咕]` 前缀；已被另一槽位绑定的显示「另一槽位已绑」且不可重复选）。点选某设备后写入 `migupad.json` 对应槽位的
-  MAC，并后台异步执行 `systemctl restart v168-migupad.service`（只重启咪咕守护，不碰其它蓝牙服务），立即返回主页。
+- 入口：设置 →「手柄与传感器」→「咪咕手柄」，打开自绘全屏深色页 `GuiV168Migu`（`0x1B1E24` 底、选中行柔青 `0x00E5CC` 配深字，
+  字体 `DroidSansFallbackFull.ttf`，支持手柄上下/A/B 与触摸点击，列表超长自动滚动）。
+- **主页（绑定设备列表，没有 1P/2P）**：每行显示已绑定设备名 + MAC 尾号 + 实时状态（`已连接 76%` / `配对中…` / `未连接` 等），
+  点某行进入设备详情页；底部两行固定为「＋ 添加 / 连接咪咕手柄（搜索附近设备）」与「手柄检测（按键 / 摇杆测试）」。
+  副标题显示已绑定数量、在线数量与「玩家顺序按实际连接先后自动分配」。
+- **设备详情页**（`mPage=2`）：显示设备名/MAC/状态，提供「重新连接（立即重试配对 / 连接）」「移除绑定（3 秒内点两次确认）」「返回」。
+- **添加设备页**：进入即自动触发一次后台搜索；列出名字像咪咕的设备（含系统里已配对的咪咕设备，即使当前没在广播/没开机）；
+  点选未绑定设备 → 写入 `bindings` 列表并后台 `systemctl restart v168-migupad.service`，守护自动 PIN `0000` 配对并连接。
+  页面文案明确提示「咪咕手柄请在此页连接，不要用普通蓝牙设置」——咪咕不是 HID，在原生蓝牙设置里连不上属正常。
 - CMakeLists.txt 同步登记 `GuiV168Migu.h/.cpp`（ES 的 CMake 用显式源文件列表，不是 glob）。
 
 #### 11.12.7 软休眠回连唤醒（与普通蓝牙手柄同一套恢复逻辑）
@@ -810,24 +813,26 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 
 咪咕手柄接在这里的方式：
 
-- **回连唤醒共用原脚本**：守护维护 `/run/v168-migupad-online`（当前在线的已绑定槽位数）。ES 生成的唤醒脚本把
+- **回连唤醒共用原脚本**：守护维护 `/run/v168-migupad-online`（当前在线的已绑定咪咕设备数）。ES 生成的唤醒脚本把
   `base` 和每轮的 `now` 从「`uhid` 数」改为「`uhid` 数 + 咪咕在线数」（对读不到文件或非数字内容容错为 0）。
   咪咕回连时在线数 +1 超过 base，触发的正是原脚本**一模一样**的恢复背光 / CPU / Wi-Fi 代码。咪咕离线回落时原脚本
   已有的 `if now < base then base = now` 向下自适应逻辑会同步调低基数，下次回连仍能触发。
 - **休眠断链后由主机去敲手柄**：咪咕手柄休眠断开 RFCOMM 后不像 HID 手柄那样主动回连主机（Windows 包经验也是主机去
   连它）。因此守护在软休眠期间（检测到 `/tmp/v168-sleep-on` 存在）保持低频重试连接（退避上限放宽到 6 秒，单次
   非阻塞连接超时收手）：用户按一下咪咕电源键叫醒手柄后，最多约几秒内主机连上它 → 在线数 +1 → 自动亮屏恢复。
-- **连着时的按键唤醒**：软休眠时若咪咕手柄本就没有断链（槽位在线、虚拟节点存在），手柄按键写入 uinput 后进入
+- **连着时的按键唤醒**：软休眠时若咪咕手柄本就没有断链（设备在线、虚拟节点存在），手柄按键写入 uinput 后进入
   EmulationStation 的 `SystemView::input()`，命中现成的 `if (mSoftSleep && input.value != 0) v168SoftSleepWake()`
   按键唤醒路径，无需额外代码。
 
 #### 11.12.8 自检与待真机验证项
 
-- CI 自检：`rocknix/test-migupad.py` 共 50 项纯 Python 断言（组帧/抗错位、键位与 Linux Y 方向、扳机与死区、uinput
-  1116 字节布局与 `input_event` 24 字节、虚拟手柄按需与顺序创建及 5 秒销毁宽限、配置容错、`open_link` 通道选择/记忆
-  直连/连续 2 次超时收手，以及 `_read_loop` 首帧/EOF 与 1.5 秒静默松键、3 秒无数据超时重连），由 `build-rootfs.sh` 在叠完 overlay 后立即执行（设 `PYTHONDONTWRITEBYTECODE=1` 并清理
-  `__pycache__`），并在 squashfs 自检 `has_migupad` 里核对守护、协议、启动脚本、unit 文件与启用软链齐全。开发机上
-  50 项已全部通过；唤醒脚本新增的计数片段在开发机上做过 `sh -n` 与模拟 0→1 回连触发测试。
+- CI 自检：`rocknix/test-migupad.py` 共 **59 项**纯 Python 断言（组帧/抗错位、键位与 Linux Y 方向、扳机与死区、uinput
+  1116 字节布局与 `input_event` 24 字节、绑定列表读取/旧版 p1/p2 迁移/按 MAC 去重、虚拟手柄按连接先后创建/断开即销毁/
+  重连重排/不预建离线节点、`open_link` 通道选择/记忆直连/连续 2 次超时收手，以及 `_read_loop` 首帧/EOF 与 1.5 秒静默松键、
+  3 秒无数据超时重连），由 `build-rootfs.sh` 在叠完 overlay 后立即执行（设 `PYTHONDONTWRITEBYTECODE=1` 并清理
+  `__pycache__`），并在 squashfs 自检 `has_migupad` 里核对守护、协议、启动脚本、unit 文件与启用软链齐全。
+  CI run `53156109245` 中 59 项已全部通过（开发机无 Python 解释器，本轮由 CI 执行）；唤醒脚本计数片段在开发机上做过
+  `sh -n` 与模拟 0→1 回连触发测试。
 - 尚未上真机验证（需要在设备上确认）：
   1. 绑定后 PIN `0000` 自动配对在真机 BlueZ 上的提示文本与耗时（若手柄未进配对模式会反复重试，状态显示「配对失败，重试中」）。
   2. Linux 下非阻塞 RFCOMM connect 对手柄休眠/寻呼的实际超时秒数，以及咪咕实际数据落在哪个通道（优先记通道记忆）。
@@ -836,31 +841,33 @@ winmm / HID「其他手柄」/ XInput 震动转发 / tkinter UI）全部不移�
 
 #### 11.12.9 CI 产物（全绿，未上真机）与刷写步骤
 
-- **ES 编译**：`build-es-custom` run **`52477838931`**（`es-custom` 分支提交 `a9fddb5`，编译约 3 分钟一次成功），产物
-  `emulationstation` 10,428,464 B，sha256 `a48a7ab1a52e4d24feafc0d25c5c87ac25fe11b3c8347e7e81880c8085a8b623`。
-- **完整 rootfs 出包**：`rocknix` run **`52478379926`** **completed / success**（v168-ci `main` 提交 `4c63cee`：功能提交
-  `857f762` + 更新 ES 提交 `4c63cee`，内核分支 `v168-rocknix-7.0.10` 未改，内核提交 `ab4eaf8d22e43a1b0097152f05e1282cf7aa3f5a`）。
-  - artifact `v168-rocknix`：ID **`18127592679`**（30 天保留）。
-  - CI 自检全过：**50 项咪咕单测全部通过**、squashfs `has_migupad` 检查（守护/协议/启动脚本/unit/启用软链齐全且无 `__pycache__`）OK、
-    新 ES 的 `PATCHED_ES_SHA256` 强哈希断言 OK，其余既有自检项亦全部 OK。
+- **ES 编译**：`build-es-custom` run **`53156355268`**（`es-custom` 分支提交 `d680430`），产物 `emulationstation`
+  **10,625,072 B**，sha256 `2ef9a71b3d0604467652cc04a0382cad2e9d118c9ef610d8eff9c5d2bd7ce68d`，已放入
+  `rocknix/prebuilt/emulationstation` 并更新 `PATCHED_ES_SHA256`。
+- **完整 rootfs 出包**：`rocknix` run **`53158111764`** **completed / success**（v168-ci `main` 提交 `3ab08fe`，内核分支
+  `v168-rocknix-7.0.10` 未改，内核提交 `6e22c585c`）。
+  - artifact `v168-rocknix`：ID **`18408659182`**（30 天保留）。
+  - CI 自检全过：**59 项咪咕单测全部通过**、squashfs `has_migupad` 检查 OK、新 ES 的 `PATCHED_ES_SHA256` 强哈希断言 OK。
+  - 中间验证：绑定列表版守护先由 run `53156109245`（v168-ci `7cf493a`）全绿验证通过（59 项单测、artifact ID `18409580048`）。
 - 文件精确大小与 sha256（取自 CI 日志 `SHA256SUMS` / `rocknix-info.txt`）：
-  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `8e6aa6899ad4af76d2bbc2db9683cd886811b205845ee32dafa8f4b6a378ac0a`
-  - `v168-rocknix-rootfs.simg`：**2,250,827,760 B**，sha256 `f45892ada3da15cef4d43badf90f985078bcaffe7a8894b287f7d29cc973cb1f`
-  - `SYSTEM`（squashfs）：**2,231,132,160 B**，sha256 `1958ec1edac933b1ad95945238b156323201a89dec55ad6171c88193540e7ae8`
-  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`（与上一版相同）
+  - `boot-rocknix-v168.img`：**10,936,320 B**，sha256 `974bcc1a7b5b3a03a2d8db8907c4e42c7b093d0d591fe1044b903710e0fcf529`
+  - `v168-rocknix-rootfs.simg`：**2,250,930,160 B**，sha256 `710bc3fe193c7c7b87e610133483c92305ef9ec3617520b76ac4fd914157275a`
+  - `SYSTEM`（squashfs）：**2,231,234,560 B**，sha256 `b40cc0f511e1f99bb868d7db6e9ee7eb7ee821df400a32578993ef481cad8878`
+  - `initramfs.cpio.gz`：2,891,809 B，sha256 `5d9627e12af0ebefb2588e3f4f32cc14e1c4824d447bd4a99112335117e90e35`（未变）
 - **刷写**：本次内核与模块版本未变，**只刷 rootfs 即可**（新 ES、中间层守护、unit、`v168-bt-up.sh` 改动都在 rootfs 的 SYSTEM 里；
   刷 `linux` 分区不清除 `/storage` 用户数据与已存设置）：
   ```
   fastboot flash linux v168-rocknix-rootfs.simg
   ```
-  （若当前 boot 分区里的内核不是 `v168-rocknix-7.0.10`（`ab4eaf8d2`）这条线，则 boot 也一起刷：`fastboot flash boot boot-rocknix-v168.img`。）
+  （若当前 boot 分区里的内核不是 `v168-rocknix-7.0.10` 这条线，则 boot 也一起刷：`fastboot flash boot boot-rocknix-v168.img`。）
 - **上真机验收步骤建议**：
-  1. 进系统后「设置 → 系统设置 → 咪咕手柄」，点「1P 手柄（点这里选择）」→ 列表自动搜索（咪咕手柄先开机，名字应为 CMGamepad，
-     带 `[咪咕]` 前缀）→ 点选要绑的那一只。状态副标题约几秒内变「已连接 xx%」，同时列表第 1 行左栏变为「已连接/已配对」并自动回连。
-  2. 打开一个 RetroArch 游戏测按键、十字、双摇杆与 LT/RT；息屏后按手柄电源键/按键测试回连亮屏（亮屏后确认亮度与流畅度恢复）。
-  3. 同时验证「不影响其它」：连接一只普通蓝牙手柄（如 Xbox 手柄）→ 走原生蓝牙连接与震动；未绑定的其它咪咕手柄不被中间层连接；
-     点「清除 1P 绑定」两次确认后，中间层断开并销毁其虚拟手柄节点，屏幕触摸虚拟手柄在 RetroArch 里恢复显示。
-  4. 异常时取日志：`journalctl -u v168-migupad.service -b`，或回 Android 后读 cache 分区 `/cache/v168/boot.log` 中的
+  1. 进系统后「设置 → 手柄与传感器 → 咪咕手柄」→ 点「＋ 添加 / 连接咪咕手柄（搜索附近设备）」→ 列表自动搜索
+     （咪咕手柄先开机，名字应为 CMGamepad；**系统里已配对的咪咕也会列出**）→ 点选要绑的那只 → 自动 PIN 0000 配对并连接，
+     约几秒后回主页显示「已连接 xx%」。**不要用普通蓝牙设置去连咪咕**（不是 HID，连不上属正常）。
+  2. 点已绑定项进入设备详情页，可「重新连接（立即重试）」或「移除绑定」。
+  3. 验证玩家顺序：先连一只普通蓝牙手柄（1P），再让咪咕连上（2P）；反过来咪咕先连则咪咕是 1P。断开咪咕重连后会排到后面。
+  4. 打开 RetroArch 游戏测按键、十字、双摇杆与 LT/RT；息屏后按手柄电源键/按键测试回连亮屏。
+  5. 异常时取日志：`journalctl -u v168-migupad.service -b`，或回 Android 后读 cache 分区 `/cache/v168/boot.log` 中的
      `--- v168-migupad (咪咕中间层) ---` 段。
 
 ### 11.13 Switch 风格「手柄检测」页（2026-12-29）
