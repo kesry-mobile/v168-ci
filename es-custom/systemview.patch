@@ -390,10 +390,10 @@ index 4ed6ee1..2b63b77 100644
          void openScraperSettings();
 diff --git a/es-app/src/guis/GuiV168Migu.cpp b/es-app/src/guis/GuiV168Migu.cpp
 new file mode 100644
-index 0000000..9db19c6
+index 0000000..3e2b99b
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.cpp
-@@ -0,0 +1,763 @@
+@@ -0,0 +1,812 @@
 +#include "guis/GuiV168Migu.h"
 +
 +#include "guis/GuiV168PadTest.h"
@@ -793,8 +793,14 @@ index 0000000..9db19c6
 +	if (changed)
 +	{
 +		mBindings = now;
-+		if (mPage == 0)
-+			rebuildRows();
++		if (mPage == 2 && !isBound(mDetailMac))
++		{
++			mPage = 0;
++			mDetailMac.clear();
++			mCursor = 0;
++			mOffset = 0;
++		}
++		rebuildRows();
 +	}
 +	if (mPendingRemove.empty() == false)
 +	{
@@ -851,10 +857,21 @@ index 0000000..9db19c6
 +void GuiV168Migu::openPick()
 +{
 +	mPage = 1;
++	mDetailMac.clear();
 +	mCursor = 0;
 +	mOffset = 0;
 +	mPendingRemove.clear();
 +	startScan();
++	rebuildRows();
++}
++
++void GuiV168Migu::openDetail(const std::string& mac)
++{
++	mPage = 2;
++	mDetailMac = mac;
++	mCursor = 0;
++	mOffset = 0;
++	mPendingRemove.clear();
 +	rebuildRows();
 +}
 +
@@ -910,7 +927,7 @@ index 0000000..9db19c6
 +			if (v168StatusLabelFor(mStatusRaw, b.mac).compare(0, 3, "已连接") == 0)
 +				connected++;
 +		if (mBindings.empty())
-+			mSubtitle->setText("未绑定手柄：点下方「添加手柄」搜索附近设备");
++			mSubtitle->setText("未绑定手柄：点下方「添加 / 连接咪咕手柄」搜索附近设备");
 +		else
 +			mSubtitle->setText("已绑定 " + std::to_string(mBindings.size()) + " 只手柄，在线 " +
 +				std::to_string(connected) + " 只 · 玩家顺序按实际连接先后自动分配");
@@ -918,36 +935,26 @@ index 0000000..9db19c6
 +		for (const auto& b : mBindings)
 +		{
 +			const std::string mac = b.mac;
-+			const bool pending = (mPendingRemove == mac);
 +			const std::string dispName = b.name.empty() ? mac : b.name;
-+			std::string left = pending ? ("再点一次确认移除：" + v168ShortUtf8(dispName, 12))
-+				: ("  " + v168ShortUtf8(dispName, 14) + "  " + v168MacTail(mac));
-+			std::string right = pending ? "确认移除" : v168StatusLabelFor(mStatusRaw, mac);
-+			mRows.push_back({left, right, [this, mac, pending]() {
-+				if (pending)
-+				{
-+					removeBinding(mac);
-+				}
-+				else
-+				{
-+					mPendingRemove = mac;
-+					mPendingRemoveMs = v168NowMs() + 3000;
-+					rebuildRows();
-+				}
-+			}, true});
++			const std::string left = "  " + v168ShortUtf8(dispName, 14) + "  " + v168MacTail(mac);
++			const std::string right = v168StatusLabelFor(mStatusRaw, mac) + "  ›";
++			mRows.push_back({left, right, [this, mac]() { openDetail(mac); }, true});
 +		}
 +
-+		mRows.push_back({"＋ 添加手柄（搜索附近蓝牙设备）", "", [this]() { openPick(); }, true});
++		mRows.push_back({"＋ 添加 / 连接咪咕手柄（搜索附近设备）", "", [this]() { openPick(); }, true});
 +		mRows.push_back({"手柄检测（按键 / 摇杆测试）", "Switch 风格示意图 ›",
 +			[this]() { v168OpenPadTest(mWindow); }, true});
 +	}
-+	else
++	else if (mPage == 1)
 +	{
 +		mTitle->setText("添加咪咕手柄");
 +		mSubtitle->setText(mScanning ? "正在搜索附近蓝牙手柄，请确认咪咕手柄已开机（灯亮）…"
-+			: ("共找到 " + std::to_string(mDevices.size()) + " 台设备，点选即绑定到该蓝牙设备"));
++			: ("共找到 " + std::to_string(mDevices.size()) + " 台设备，点选即绑定并自动配对/连接（咪咕手柄请在此页连接，不要用普通蓝牙设置）"));
 +		mRows.push_back({"重新搜索附近手柄", mScanning ? "搜索中…（约 8 秒）" : "点击刷新",
 +			[this]() { startScan(); rebuildRows(); }, true});
++
++		if (!mScanning && mDevices.empty())
++			mRows.push_back({"没有找到名字像咪咕的设备：请确认手柄已开机（灯亮）后点上方「重新搜索」", "", nullptr, false});
 +
 +		for (const auto& d : mDevices)
 +		{
@@ -965,6 +972,47 @@ index 0000000..9db19c6
 +				addBinding(mac, name);
 +			}, !bound});
 +		}
++	}
++	else
++	{
++		const std::string mac = mDetailMac;
++		std::string dispName = mac;
++		for (const auto& b : mBindings)
++			if (b.mac == mac && !b.name.empty()) { dispName = b.name; break; }
++		mTitle->setText("咪咕手柄 · " + v168ShortUtf8(dispName, 16));
++		mSubtitle->setText(mac + " · 当前状态：" + v168StatusLabelFor(mStatusRaw, mac));
++
++		mRows.push_back({"重新连接（立即重试配对 / 连接）", "", [this, mac]() {
++			restartDaemon();
++			setToast("已触发重新连接…", 3000);
++			(void)mac;
++		}, true});
++
++		const bool pending = (mPendingRemove == mac);
++		mRows.push_back({pending ? "再点一次确认移除绑定" : "移除绑定",
++			pending ? "确认移除" : "", [this, mac, pending]() {
++				if (pending)
++				{
++					removeBinding(mac);
++					mPage = 0;
++					mDetailMac.clear();
++					rebuildRows();
++				}
++				else
++				{
++					mPendingRemove = mac;
++					mPendingRemoveMs = v168NowMs() + 3000;
++					rebuildRows();
++				}
++			}, true});
++
++		mRows.push_back({"返回", "", [this]() {
++			mPage = 0;
++			mDetailMac.clear();
++			mCursor = 0;
++			mOffset = 0;
++			rebuildRows();
++		}, true});
 +	}
 +
 +	if (mCursor >= (int)mRows.size()) mCursor = (int)mRows.size() - 1;
@@ -998,7 +1046,7 @@ index 0000000..9db19c6
 +	if (!mPendingRemove.empty() && now > mPendingRemoveMs)
 +	{
 +		mPendingRemove.clear();
-+		if (mPage == 0) rebuildRows();
++		rebuildRows();
 +	}
 +	if (!mToast.empty() && now > mToastMs)
 +		mToast.clear();
@@ -1007,7 +1055,7 @@ index 0000000..9db19c6
 +	{
 +		mLastPollMs = now;
 +		refreshStatus();
-+		if (mPage != 0)
++		if (mPage == 1)
 +		{
 +			pollScan();
 +		}
@@ -1112,6 +1160,7 @@ index 0000000..9db19c6
 +		if (mPage != 0)
 +		{
 +			mPage = 0;
++			mDetailMac.clear();
 +			mCursor = 0;
 +			mOffset = 0;
 +			mScanning = false;
@@ -1159,10 +1208,10 @@ index 0000000..9db19c6
 +}
 diff --git a/es-app/src/guis/GuiV168Migu.h b/es-app/src/guis/GuiV168Migu.h
 new file mode 100644
-index 0000000..ed3a6d5
+index 0000000..5a33543
 --- /dev/null
 +++ b/es-app/src/guis/GuiV168Migu.h
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,113 @@
 +#pragma once
 +#ifndef ES_APP_GUIS_GUI_V168_MIGU_H
 +#define ES_APP_GUIS_GUI_V168_MIGU_H
@@ -1230,6 +1279,7 @@ index 0000000..ed3a6d5
 +	void doAction(int rowIndex);
 +	void moveCursor(int delta);
 +	void openPick();
++	void openDetail(const std::string& mac);
 +	void startScan();
 +	void pollScan();
 +	void refreshStatus();
@@ -1243,9 +1293,10 @@ index 0000000..ed3a6d5
 +	static constexpr int MAX_VISIBLE = 7;
 +	static constexpr int POOL_SIZE = 16;
 +
-+	int mPage;        /* 0 = 绑定列表主页，1 = 搜索添加设备 */
++	int mPage;        /* 0 = 绑定列表主页，1 = 搜索添加设备，2 = 设备详情 */
 +	int mCursor;
 +	int mOffset;
++	std::string mDetailMac;       /* 设备详情页当前查看的 MAC */
 +	std::string mPendingRemove;   /* 非空 = 已点过一次、等待二次确认移除的 MAC */
 +	int64_t mPendingRemoveMs;
 +	int64_t mLastPollMs;
